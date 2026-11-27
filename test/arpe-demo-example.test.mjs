@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, cpSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,8 @@ const cli=path.join(repo,'board','src','arpe-cli.ts');
 const rpm=path.join(repo,'tools','rpm-check.ts');
 function run(entry,args=[],opts={}){return spawnSync(process.execPath,[...(entry.endsWith('.ts')?strip:[]),entry,...args],{encoding:'utf8',timeout:100000,...opts});}
 function passed(r){assert.equal(r.status,0,`exit ${r.status}\n${r.stdout}\n${r.stderr}\n${r.error||''}`);return r.stdout;}
-function temp(t){const dir=mkdtempSync(path.join(tmpdir(),'arpe example test '));t.after(()=>rmSync(dir,{recursive:true,force:true}));return dir;}
+const temps=[];after(async()=>{for(const dir of temps)for(let i=0;;i++){try{rmSync(dir,{recursive:true,force:true});break;}catch(e){if(e.code!=='EBUSY'&&e.code!=='EPERM'||i>=50)throw e;await new Promise(r=>setTimeout(r,200));}}});
+function temp(t){const dir=mkdtempSync(path.join(tmpdir(),'arpe example test '));temps.push(dir);return dir;}
 function config(home,port=5195){const root=path.join(home,'rays');mkdirSync(path.join(home,'.arpe'),{recursive:true});writeFileSync(path.join(home,'.arpe','settings.json'),JSON.stringify({root,port,agent:'claude-code',runtime:process.execPath,runtimeArgs:strip,token:'test-only',ownsRoot:true}));return {root,env:{...process.env,HOME:home,USERPROFILE:home,RAY_NO_BROWSER:'1'}};}
 function tree(dir){return readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name)).flatMap(e=>e.isDirectory()?tree(path.join(dir,e.name)).map(([n,b])=>[`${e.name}/${n}`,b]):[[e.name,readFileSync(path.join(dir,e.name))]]);}
 
