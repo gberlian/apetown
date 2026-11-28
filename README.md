@@ -6,6 +6,31 @@ A local board and command-line kit for directing AI agents by results.
 
 [Website](https://apetown.space) · [Guide](docs/GUIDE.md)
 
+## Install with npx
+
+Once the npm name is verified and the first release is published:
+
+```sh
+npx apetown
+bunx apetown
+```
+
+Node 18+ is required for the Node entry point (including the default `bunx` shebang behavior). `bunx` additionally requires Bun. On Linux/macOS the existing bootstrap uses Bash, curl and unzip; Windows uses Windows PowerShell 5.1+. The existing bootstrap finds Bun or downloads it into your own `~/.arpe/bun` directory without administrator access. The local board starts and prints its URL (normally http://localhost:5195/board). Use `--no-open` to print the URL without opening a browser. Existing project data and settings retain their `.arpe` paths for compatibility.
+
+```sh
+npx apetown --no-open
+npx apetown open demo
+npx apetown stop
+npx apetown restore
+npx apetown uninstall
+```
+
+`stop NAME` stops only that project's managed session; `stop` stops the shared board. Uninstall preserves projects unless `--purge` is explicitly supplied and the root was created by the installer. The `arpe` executable remains an alias for this release. Running the no-argument npm command upgrades an older managed installation; stop active managed sessions first. Live agent sessions require the separately installed agent.
+
+**Release status:** `apetown` is a provisional local package name, not a verified registry name. This checkout is marked `private: true` to prevent accidental publication. Registry access failed during development; do not run the remote commands above until the release owner verifies and publishes the name. If `apetown` is unavailable, verify ownership/availability of `@apetown/cli` or `apetown-kit` before selecting it. The corresponding invocation is `npx --package @apetown/cli apetown` or `npx --package apetown-kit apetown` (and `bunx --package <name> apetown`). See [release instructions](docs/release.md) in the private source checkout.
+
+For an authorized source export, the existing `bash install.sh` or `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1` remains available.
+
 ## Overview
 
 Write the Result you want and its Purpose. The agent plans the work, runs checks, attaches proof and brings decisions to you. Project files preserve progress between sessions.

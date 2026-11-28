@@ -127,7 +127,7 @@ export async function main(args:string[]){const s=settings();const [cmd,n,...res
   case 'list':if(n)throw new Error('Usage: arpe list');for(const name of projectNames(s.root))console.log(name);break;
   case 'board':if(rest.length)throw new Error('Usage: arpe board [NAME]');if(n)checkName(s,n);await startBoard(s);browser(s,n);break;
   case 'open':if(!n||rest.length)throw new Error('Usage: arpe open NAME');await openRay(s,n);break;
-  case 'stop':if(!n||rest.length)throw new Error('Usage: arpe stop NAME');await stop(s,n);break;
+  case 'stop':if(rest.length)throw new Error('Usage: apetown stop [NAME]');if(n)await stop(s,n);else {await stopBoard(s);console.log('Board stopped');}break;
   case 'restore':if(n)throw new Error('Usage: arpe restore');await restore(s);break;
   default:throw new Error('Usage: arpe new|open|stop|board|list|restore|share|note');}
 }

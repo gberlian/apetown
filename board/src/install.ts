@@ -57,6 +57,8 @@ async function install(args:string[]){const previous=existsSync(file)?settings()
   const entry=path.join(dir,'board','src','arpe-cli.ts');
   if(process.platform==='win32')writeFileSync(path.join(dir,'bin','arpe.cmd'),`@echo off\r\n"${runtime}" ${runtimeArgs.join(' ')} "${entry}" %*\r\n`);
   else writeFileSync(path.join(dir,'bin','arpe'),`#!/usr/bin/env bash\nexec ${[runtime,...runtimeArgs,entry].map(sh).join(' ')} "$@"\n`,{mode:0o755});
+  // Apetown is the primary installed command; retain arpe for this release.
+  cpSync(path.join(dir,'bin',process.platform==='win32'?'arpe.cmd':'arpe'),path.join(dir,'bin',process.platform==='win32'?'apetown.cmd':'apetown'));
   // Compatibility wrapper: stderr keeps machine-readable stdout unchanged.
   if(process.platform==='win32')writeFileSync(path.join(dir,'bin','ray.cmd'),`@echo off\r\necho ray has been renamed to arpe. 1>&2\r\ncall "%~dp0arpe.cmd" %*\r\nexit /b %errorlevel%\r\n`);
   else writeFileSync(path.join(dir,'bin','ray'),`#!/usr/bin/env bash\nprintf '%s\\n' 'ray has been renamed to arpe.' >&2\nexec ${sh(path.join(dir,'bin','arpe'))} "$@"\n`,{mode:0o755});
