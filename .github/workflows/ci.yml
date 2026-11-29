@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: '20'
       - name: Node test suite
-        run: node --test test/
+        run: node --test test/index.js test/arpe-demo-example.test.mjs test/npx-install.test.mjs test/sharing.test.mjs
       - name: Clean installation and disclosure scan (Bash)
         if: runner.os != 'Windows'
         shell: bash

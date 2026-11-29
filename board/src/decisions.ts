@@ -6,10 +6,13 @@ import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFi
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseRpm, linkStepDecision } from "./rpm.ts";
-import { projectNames } from "./projects.ts";
+import { projectNames, validName } from "./projects.ts";
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-const MAX_JSON_BYTES = 128 * 1024;
+export const MAX_JSON_BYTES = 128 * 1024;
+export const INITIAL_ID = "project-onboarding-v1";
+export const RESEARCH_ID = "domain-discovery-v1";
+export const isOnboardingId = (id: string) => id === INITIAL_ID || id === RESEARCH_ID;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 const RAY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const KEY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
@@ -19,11 +22,13 @@ const MIME: Record<string, string> = {
   ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif",
 };
 export type DecisionOption = { key: string; label: string; images?: string[]; detail?: string };
+export type DecisionQuestion = { key: string; question: string; options?: DecisionOption[]; text?: boolean; required?: boolean };
+export type QuestionAnswer = { key?: string; note?: string };
 export type Decision = { id: string; title: string; question: string; options: DecisionOption[];
-  allowNote: boolean; deadline?: string; createdAt: string };
-export type DecisionAnswer = { key: string; note: string; at: string };
+  allowNote: boolean; questions?: DecisionQuestion[]; deadline?: string; createdAt: string };
+export type DecisionAnswer = { key: string; note: string; at: string; answers?: never } | { answers: Record<string, QuestionAnswer>; at: string; key?: never; note?: never };
 export type InboxItem = { ray: string; id: string; state: "pending" | "answered" | "error";
-  decision?: Decision; answer?: DecisionAnswer; error?: string; card?: { result: string; index: number; text: string }; folder: "pending" | "answered" };
+  decision?: Decision; answer?: DecisionAnswer; applicationPending?: boolean; error?: string; card?: { result: string; index: number; text: string }; folder: "pending" | "answered" };
 
 export class DecisionError extends Error {
   status: number;
@@ -49,18 +54,13 @@ const relPath = (x: unknown): string => {
     issue(`image path must be relative and remain inside the ray: ${String(x).slice(0, 80)}`);
   return x.replace(/\\/g, "/");
 };
-/** Validate a JSON object, including option keys and safe relative image path syntax. */
-export function validateDecision(raw: unknown, filenameId?: string): Decision {
-  if (!object(raw)) issue("decision must be a JSON object");
-  if (!ID.test(String(raw.id ?? ""))) issue("id must be 1–80 letters, digits, - or _ (starting with a letter/digit)");
-  if (filenameId !== undefined && raw.id !== filenameId) issue(`id must match filename ${filenameId}.json`);
-  const title = string(raw.title, "title", 200), question = string(raw.question, "question", 2000);
-  if (!Array.isArray(raw.options) || raw.options.length < 1 || raw.options.length > 9)
+function validateOptions(raw: unknown): DecisionOption[] {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 9)
     issue("options must contain 1–9 choices");
   const used = new Set<string>();
-  const options: DecisionOption[] = raw.options.map((entry, i) => {
+  return raw.map((entry, i) => {
     if (!object(entry)) issue(`options[${i}] must be an object`);
-    if (!KEY.test(String(entry.key ?? ""))) issue(`options[${i}].key must be 1–40 letters, digits, - or _`);
+    if (typeof entry.key !== "string" || !KEY.test(entry.key)) issue(`options[${i}].key must be 1–40 letters, digits, - or _`);
     const key = entry.key as string;
     if (used.has(key)) issue(`duplicate option key: ${key}`);
     used.add(key);
@@ -71,14 +71,53 @@ export function validateDecision(raw: unknown, filenameId?: string): Decision {
     const detail = entry.detail === undefined ? undefined : string(entry.detail, `options[${i}].detail`, 2500);
     return { key, label, ...(images === undefined ? {} : { images }), ...(detail === undefined ? {} : { detail }) };
   });
-  if (typeof raw.allowNote !== "boolean") issue("allowNote must be true or false");
+}
+/** Validate a JSON object, including option keys and safe relative image path syntax. */
+export function validateDecision(raw: unknown, filenameId?: string): Decision {
+  if (!object(raw)) issue("decision must be a JSON object");
+  if (typeof raw.id !== "string" || !ID.test(raw.id)) issue("id must be 1–80 letters, digits, - or _ (starting with a letter/digit)");
+  if (filenameId !== undefined && raw.id !== filenameId) issue(`id must match filename ${filenameId}.json`);
+  const title = string(raw.title, "title", 200);
+  let questions: DecisionQuestion[] | undefined;
+  if (raw.questions !== undefined) {
+    if (!Array.isArray(raw.questions) || raw.questions.length < 1 || raw.questions.length > 30) issue("questions must contain 1–30 questions");
+    const used = new Set<string>();
+    questions = raw.questions.map((q, i) => {
+      if (!object(q) || typeof q.key !== "string" || !KEY.test(q.key)) issue(`invalid questions[${i}].key`);
+      if (used.has(q.key)) issue(`duplicate question key: ${q.key}`);
+      used.add(q.key);
+      const question = string(q.question, `questions[${i}].question`, 2000);
+      const options = q.options === undefined ? undefined : validateOptions(q.options);
+      if (q.text !== undefined && typeof q.text !== "boolean" || q.required !== undefined && typeof q.required !== "boolean") issue("text and required must be booleans");
+      if (!options && q.text !== true) issue("question needs options or text");
+      return {key:q.key, question, ...(options ? {options} : {}), ...(q.text === undefined ? {} : {text:q.text as boolean}), ...(q.required === undefined ? {} : {required:q.required as boolean})};
+    });
+  }
+  const question = questions && (raw.question === undefined || raw.question === "") ? "" : string(raw.question, "question", 2000);
+  const options = questions && (raw.options === undefined || Array.isArray(raw.options) && !raw.options.length) ? [] : validateOptions(raw.options);
+  if (questions && options.length) issue("questionnaires cannot have top-level options");
+  if ((!questions || raw.allowNote !== undefined) && typeof raw.allowNote !== "boolean") issue("allowNote must be true or false");
   const createdAt = timestamp(raw.createdAt, "createdAt");
   const deadline = raw.deadline === undefined ? undefined : timestamp(raw.deadline, "deadline");
-  return { id: raw.id as string, title, question, options, allowNote: raw.allowNote,
+  return { id: raw.id as string, title, question, options, allowNote: raw.allowNote === true, ...(questions ? { questions } : {}),
     createdAt, ...(deadline === undefined ? {} : { deadline }) };
 }
 export function validateAnswer(raw: unknown, decision: Decision): DecisionAnswer {
-  if (!object(raw) || typeof raw.key !== "string" || typeof raw.note !== "string")
+  if (decision.questions) {
+    if (!object(raw) || !object(raw.answers) || raw.key !== undefined || raw.note !== undefined) issue("answer must contain an answers object");
+    const answers: Record<string, QuestionAnswer> = Object.create(null);
+    for (const [key, value] of Object.entries(raw.answers)) {
+      const q = decision.questions.find(q => q.key === key);
+      if (!q || !object(value)) issue(`invalid answer for question: ${key}`);
+      if (value.key !== undefined && (typeof value.key !== "string" || !q.options?.some(o => o.key === value.key))) issue(`invalid option for question: ${key}`);
+      if (value.note !== undefined && (typeof value.note !== "string" || value.note.length > 12000 || value.note.includes("\0") || !q.text)) issue(`invalid text for question: ${key}`);
+      const note = typeof value.note === "string" && value.note.trim() ? value.note : undefined;
+      if (value.key !== undefined || note !== undefined) answers[key] = {...(value.key === undefined ? {} : {key:value.key as string}), ...(note === undefined ? {} : {note})};
+    }
+    for (const q of decision.questions) if (q.required && !Object.hasOwn(answers, q.key)) issue(`answer required for question: ${q.key}`);
+    return {answers: Object.fromEntries(Object.entries(answers)), at: timestamp(raw.at, "answer.at")};
+  }
+  if (!object(raw) || raw.answers !== undefined || typeof raw.key !== "string" || typeof raw.note !== "string")
     issue("answer must contain string key and note");
   const key = raw.key, note = raw.note;
   if (note.length > 500 || note.includes("\0")) issue("answer note must be at most 500 characters");
@@ -101,28 +140,42 @@ const regularFile = (file: string): void => {
   const stat = lstatSync(file);
   if (!stat.isFile() || stat.isSymbolicLink()) issue("symlinks/junctions or non-files are not allowed");
 };
-/** A ray must be on rays.txt and physically inside the configured root, even through junctions. */
+/** A project must have a valid portable slug and remain physically inside the configured root. */
 export function rayFolder(root: string, ray: string, allowUnlisted = false): string {
-  if (!RAY.test(ray) || (!allowUnlisted && !projectNames(root).includes(ray))) throw new DecisionError(404, "ray is not listed in rays.txt");
+  if (!validName(ray) || !RAY.test(ray) || (!allowUnlisted && !projectNames(root).includes(ray))) throw new DecisionError(404, "project not found");
   let base: string, folder: string;
   try { base = real(root); folder = real(path.join(root, ray)); }
   catch { throw new DecisionError(404, "ray folder not found"); }
-  if (!inside(base, folder) || !statSync(folder).isDirectory()) issue("ray folder escapes rays root");
+  if (!samePath(folder, path.join(base, ray)) || !inside(base, folder) || !statSync(folder).isDirectory()) issue("ray folder escapes rays root");
   return folder;
 }
 function decisionDir(folder: string, area: "pending" | "answered", create = false): string {
   const target = path.join(folder, "decisions", area);
   if (create) {
     const parent = path.join(folder, "decisions");
-    if (!existsSync(parent)) mkdirSync(parent);
+    if (!existsSync(parent)) { try { mkdirSync(parent); } catch (e) { if (!object(e) || e.code !== "EEXIST") throw e; } }
     if (!samePath(real(parent), parent) || !statSync(parent).isDirectory()) issue("decisions directory is redirected");
-    if (!existsSync(target)) mkdirSync(target);
+    if (!existsSync(target)) { try { mkdirSync(target); } catch (e) { if (!object(e) || e.code !== "EEXIST") throw e; } }
   }
   const targetReal = real(target);
   if (!samePath(targetReal, target) || !inside(folder, targetReal) || !statSync(targetReal).isDirectory() ||
     path.relative(folder, targetReal).split(path.sep)[0] !== "decisions")
     issue("decisions directory escapes the ray");
   return targetReal;
+}
+/** Receipts live beside decisions, not in the inbox. They indicate completed materialization, not completed work. */
+export function applicationReceipt(folder: string, id: string): string {
+  if (!isOnboardingId(id)) issue("invalid onboarding id");
+  const dir = path.join(folder, "decisions");
+  if (!samePath(real(dir), dir) || !statSync(dir).isDirectory()) issue("decisions directory is redirected");
+  return path.join(dir, `${id}.applied`);
+}
+export function applicationComplete(folder: string, id: string): boolean {
+  const file = applicationReceipt(folder, id);
+  try { regularFile(file); }
+  catch (e) { if (object(e) && e.code === "ENOENT") return false; throw e; }
+  if (readFileSync(file, "utf8") !== `${id}\n`) issue("invalid onboarding receipt");
+  return true;
 }
 function legacyRecord(file: string, folder: string, value: unknown): unknown {
   return path.dirname(file) === path.join(folder,"decisions") && object(value) ? {allowNote:false,createdAt:statSync(file).mtime.toISOString(),...value} : value;
@@ -168,7 +221,7 @@ export function safeImage(folder: string, input: string): { file: string; mime: 
 function answerFile(dir: string, id: string): string { return path.join(dir, `${id}.answer.json`); }
 function parseItem(folder: string, area: "pending" | "answered", id: string, raw: unknown): Decision {
   const decision = validateDecision(raw, id);
-  for (const opt of decision.options) for (const rel of opt.images ?? []) {
+  for (const opt of [...decision.options, ...(decision.questions ?? []).flatMap(q => q.options ?? [])]) for (const rel of opt.images ?? []) {
     try { safeImage(folder, rel); }
     catch (e) { issue(`option ${opt.key} image ${rel}: ${e instanceof Error ? e.message : String(e)}`); }
   }
@@ -245,6 +298,7 @@ export class DecisionService {
             const ans = answerFile(dir, id);
             if (existsSync(ans)) item.answer = validateAnswer(readJson(ans), parsed.value);
             item.state = item.answer || area === "answered" ? "answered" : "pending";
+            if (item.answer?.answers && isOnboardingId(id)) item.applicationPending = !applicationComplete(folder, id);
             if (area === "answered" && !item.answer) issue("archived decision is missing its answer.json");
           } catch (e) { item.error = e instanceof Error ? e.message : String(e); }
           items.push(item);
@@ -261,22 +315,35 @@ export class DecisionService {
     });
   }
   summary(list: InboxItem[] = this.list()) {
-    const pending = list.filter((x) => x.state === "pending");
+    const pending = list.filter((x) => x.state === "pending" || x.applicationPending);
     const oldest = pending.length ? pending.reduce((earliest, x) =>
       Math.min(earliest, Date.parse(x.decision!.createdAt)), Number.POSITIVE_INFINITY) : null;
     return { pending: pending.length, errors: list.filter((x) => x.state === "error").length,
       oldestAgeMs: oldest === null ? null : Math.max(0, this.clock() - oldest) };
   }
-  answer(ray: string, id: string, key: string, note: string, change = false, allowUnlisted = false): DecisionAnswer {
+  answer(ray: string, id: string, key: string | Record<string, QuestionAnswer>, note: string, change = false, allowUnlisted = false): DecisionAnswer {
     if (!ID.test(id)) issue("invalid decision id");
     const folder = rayFolder(this.root, ray, allowUnlisted);
     const legacy = path.join(folder,"decisions");
-    const dir = existsSync(path.join(legacy, "pending", `${id}.json`)) ? decisionDir(folder,"pending") : samePath(real(legacy),legacy) ? legacy : decisionDir(folder,"pending");
+    const archived = !existsSync(path.join(legacy, "pending", `${id}.json`)) && isOnboardingId(id) && existsSync(path.join(legacy, "answered", `${id}.json`));
+    let dir: string;
+    if (archived) dir = decisionDir(folder, "answered");
+    else if (existsSync(path.join(legacy, "pending", `${id}.json`))) dir = decisionDir(folder, "pending");
+    else if (existsSync(path.join(legacy, `${id}.json`)) && samePath(real(legacy), legacy)) dir = legacy;
+    else throw new DecisionError(404, "pending decision not found");
     const file = path.join(dir, `${id}.json`);
     if (!existsSync(file)) throw new DecisionError(404, "pending decision not found");
     const decision = parseItem(folder, "pending", id, legacyRecord(file, folder, readJson(file)));
-    const answer = validateAnswer({ key, note, at: new Date(this.clock()).toISOString() }, decision);
+    const answer = validateAnswer({ ...(typeof key === "string" ? {key, note} : {answers:key}), at: new Date(this.clock()).toISOString() }, decision);
     const dest = answerFile(dir, id);
+    if (Buffer.byteLength(JSON.stringify(answer, null, 2) + "\n") > MAX_JSON_BYTES) issue("answer JSON exceeds 128 KiB");
+    if (decision.questions && existsSync(dest)) {
+      const previous = validateAnswer(readJson(dest), decision);
+      const canonical = (a: DecisionAnswer) => JSON.stringify(Object.entries(a.answers ?? {}).sort(([a],[b]) => a.localeCompare(b)));
+      if (!change && canonical(previous) === canonical(answer)) return previous;
+      throw new DecisionError(409, "questionnaire already answered");
+    }
+    if (archived) throw new DecisionError(409, "archived questionnaire cannot receive new answers");
     if (!change && existsSync(dest)) throw new DecisionError(409, "already answered; click change answer first");
     if (change && !existsSync(dest)) throw new DecisionError(409, "no answer to change");
     const tmp = path.join(dir, `.${id}.${randomBytes(12).toString("hex")}.tmp`);
@@ -339,16 +406,21 @@ export async function handleDecisionsApi(req: Request, url: URL, service: Decisi
     if ((remoteAddress !== undefined && ! [[127,0,0,1].join("."), "::1", ("::ffff:" + [127,0,0,1].join("."))].includes(remoteAddress)) || !authorizeDecisionPost(req, url, service, host)) return json({ error: "invalid_origin_host_or_page_token" }, 403);
     if (!(req.headers.get("content-type") ?? "").startsWith("application/json")) return json({ error: "JSON_required" }, 415);
     const bodyText = await req.text();
-    if (Buffer.byteLength(bodyText) > 4096) return json({ error: "request too large" }, 413);
+    if (Buffer.byteLength(bodyText) > MAX_JSON_BYTES) return json({ error: "request too large" }, 413);
     let body: unknown;
     try { body = JSON.parse(bodyText); } catch { return json({ error: "invalid JSON" }, 400); }
     if (!object(body) || typeof body.ray !== "string" || typeof body.id !== "string" ||
-      typeof body.key !== "string" || typeof body.note !== "string" ||
+      (body.answers === undefined ? typeof body.key !== "string" || typeof body.note !== "string" : !object(body.answers) || body.key !== undefined || body.note !== undefined) ||
       (body.change !== undefined && typeof body.change !== "boolean"))
-      return json({ error: "ray, id, key, note and optional boolean change required" }, 400);
+      return json({ error: "ray, id, and either key/note or answers required" }, 400);
     try {
-      const answer = service.answer(body.ray, body.id, body.key, body.note, body.change === true);
-      return json({ answer });
+      const answer = service.answer(body.ray, body.id, (body.answers ?? body.key) as string | Record<string, QuestionAnswer>, typeof body.note === "string" ? body.note : "", body.change === true);
+      let next: string | null = null;
+      if (answer.answers && isOnboardingId(body.id)) {
+        try { next = (await import("./onboard.ts")).applyQuestionnaire(rayFolder(service.root, body.ray), body.id); }
+        catch (e) { return json({ error: `Answer saved; retry to finish onboarding: ${e instanceof Error ? e.message : String(e)}`, saved: true }, 500); }
+      }
+      return json({ answer, next });
     }
     catch (e) { return json({ error: e instanceof Error ? e.message : "answer failed" }, e instanceof DecisionError ? e.status : 500); }
   }
@@ -357,14 +429,14 @@ export async function handleDecisionsApi(req: Request, url: URL, service: Decisi
 
 /** API-independent CLI. Ray path must already exist; it creates only decisions/pending and a JSON file. */
 export function ask(rayDir: string, title: string, question: string, options: DecisionOption[], allowNote = true,
-  deadline?: string, cardPrefix?: string): Decision {
+  deadline?: string, cardPrefix?: string, questions?: DecisionQuestion[], fixedId?: string): Decision {
   const folder = real(rayDir);
   if (!statSync(folder).isDirectory()) issue("rayDir must be a directory");
   const dir = decisionDir(folder, "pending", true);
-  const id = `d-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "")}-${randomBytes(5).toString("hex")}`;
-  const decision = validateDecision({ id, title, question, options, allowNote, createdAt: new Date().toISOString(),
+  const id = fixedId ?? `d-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "")}-${randomBytes(5).toString("hex")}`;
+  const decision = validateDecision({ id, title, ...(questions ? {questions} : {question, options, allowNote}), createdAt: new Date().toISOString(),
     ...(deadline ? { deadline } : {}) });
-  for (const opt of decision.options) for (const img of opt.images ?? []) safeImage(folder, img);
+  for (const opt of [...decision.options, ...(decision.questions ?? []).flatMap(q => q.options ?? [])]) for (const img of opt.images ?? []) safeImage(folder, img);
   const goals = path.join(folder, "GOALS.md");
   let original: string | undefined, updated: string | undefined;
   if (cardPrefix !== undefined) {
@@ -372,8 +444,11 @@ export function ask(rayDir: string, title: string, question: string, options: De
     original = readFileSync(goals, "utf8");
     updated = linkStepDecision(original, cardPrefix, id);
   }
+  if (Buffer.byteLength(JSON.stringify(decision, null, 2) + "\n") > MAX_JSON_BYTES) issue("decision JSON exceeds 128 KiB");
   const dest = path.join(dir, `${id}.json`);
-  writeFileSync(dest, JSON.stringify(decision, null, 2) + "\n", { flag: "wx" });
+  const temp = path.join(dir, `.${id}.${randomBytes(12).toString("hex")}.tmp`);
+  try { writeFileSync(temp, JSON.stringify(decision, null, 2) + "\n", { flag: "wx" }); linkSync(temp, dest); }
+  finally { try { unlinkSync(temp); } catch {} }
   if (updated !== undefined) {
     const tmp = path.join(folder, `.GOALS-${randomBytes(12).toString("hex")}.tmp`);
     try {
@@ -386,12 +461,18 @@ export function ask(rayDir: string, title: string, question: string, options: De
   }
   return decision;
 }
-export function wait(rayDir: string, id: string): DecisionAnswer | null {
+function locateDecision(rayDir: string, id: string) {
   if (!ID.test(id)) issue("invalid decision id");
   const folder = real(rayDir);
   const area = existsSync(path.join(folder, "decisions", "pending", `${id}.json`)) ? "pending" : "answered";
   const dir = decisionDir(folder, area);
-  const decision = validateDecision(readJson(path.join(dir, `${id}.json`)), id);
+  return { dir, decision: validateDecision(readJson(path.join(dir, `${id}.json`)), id) };
+}
+export function readDecision(rayDir: string, id: string): Decision {
+  return locateDecision(rayDir, id).decision;
+}
+export function wait(rayDir: string, id: string): DecisionAnswer | null {
+  const { dir, decision } = locateDecision(rayDir, id);
   const file = answerFile(dir, id);
   return existsSync(file) ? validateAnswer(readJson(file), decision) : null;
 }

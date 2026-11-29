@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import { parseGoals } from "./goals.ts";
 import { parseRpm, setResultField, EditError } from "./rpm.ts";
-import { DecisionService, DecisionError, safeImage } from "./decisions.ts";
+import { DecisionService, DecisionError, safeImage, isOnboardingId } from "./decisions.ts";
 type LedgerJob = {ray: string; name: string; state: string; startedAt?: string; finishedAt?: string; appliedCommit?: string};
 const ledgerRay = (j: LedgerJob) => j.ray;
 import { validName } from "./projects.ts";
@@ -135,7 +135,7 @@ export class Companies {
   private published(ray: string, data: Members) { return data.artifacts.filter(p => typeof p === "string" && artifactName(p) && (() => {try { this.file(ray, p); return true; } catch {return false;}})()); }
   private safeDecisions(ray: string, data: Members): string[] {
     return data.decisions.filter(id => {
-      if (!idPattern.test(id)) return false;
+      if (!idPattern.test(id) || isOnboardingId(id)) return false;
       let found = false;
       try {
         for (const area of ["", "pending/", "answered/"]) {
@@ -152,7 +152,7 @@ export class Companies {
   private snapshot(ray: string, member: Member, data: Members, jobs: LedgerJob[]) {
     const md = readFileSync(this.file(ray, "GOALS.md"), "utf8"), rpm = parseRpm(md, ray);
     const artifacts = this.published(ray, data);
-    const decisions = this.decisions.list([ray], this.safeDecisions(ray, data)).filter(d => d.decision && d.state !== "error").map(d => ({...d, decision: {...d.decision!, options: d.decision!.options.map(o => ({...o, images: (o.images ?? []).filter(p => artifacts.includes(p))}))}}));
+    const decisions = this.decisions.list([ray], this.safeDecisions(ray, data)).filter(d => d.decision && !d.decision.questions && d.state !== "error").map(d => ({...d, decision: {...d.decision!, options: d.decision!.options.map(o => ({...o, images: (o.images ?? []).filter(p => artifacts.includes(p))}))}}));
     const handoffs = jobs.filter(j => ledgerRay(j) === ray && data.handoffs.includes(j.name)).map(j => ({name: j.name, state: j.state, startedAt: j.startedAt, finishedAt: j.finishedAt, applied: j.appliedCommit}));
     return {...rpm, ray, role: member.role, editEnabled: member.role === "editor" && this.options.actions, revision: hash(md), artifacts, decisions, handoffs};
   }
@@ -246,7 +246,7 @@ export class Companies {
         appendFileSync(file, entry, {mode: 0o600}); this.audit(ray, member, {comment: target, file: path.basename(file), text: message}); return json({ok: true});
       }
       if (action === "answer") {
-        if (typeof b.id !== "string" || !this.safeDecisions(ray, this.load(ray)).includes(b.id)) return missing();
+        if (typeof b.id !== "string" || typeof b.key !== "string" || typeof b.note !== "string" || !this.safeDecisions(ray, this.load(ray)).includes(b.id)) return missing();
         const answer = this.decisions.answer(ray, b.id, b.key, b.note, b.change === true, true); this.audit(ray, member, {decision: b.id, answer}); return json({ok: true, answer});
       }
       return missing();

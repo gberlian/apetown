@@ -1,3 +1,4 @@
+import { createOnboardingProject } from "./onboard.ts";
 import { cardTabs, cardCheck, sourcePreview } from "./card-modal.ts";
 /** Routes for the projects list (/board/projects) and one project's page (/board/p/<ray>). Reads are open
  * to the shared read-only proxy; every write needs the local write guard and a loopback host. */
@@ -7,7 +8,7 @@ import { readLedger } from "./ledger-reader.ts";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { listProjects, projectDetail, projectRays, createProject, writeGoals, jobTexts, validRayName, validName, projectSlug, syncProject, type SessionInfo } from "./projects.ts";
+import { listProjects, projectDetail, projectRays, writeGoals, jobTexts, validRayName, validName, projectSlug, syncProject, type SessionInfo } from "./projects.ts";
 import { makeRayCard } from "./ray-goals-api.ts";
 import { EditError, newProjectFiles, setHeader, setResultField, setStepText, setStepMark, addStep, addResult, reorderResults, type Mark, parseRpm } from "./rpm.ts";
 import { artifactResponse, returnedArtifacts, localJobGuard, rescueJob, readFleetLimit, setFleetLimit, writeFloor, validLimit, validFleetLimit, safeArtifact, artifactHref, queueAttachments } from "./project-arpe.ts";
@@ -118,7 +119,8 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   if (p === "/board/projects" && req.method === "GET") return html(projectsPage());
   const page = /^\/board\/p\/([^/]+)$/.exec(p);
   if (page && req.method === "GET") {
-    const ray = decodeURIComponent(page[1]!);
+    let ray: string;
+    try { ray = decodeURIComponent(page[1]!); } catch { return new Response("invalid encoding", {status:400}); }
     if (!validRayName(ray) || !projectRays(config.raysRoot).includes(ray)) return new Response("not found", { status: 404 });
     return html(projectPage(ray, decisions.issueToken()));
   }
@@ -133,12 +135,15 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     // 29 Nov (owner: "new project ... opens page: not found"): the form accepted "MyProject" or
     // "my_project", but project pages list only lowercase-hyphen names, so the new page 404'd.
     // Turn the typed name into the one form every page accepts.
-    const name = projectSlug(str(b?.name, 64) ?? "");
+    const typed = str(b?.name, 64) ?? "";
+    if (/[\\/:]|\.\.|%[a-f0-9]{2}/i.test(typed)) return json({ error: "invalid project name" }, 400);
+    const name = projectSlug(typed);
     if (!validName(name)) return json({ error: "name: start with a letter; letters, digits, hyphens" }, 400);
     try {
-      createProject(config.raysRoot, name, newProjectFiles(name, str(b?.vision) ?? "", str(b?.purpose) ?? "", str(b?.roles) ?? ""));
+      const d = createOnboardingProject(config.raysRoot, name, newProjectFiles(name, str(b?.vision) ?? "", str(b?.purpose) ?? "", str(b?.roles) ?? ""));
+      return json({ ok: true, ray: name, decision: d.id, href: `/board/p/${encodeURIComponent(name)}?decision=${encodeURIComponent(d.id)}` });
     } catch (e) { return json({ error: String((e as Error).message) === "exists" ? "exists" : "create failed" }, 409); }
-    return json({ ok: true, ray: name, href: `/board/p/${encodeURIComponent(name)}` });
+
   }
   const api = /^\/api\/board\/project\/([^/]+)(?:\/(edit|job|floor|artifact|job-diff|doc|doc-asset|decision|decision-image|card)(?:\/([^/]+))?)?$/.exec(p);
   if (!api) return null;
@@ -203,8 +208,9 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     const d = item.decision;
     const esc = (v: string) => v.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
     const imageUrl = (img: string) => `/api/board/project/${encodeURIComponent(ray)}/decision-image?path=${encodeURIComponent(img)}`;
-    const answer = item.answer ? `<p><strong>Answered:</strong> ${esc(d.options.find(o => o.key === item.answer!.key)?.label ?? item.answer.key)} ${esc(item.answer.note)}</p>` : "";
-    return html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d.title)}</title><style>:root{--ink:#0E1621;--row:#132033;--rule:#22344A;--text:#E3EAF2;--soft:#B6C3D1}body{background:var(--ink);color:var(--text)}${DOC_STYLE}@media print{body{background:white;color:black}.board-document,.board-document p,.board-document li,.board-document strong{color:black}}</style></head><body><article class="board-document"><h1>${esc(d.title)}</h1><p>${esc(d.question)}</p>${answer}<ul>${d.options.map(o => `<li><strong>${esc(o.label)}</strong>${o.detail ? `<p>${esc(o.detail)}</p>` : ""}${(o.images ?? []).map(img => `<img alt="${esc(o.label)}" src="${esc(imageUrl(img))}">`).join("")}</li>`).join("")}</ul></article>${url.searchParams.get("print") === "1" ? `<script>addEventListener("load",()=>print())</script>` : ""}</body></html>`);
+    const answer = item.answer && !d.questions ? `<p><strong>Answered:</strong> ${esc(d.options.find(o => o.key === item.answer!.key)?.label ?? item.answer.key ?? "")} ${esc(item.answer.note ?? "")}</p>` : "";
+    const questionnaire = d.questions ? `<p><a href="/board/p/${encodeURIComponent(ray)}?decision=${encodeURIComponent(item.id)}">Open questionnaire in project</a></p>${d.questions.map(q => { const a = item.answer?.answers?.[q.key]; return `<h2>${esc(q.question)}</h2>${a ? `<p>${esc(q.options?.find(o=>o.key===a.key)?.label ?? "")}</p><p style="white-space:pre-wrap">${esc(a.note ?? "")}</p>` : `<p>${q.options?.map(o=>esc(o.label)).join(" · ") ?? ""}</p>`}`; }).join("")}` : "";
+    return html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d.title)}</title><style>:root{--ink:#0E1621;--row:#132033;--rule:#22344A;--text:#E3EAF2;--soft:#B6C3D1}body{background:var(--ink);color:var(--text)}${DOC_STYLE}@media print{body{background:white;color:black}.board-document,.board-document p,.board-document li,.board-document strong{color:black}}</style></head><body><article class="board-document"><h1>${esc(d.title)}</h1><p>${esc(d.question)}</p>${answer}${questionnaire}<ul>${d.options.map(o => `<li><strong>${esc(o.label)}</strong>${o.detail ? `<p>${esc(o.detail)}</p>` : ""}${(o.images ?? []).map(img => `<img alt="${esc(o.label)}" src="${esc(imageUrl(img))}">`).join("")}</li>`).join("")}</ul></article>${url.searchParams.get("print") === "1" ? `<script>addEventListener("load",()=>print())</script>` : ""}</body></html>`);
   }
   if (api[2] === "floor") {
     const denied = localJobGuard(req, config, remoteAddress); if (denied) return denied;

@@ -77,7 +77,7 @@ async function openRay(s:Settings,n:string){const p=checkName(s,n);await startBo
   const ctl=createServer((req,res)=>{if(req.method!=='POST'||req.url!=='/stop'||req.headers.authorization!==`Bearer ${token}`){res.writeHead(403).end();return;}child?.kill();res.end('ok');});
   await new Promise<void>((resolve,reject)=>{ctl.once('error',reject);ctl.listen(0,loopback,resolve);});
   try {writeFileSync(f,JSON.stringify({port:(ctl.address() as {port:number}).port,token}),{flag:'wx',mode:0o600});}catch(e){ctl.close();throw e;}
-  try{active(s,n,true);child=spawn(agent,[],{cwd:p,stdio:'inherit',shell:process.platform==='win32'&&/\.(cmd|bat)$/i.test(agent)});await new Promise<void>((resolve,reject)=>{child!.once('error',reject);child!.once('exit',code=>{if(code&&code!==0)reject(new Error(`Agent exited ${code}`));else resolve();});});}
+  try{active(s,n,true);const batch=process.platform==='win32'&&/\.(cmd|bat)$/i.test(agent);if(batch&&/[\"%\r\n!]/.test(agent))throw Error('Unsafe batch agent path');child=spawn(batch?'\"'+agent+'\"':agent,[],{cwd:p,stdio:'inherit',shell:batch});await new Promise<void>((resolve,reject)=>{child!.once('error',reject);child!.once('exit',code=>{if(code&&code!==0)reject(new Error(`Agent exited ${code}`));else resolve();});});}
   finally{ctl.close();ctl.closeAllConnections();rmSync(f,{force:true});}
 }
 function executable(name:string):string|null {

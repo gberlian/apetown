@@ -334,12 +334,40 @@ function ed(op, extra, text, cls, tag) {
 function answerText(item) {
   const a = item.answer;
   if (!a) return "";
+  if (a.answers) return item.decision.questions.map(q => { const v = a.answers[q.key]; return v ? q.question + ": " + [q.options?.find(o => o.key === v.key)?.label || v.key, v.note].filter(Boolean).join(" · ") : ""; }).filter(Boolean).join(" · ");
   return [a.key ? item.decision?.options.find(o => o.key === a.key)?.label || a.key : "", a.note].filter(Boolean).join(" · ");
+}
+function questionnaireHtml(d, answer, ray, disabled, imageBase) {
+  return d.questions.map(q => {
+    const a = answer?.answers?.[q.key] || {};
+    const name = esc(q.key), required = q.required ? ' required' : '';
+    const opts = (q.options || []).map(o => '<label class="question-option"><input type="radio" name="key-' + name + '" value="' + esc(o.key) + '"' + (a.key === o.key ? ' checked' : '') + (q.text ? '' : required) + (disabled ? ' disabled' : '') + '> ' + esc(o.label) + (o.detail ? '<p>' + esc(o.detail) + '</p>' : '') + (o.images || []).map(img => '<img loading="lazy" alt="' + esc(o.label) + '" src="' + imageBase + encodeURIComponent(img) + '">').join('') + '</label>').join('');
+    const clear = q.options?.length && (!q.required || q.text) ? '<label class="question-option"><input type="radio" name="key-' + name + '" value=""' + (!a.key ? ' checked' : '') + (disabled ? ' disabled' : '') + '> No option</label>' : '';
+    return '<fieldset class="questionnaire-question" data-question="' + name + '"' + (disabled ? ' disabled' : '') + '><legend>' + esc(q.question) + '</legend>' + opts + clear + (q.text ? '<label>Answer<textarea name="note-' + name + '" maxlength="12000"' + (!q.options?.length ? required : '') + '>' + esc(a.note || '') + '</textarea></label>' : '') + '</fieldset>';
+  }).join('');
+}
+function questionnaireAnswers(d, form) {
+  const data = new FormData(form);
+  return Object.fromEntries(d.questions.flatMap(q => {
+    const key = data.get('key-' + q.key), note = data.get('note-' + q.key);
+    if (q.required && !key && !note?.trim()) throw Error('Answer required: ' + q.question);
+    return key || note?.trim() ? [[q.key, {...(key ? {key} : {}), ...(note?.trim() ? {note} : {})}]] : [];
+  }));
 }
 function decisionHtml(c) {
   if (!c.decision) return "";
   const x = c.decisionItem, d = x?.decision;
   if (!d || x.state === "error") return '<div class="card-decision">Decision unavailable: ' + esc(x?.error || c.decision) + '</div>';
+  if (d.questions) {
+    const readOnly = typeof P !== "undefined" && P?.decisionEnabled === false;
+    const disabled = !!x.answer || readOnly;
+    const ray = c.decisionRay || RAY;
+    const body = questionnaireHtml(d, x.answer, ray, disabled, '/api/board/project/' + encodeURIComponent(ray) + '/decision-image?path=');
+    const retry = x.applicationPending && !readOnly ? '<form id="card-decision-form" data-questionnaire="1" data-retry="1"><button type="submit">Retry saved answers</button><output aria-live="polite"></output></form>' : '';
+    const next = x.answer && !x.applicationPending && d.id === "project-onboarding-v1" ? '<p><a href="/board/p/' + encodeURIComponent(ray) + '?decision=domain-discovery-v1">Continue to domain discovery</a></p>' : '';
+    const done = x.answer && !x.applicationPending && d.id === "domain-discovery-v1" ? '<p>Plan saved, not started. To open an installed agent explicitly, run <code>arpe open ' + esc(ray) + '</code> in a terminal.</p><p><a href="/board/p/' + encodeURIComponent(ray) + '">View project plan</a></p>' : '';
+    return '<section class="card-decision"><h3>' + esc(d.title) + '</h3>' + (x.answer ? '<p>' + (x.applicationPending ? 'Answers saved; application incomplete.' : 'Answered') + '</p>' : '') + (disabled ? body + retry + next + done : '<form id="card-decision-form" data-questionnaire="1">' + body + '<button type="submit">Submit</button><output aria-live="polite"></output></form>') + '</section>';
+  }
   return '<section class="card-decision"><h3>' + esc(d.title) + '</h3><p>' + esc(d.question) + '</p>' +
     (x.answer ? '<p class="decision-answer">Answered: ' + esc(answerText(x)) + '</p>' :
     (typeof P !== "undefined" && P?.decisionEnabled === false) ? d.options.map(o => '<p>' + esc(o.label) + (o.detail ? ' · ' + esc(o.detail) : '') + (o.images || []).map(img => '<img loading="lazy" alt="' + esc(o.label) + '" src="' + "/api/board/project/" + encodeURIComponent(c.decisionRay || RAY) + '/decision-image?path=' + encodeURIComponent(img) + '">').join("") + '</p>').join("") :
@@ -404,7 +432,9 @@ function libraryHtml() {
     sec("documents", "Documents", L.documents, (x) => '<div class="lrow"><a class="t" data-doc="' + esc(x.path) + '" href="' + esc(docLink(x)) + '">' + esc(x.title) + '</a><a class="pdf" href="' + esc(docPdf(x)) + '" target="_blank" rel="noopener">PDF</a><time>' + esc(x.date) + '</time></div>');
 }
 function render() {
-  const head = '<h1>' + esc(P.name) + '</h1>' + ed("header", { key: "vision" }, P.vision, "vision") +
+  const pendingOnboarding = (P.decisionInbox || []).find(x => (x.id === "project-onboarding-v1" || x.id === "domain-discovery-v1") && (x.state === "pending" || x.applicationPending));
+  const onboardingLink = pendingOnboarding ? '<p><a href="/board/p/' + encodeURIComponent(RAY) + '?decision=' + encodeURIComponent(pendingOnboarding.id) + '">' + esc(pendingOnboarding.applicationPending ? "Finish saved questionnaire" : pendingOnboarding.decision.title) + '</a></p>' : '';
+  const head = '<h1>' + esc(P.name) + '</h1>' + onboardingLink + ed("header", { key: "vision" }, P.vision, "vision") +
     (P.purpose || P.editEnabled ? '<div class="meta"><b>purpose</b>' + ed("header", { key: "purpose" }, P.purpose, "", "span") + '</div>' : "") +
     "";
   const cols = [["planned", " "], ["running", "~"], ["done", "x"]];
@@ -847,14 +877,18 @@ pbody.addEventListener("submit", async e => {
   button.disabled = true;
   try {
     const response = await fetch("/api/decisions/answer", {method:"POST", headers:{"content-type":"application/json","x-decision-token":DECISION_TOKEN},
-      body:JSON.stringify({ray:c.decisionRay || RAY,id:c.decision,key:form.dataset.dismiss ? "dismissed" : (data.get("key") || ""),note:form.dataset.dismiss ? "" : (data.get("note") || "")})});
+      body:JSON.stringify({ray:c.decisionRay || RAY,id:c.decision,...(form.dataset.questionnaire ? {answers:form.dataset.retry ? c.decisionItem.answer.answers : questionnaireAnswers(c.decisionItem.decision, form)} : {key:form.dataset.dismiss ? "dismissed" : (data.get("key") || ""),note:form.dataset.dismiss ? "" : (data.get("note") || "")})})});
     const result = await response.json();
     if (!response.ok) throw Error(result.error || "Answer failed");
+    if (form.dataset.questionnaire) {
+      location.href = "/board/p/" + encodeURIComponent(c.decisionRay || RAY) + (result.next ? "?decision=" + encodeURIComponent(result.next) : "?decision=" + encodeURIComponent(c.decision));
+      return;
+    }
     c.decisionItem.answer = result.answer; c.decisionItem.state = "answered";
     const section = form.closest(".card-decision");
     const saved = document.createElement("p"); saved.className = "decision-answer"; saved.textContent = "Answered: " + answerText(c.decisionItem);
     form.replaceWith(saved);
-    const card = [...rpm.querySelectorAll(".card")].find(el=>el.dataset.id===r.id && Number(el.dataset.i)===c.index);
+    const card = [...rpm.querySelectorAll(".card")].find(el=>el.dataset.id===r?.id && Number(el.dataset.i)===c.index);
     card?.querySelector(".decision-wait")?.remove();
     document.dispatchEvent(new Event("decision-answered"));
   } catch(err) { output.textContent=err.message; } finally { button.disabled=false; }

@@ -270,7 +270,7 @@ export function jobTexts(root: string, ray: string, job: LedgerJob) {
 
 /** Create <project root>/<name> with README.md and GOALS.md; refuses an existing folder. */
 export function createProject(root: string, name: string, files: { goals: string; readme: string }): string {
-  if (!validRayName(name)) throw new Error("invalid name");
+  if (!validName(name)) throw new Error("invalid name");
   const dir = path.join(root, name);
   if (existsSync(dir)) throw new Error("exists");
   const realRoot = realpathSync(root);

@@ -1,6 +1,6 @@
 {
   "name": "apetown",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Apetown local project board",
   "bin": {
@@ -48,6 +48,7 @@
     "board/src/keeper-health.ts",
     "board/src/ledger-reader.ts",
     "board/src/library.ts",
+    "board/src/onboard.ts",
     "board/src/open-handoff.ts",
     "board/src/overlay-fast.ts",
     "board/src/page.html",
@@ -109,7 +110,8 @@
     "tools/board.mjs",
     "tools/open-note.mjs",
     "tools/diamond.mjs",
-    "tools/diamond-hook.mjs"
+    "tools/diamond-hook.mjs",
+    "docs/onboarding.md"
   ],
   "engines": {
     "node": ">=18"

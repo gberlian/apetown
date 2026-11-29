@@ -16,12 +16,12 @@ export const NOTIFICATION_JS = String.raw`(() => {
       const response = await fetch("/api/decisions",{cache:"no-store"});
       if (!response.ok) throw Error("unavailable");
       const data = await response.json();
-      const open = data.items.filter(x=>x.state==="pending");
+      const open = data.items.filter(x=>x.state==="pending"||x.applicationPending);
       summary.textContent = "Decisions "; const badge = document.createElement("b"); badge.textContent = String(open.length); summary.append(badge);
       const links = open.map(x=>{
         const link = document.createElement("a");
         const inbox = "/board/decisions?ray="+encodeURIComponent(x.ray)+"&id="+encodeURIComponent(x.id);
-        link.href = x.card ? "/board/p/"+encodeURIComponent(x.ray)+"?decision="+encodeURIComponent(x.id) : inbox;
+        link.href = x.card || x.decision.questions ? "/board/p/"+encodeURIComponent(x.ray)+"?decision="+encodeURIComponent(x.id) : inbox;
         link.textContent = x.ray+" · "+x.decision.title;
         // On a project page the decision opens in the page's modal instead of leaving the page (owner 26 Nov).
         link.addEventListener("click", e=>{ if (window.__openDecision && !e.ctrlKey && !e.metaKey) { e.preventDefault(); window.__openDecision(x.ray, x.id); for (const l of items.querySelectorAll("a")) l.classList.toggle("on", l===link); } });
