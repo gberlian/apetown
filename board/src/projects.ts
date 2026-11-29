@@ -295,6 +295,9 @@ export function writeGoals(root: string, ray: string, edit: (md: string) => stri
 }
 
 export const validName = (name: string) => /^[a-z][a-z0-9-]{0,63}$/.test(name) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9]|tools|templates|docs|plans|decisions|insights|handoffs)$/.test(name);
+/** The folder name a typed project name becomes: "My Project_2" -> "my-project-2". */
+export const projectSlug = (typed: string) => typed.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
+  .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/^[0-9-]+/, "").slice(0, 64).replace(/-+$/, "");
 export function projectNames(root: string): string[] {
   try { return readdirSync(root,{withFileTypes:true}).filter(e=>e.isDirectory() && validName(e.name) && safeGoals(root,e.name)).map(e=>e.name).sort(); } catch { return []; }
 }

@@ -7,7 +7,7 @@ import { readLedger } from "./ledger-reader.ts";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { listProjects, projectDetail, projectRays, createProject, writeGoals, jobTexts, validRayName, syncProject, type SessionInfo } from "./projects.ts";
+import { listProjects, projectDetail, projectRays, createProject, writeGoals, jobTexts, validRayName, validName, projectSlug, syncProject, type SessionInfo } from "./projects.ts";
 import { makeRayCard } from "./ray-goals-api.ts";
 import { EditError, newProjectFiles, setHeader, setResultField, setStepText, setStepMark, addStep, addResult, reorderResults, type Mark, parseRpm } from "./rpm.ts";
 import { artifactResponse, returnedArtifacts, localJobGuard, rescueJob, readFleetLimit, setFleetLimit, writeFloor, validLimit, validFleetLimit, safeArtifact, artifactHref, queueAttachments } from "./project-arpe.ts";
@@ -130,8 +130,11 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     if (denied) return denied;
     if (remoteAddress !== undefined && !canEdit) return json({ error: "local only" }, 403);
     const b = await req.json().catch(() => null) as Record<string, unknown> | null;
-    const name = str(b?.name, 64)?.trim() ?? "";
-    if (!validRayName(name)) return json({ error: "name: letters, digits, - . _" }, 400);
+    // 29 Nov (owner: "new project ... opens page: not found"): the form accepted "MyProject" or
+    // "my_project", but project pages list only lowercase-hyphen names, so the new page 404'd.
+    // Turn the typed name into the one form every page accepts.
+    const name = projectSlug(str(b?.name, 64) ?? "");
+    if (!validName(name)) return json({ error: "name: start with a letter; letters, digits, hyphens" }, 400);
     try {
       createProject(config.raysRoot, name, newProjectFiles(name, str(b?.vision) ?? "", str(b?.purpose) ?? "", str(b?.roles) ?? ""));
     } catch (e) { return json({ error: String((e as Error).message) === "exists" ? "exists" : "create failed" }, 409); }
