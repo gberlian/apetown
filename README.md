@@ -8,6 +8,10 @@ Apetown is a local workspace for directing AI agents toward outcomes you care ab
 
 Apetown organizes attention into **rays**. Each ray is a direction of work within a project, with an outcome and a board of tasks that move it forward.
 
+The owner sets the direction. The agent works on the plan, brings questions back as decisions, and records evidence. The board makes the result, current work, and owner decisions visible together.
+
+**Get started** by installing Apetown, opening the board, creating a project, and starting a separately installed agent. The sections below walk through the board and then provide the commands.
+
 ## A look at a project
 
 The board below comes from a fictional neighborhood repair club. Its first result is a page with the information someone needs to visit. The second result is a planned source inventory. The owner has saved the club's context in Insights, and a review decision is waiting on the first result.
@@ -35,6 +39,19 @@ A ray brings together the result it is pursuing, why that result matters, and th
 Think of the project as the context shared across the work. A ray gives that work a particular direction. The website ray might be ready for an owner's review while the volunteer ray is still gathering information. Each has a different result and a different set of tasks.
 
 The current portable board stores each named project in a folder under `~/rays` and displays its results as separate blocks with task columns. The blocks in the example show how an outcome and its tasks are represented on today's board.
+
+## From an idea to work you can review
+
+Consider the repair club as one project. Its owner wants neighbors to be able to repair and keep using their belongings. The public website is one direction of attention because visitors need practical information before they can come to a session.
+
+The website direction can be expressed as a result: **visitors can find the next session, venue, and what to bring.** Its purpose is to make a first visit easier. A plan for that result could include:
+
+- Gather the session details from the organizer.
+- Build a page that presents those details.
+- Check the page and its links.
+- Ask the organizer to review the information before publication.
+
+The board can show the work as it develops. A completed build card links to its page. The check card shows the latest output. If the organizer needs to confirm a detail, a decision appears on the related card.
 
 ## Results and purpose
 
@@ -85,6 +102,12 @@ The decision in the screenshot asks whether the date, venue, and packing list ar
 
 An answer gives the agent something concrete to act on. If the organizer requests a correction, the agent can update the page and rerun the check. If the organizer approves, the saved decision records the scope of that approval for the next session.
 
+### After an answer
+
+A saved decision remains available with the project. The agent can read the answer before proceeding, and the owner can return to the question later to understand what was approved or what needs revision.
+
+In the portable workflow, saving the answer and starting the next agent turn are separate actions. Run `arpe open club-page` to start a configured agent session in the project folder. Give the agent the next instruction in its terminal session and direct it to read the saved decision.
+
 ## Insights, notes, and handoffs
 
 An **insight** is context worth keeping, such as an owner preference, a constraint, a finding, or something learned during the work. A **note** can record progress, an open question, or context for a later session.
@@ -101,11 +124,13 @@ These records make a new session easier to start. An agent can read the result, 
 
 Open the board and choose **+ project**. Enter a name, then answer the project questions about its vision, purpose, roles, and first result. A second questionnaire captures the scope and direction for discovery. Apetown saves the answers as project context and creates planned discovery work.
 
-![Annotated new-project board showing the first result, the running brief card, and its waiting decision](docs/img/readme-onboarding.png)
+![Annotated project onboarding showing the owner's vision, purpose, roles, and rules](docs/img/readme-onboarding.png)
 
-In this captured board view, the initial result contains a running card for gathering the owner's brief. The question mark on the card leads to the project questions. After the owner submits the answers, the saved answers are attached as proof and the brief card moves to done.
+The screenshot shows the first questionnaire for the repair-club project. The owner describes the project's vision, why it exists, who is responsible for what, and rules the agent should follow. The form continues with other context and the first result. The board saves the answers and creates Insights that can be read later.
 
 The discovery questionnaire asks for the topic and scope, available sources, constraints, and unknowns. The owner selects an initial research direction. The board then adds a discovery result and planned tasks. That plan gives the next agent session a starting point.
+
+Completing these questionnaires saves the plan and context. Start an agent when you are ready to work on it. The board preserves the answers so the agent can read them in the project folder.
 
 To start an agent, install and sign in to Claude Code or Codex separately. Claude Code is the default. Run the following command with your project name:
 
@@ -127,6 +152,14 @@ The board's Chat tab can display compatible local Claude Code transcripts for th
 6. **Continue or finish.** Update the current state and resume note. When the result is reached, preserve the evidence and decide what the project should pursue next.
 
 The board is a shared view of the project files. The agent works in the project directory, and the owner can review the underlying files as well as the board.
+
+## What happens when you return
+
+Apetown keeps project context in files, so the next session can start from the result and the work already recorded. Open the project board, review the current result, and inspect any decisions or checks that need attention. The project folder holds the underlying context an agent can read.
+
+A useful resume note states what is true now, links to its evidence, names any work still in flight, and identifies the next action. If a decision is waiting on the owner, the note can point to it. If a check failed, the note can record the failure and the next investigation.
+
+A result can finish while the project continues. The club might complete its website result and later focus on a volunteer guide. The project’s vision remains the shared context for that next direction.
 
 ## Install
 
@@ -174,6 +207,16 @@ node examples/club-page/checks/visit.mjs
 ```
 
 The check verifies the session details, local assets, and links. The example's `GOALS.md` shows the result, purpose, plan, proof, and check in the format the board reads.
+
+You can also load the example into your own board on macOS or Linux. From the repository root, run:
+
+```sh
+arpe new repair-club-demo "Help neighbors plan their first visit" &&
+  cp -R examples/club-page/. "$HOME/rays/repair-club-demo/" &&
+  arpe board repair-club-demo
+```
+
+This uses the default project root. If you installed with a custom root, replace `$HOME/rays` with that location. In the project, open a card and choose **Check** to inspect and run the example's check. The review decision is available on the organizer's card.
 
 ## Where project information lives
 
