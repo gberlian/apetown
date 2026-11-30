@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { ask, readDecision, wait, validateDecision, applicationReceipt, applicationComplete, INITIAL_ID, RESEARCH_ID, type DecisionQuestion, type Decision } from './decisions.ts';
 import { createProject, validName, projectNames } from './projects.ts';
-import { parseRpm, setHeader, setResultField } from './rpm.ts';
+import { parseRpm, setHeader, setResultField, setStepMark, setStepProof } from './rpm.ts';
 export { INITIAL_ID, RESEARCH_ID };
 const text = (key: string, question: string, required = false): DecisionQuestion => ({key, question, text:true, required});
 export const ONBOARDING_QUESTIONS = [
@@ -66,7 +66,9 @@ export function askOnboarding(folder:string) {return ensure(directory(folder),IN
 export function createOnboardingProject(root:string,name:string,files:{goals:string;readme:string}) {
   if(!validName(name))throw Error('invalid name');
   const base=directory(root), folder=path.join(base,name);
-  const goals=files.goals.replace('  - [~] * First step (session, 1h)\n','').replace('- **Now:** just started.','- **Now:** ');
+  const goals=files.goals.replace('  - [~] * First step (session, 1h)\n',
+    `  - [~] * Capture the owner’s project brief (owner, 10m)\n    decision: ${INITIAL_ID}\n`)
+    .replace('- **Now:** just started.','- **Now:** ');
   if(existsSync(folder)) {
     if(!projectNames(base).includes(name))throw Error('exists');
     try{return checkedDecision(directory(folder),INITIAL_ID);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')throw Error('exists');throw e;}
@@ -111,6 +113,11 @@ export function applyQuestionnaire(rayDir:string,id:string):string|null {
     }
     const first=parsed.results.find(r=>r.id==='1');
     if(first&&!first.result&&answer.answers['first-result']?.note)md=setResultField(md,'1','result',oneLine(answer.answers['first-result'].note));
+    const brief=first?.steps.find(step=>step.decision===id);
+    if(brief) {
+      md=setStepMark(md,'1',brief.index,'x');
+      if(!brief.proof)md=setStepProof(md,'1',brief.index,`decisions/pending/${id}.answer.json`);
+    }
   } else {
     const choice=answer.answers.direction?.key;
     if(!choice||!plans[choice])throw Error('Research direction required');

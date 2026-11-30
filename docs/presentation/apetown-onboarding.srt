@@ -1,0 +1,124 @@
+1
+00:00:00,250 --> 00:00:06,006
+Apetown gives an AI agent and a project owner one
+place to see the work, the evidence, and the
+
+2
+00:00:06,006 --> 00:00:11,155
+decisions. Let's walk through a repair club website,
+then see what a smoother first run would add.
+
+3
+00:00:12,167 --> 00:00:18,322
+The installer starts the board locally and opens it in
+your default browser. Today you sign in to the agent
+
+4
+00:00:18,322 --> 00:00:22,939
+separately. Once the agent CLI is available, Apetown
+can launch it in the project folder.
+
+5
+00:00:23,958 --> 00:00:29,511
+Create your first project and the brief card appears
+in Running. The decision badge leads to the owner
+
+6
+00:00:29,511 --> 00:00:32,288
+questions. This card tracks the input needed to begin.
+
+7
+00:00:33,292 --> 00:00:38,909
+Create a project and answer the onboarding decision.
+For the club, we wanted a one-page site where a
+
+8
+00:00:38,909 --> 00:00:42,654
+visitor can find the next session, the venue, and what
+to bring.
+
+9
+00:00:43,667 --> 00:00:49,729
+Submitting the first questionnaire moves the brief
+card to Done and attaches the saved answers as proof.
+
+10
+00:00:49,729 --> 00:00:53,652
+The follow-up discovery questionnaire turns the chosen
+direction into planned work.
+
+11
+00:00:54,667 --> 00:00:59,626
+Apetown saves the answers as insights and fills in the
+project goals. A second questionnaire scopes
+
+12
+00:00:59,626 --> 00:01:05,516
+discovery. In this capture, the site was built in a
+separate Codex session and the plan and evidence were
+
+13
+00:01:05,516 --> 00:01:06,756
+recorded on the board.
+
+14
+00:01:07,792 --> 00:01:14,356
+The visit check verifies that the date, time, venue,
+and packing list are present, and that the page links
+
+15
+00:01:14,356 --> 00:01:19,539
+and assets resolve. The board records the output and
+the actual verdict. This check passed.
+
+16
+00:01:20,542 --> 00:01:26,216
+A passing check shows that the expected details made
+it into the page. The organizer still decides whether
+
+17
+00:01:26,216 --> 00:01:31,575
+those details are ready to publish. The question and
+its eventual answer stay attached to the work.
+
+18
+00:01:32,583 --> 00:01:38,697
+The proposed first-run window brings the next steps
+together. The owner chooses Codex or Claude, connects
+
+19
+00:01:38,697 --> 00:01:44,810
+through the provider, and starts a first project. The
+first task is visible immediately, alongside the
+
+20
+00:01:44,810 --> 00:01:45,956
+agent's opening message.
+
+21
+00:01:46,958 --> 00:01:53,352
+The board already records the answer and completes the
+brief card. In the proposed harness, that event also
+
+22
+00:01:53,352 --> 00:01:59,746
+wakes the next agent turn. The agent reads the answer,
+creates objectives, invokes tools, and sends a bounded
+
+23
+00:01:59,746 --> 00:02:01,167
+handoff to a reviewer.
+
+24
+00:02:02,208 --> 00:02:07,603
+Here's the actual repair club preview. The visit
+details are visible on the page, with a check the
+
+25
+00:02:07,603 --> 00:02:12,697
+owner can rerun and a decision that shows exactly
+what's still open. That's the workflow the seamless
+
+26
+00:02:12,697 --> 00:02:14,196
+first run should lead into.

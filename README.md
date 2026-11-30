@@ -13,10 +13,9 @@ git clone https://github.com/gberlian/apetown.git
 cd apetown
 bash install.sh
 export PATH="$HOME/.arpe/bin:$PATH"
-arpe board
 ```
 
-The installer finds or downloads Bun and starts the board, usually at [localhost:5195/board](http://localhost:5195/board). The `export` makes `arpe` available in your current Bash or zsh session. New terminals pick up the installer’s PATH entry.
+The installer finds or downloads Bun, starts the board, and opens it in your default browser on the first install, usually at [localhost:5195/board](http://localhost:5195/board). Set `RAY_NO_BROWSER=1` when installing in a headless shell. The `export` makes `arpe` available in your current Bash or zsh session. New terminals pick up the installer’s PATH entry. Run `arpe board` to reopen the board later.
 
 <details>
 <summary>Windows installation</summary>
@@ -29,13 +28,15 @@ cd apetown
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Open a new terminal and run `arpe board`.
+Open a new terminal to use the `arpe` command.
 
 </details>
 
 ## From a brief to a checked result
 
 We used Apetown to build a site for **Bellwether Repair Club**, a fictional neighborhood repair café. The first result was a page where a visitor could find the next session, the venue, and what to bring.
+
+[Watch the narrated walkthrough](docs/presentation/README.md)
 
 ### 1. Give the project a brief
 

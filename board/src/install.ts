@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { home, installDir, settings, url, type Settings } from './config.ts';
 import { validName } from './projects.ts';
-import { newRay } from './arpe-cli.ts';
+import { newRay, openBoardInBrowser } from './arpe-cli.ts';
 import { startBoard, stopBoard } from './service.ts';
 const source=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const dir=installDir(), file=path.join(dir,'settings.json');
@@ -68,6 +68,11 @@ async function install(args:string[]){const previous=existsSync(file)?settings()
     else writeFileSync(path.join(dir,'bin','bun'),`#!/usr/bin/env bash\nexec ${sh(runtime)} "$@"\n`,{mode:0o755});
   }
   profiles(true);await startBoard(s);console.log(`PASS install: ${url(s)}/board (runtime: ${process.versions.bun?'Bun':'Node fallback'})`);console.log(`PATH: ${path.join(dir,'bin')}`);
+  if(process.platform!=='win32'){
+    console.log('To use arpe in your current Bash or zsh session, run');
+    console.log('  export PATH="$HOME/.arpe/bin:$PATH"');
+  }
+  if(!old && process.env.RAY_NO_BROWSER !== '1') openBoardInBrowser(s);
 }
 async function uninstall(purge:boolean){if(!existsSync(file)){console.log('No installed board');return;}const s=settings();if(purge&&!s.ownsRoot)throw new Error('Refusing to purge a project root that existed before installation');
   if(readdirSync(dir).some(n=>/^session-.*\.json$/.test(n)))throw new Error('Stop managed ray sessions before uninstalling');

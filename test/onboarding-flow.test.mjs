@@ -99,7 +99,9 @@ const saved = (dir,id) => path.join(dir,'decisions','pending',id+'.answer.json')
   assert.equal(d.decisionInbox.length,1);
   const decision = d.decisionInbox[0]; assert.equal(decision.state,'pending');
   assert.deepEqual(decision.decision.questions.map(q=>q.key),Object.keys(initial));
-  assert.equal(d.results[0].cards.length,0,'creation starts no work');
+  assert.equal(d.results[0].cards.length,1);
+  assert.equal(d.results[0].cards[0].column,'running');
+  assert.equal(d.results[0].cards[0].decision,INITIAL_ID);
   // Preserve a preexisting result as well as the supplied vision.
   writeFileSync(goals,setResultField(read(goals),'1','result','Owner already selected this result'));
   assert.deepEqual(await f.create({name:'Field Research_2',vision:'Do not overwrite'}),created);
@@ -115,6 +117,8 @@ const saved = (dir,id) => path.join(dir,'decisions','pending',id+'.answer.json')
   let rpm = parseRpm(read(goals),ray);
   assert.equal(rpm.vision,'Existing owner vision');assert.equal(rpm.purpose,initial.purpose.note);assert.equal(rpm.roles,initial.roles.note);
   assert.equal(rpm.results[0].result,'Owner already selected this result');
+  assert.equal(rpm.results[0].steps[0].mark,'x');
+  assert.equal(rpm.results[0].steps[0].proof,`decisions/pending/${INITIAL_ID}.answer.json`);
   const insightNames = readdirSync(path.join(dir,'insights')).sort(); assert.equal(insightNames.length,10);
   const likes = insightNames.find(n=>n.includes('writing-likes')); assert.ok(likes);assert.ok(read(path.join(dir,'insights',likes)).includes(initial['writing-likes'].note));
   d=await f.detail(ray); assert.equal(d.library.insights.length,10);assert.ok(d.library.insights.every(i=>i.date));
@@ -142,7 +146,7 @@ const saved = (dir,id) => path.join(dir,'decisions','pending',id+'.answer.json')
   assert.equal(rpm.results.length,2);assert.match(rpm.results[1].title,/evidence gaps/);assert.match(rpm.results[1].result,/Community archives/);
   assert.equal(rpm.results[1].steps.length,3);assert.ok(rpm.results[1].steps.every(x=>x.mark===' '&&x.proofs.length===0&&x.text.includes('UNVERIFIED')));
   assert.deepEqual(parseGoals(final,ray).goals[1].checkDeclarations,['check: manual']);
-  assert.match(final,/Check:\*\* UNVERIFIED/);assert.doesNotMatch(final,/\[[x~]\]/);
+  assert.match(final,/Check:\*\* UNVERIFIED/);assert.doesNotMatch(final,/\[~\]/);
   d=await f.detail(ray);assert.equal(d.library.insights.length,15);assert.equal(d.results[1].cards.length,3);assert.ok(d.results[1].cards.every(x=>x.column==='planned'));
   assert.deepEqual((await f.answer(ray,RESEARCH_ID,research,rp.token)).answer,result.answer);assert.equal(read(goals),final);
   assert.equal(decisionFiles(dir).length,2);assert.ok(!existsSync(f.record),'no automatic agent launch');

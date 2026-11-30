@@ -14,8 +14,8 @@ const managed = path.resolve(env.HOME || env.USERPROFILE || homedir(), '.arpe');
 const file = path.join(managed, 'settings.json');
 const versionFile = path.join(managed, 'npm-version');
 const version = JSON.parse(readFileSync(path.join(source,'package.json'),'utf8')).version;
-function run(command, args) {
-  const result = spawnSync(command, args, { env, stdio: 'inherit', windowsHide: true });
+function run(command, args, commandEnv = env) {
+  const result = spawnSync(command, args, { env: commandEnv, stdio: 'inherit', windowsHide: true });
   if (result.error) throw result.error;
   if (result.status !== 0) throw Object.assign(Error(`${command} exited ${result.status ?? 1}`), { exitCode: result.status ?? 1 });
 }
@@ -26,8 +26,10 @@ function installer(args) {
   try {
     if (staging) for (const name of ['board','templates','tools','install.sh','install.ps1']) cpSync(path.join(source,name),path.join(staging,name),{recursive:true});
     const base = staging || source;
-    if (process.platform === 'win32') run('powershell.exe', ['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(base,'install.ps1'),...args]);
-    else run('bash', [path.join(base,'install.sh'),...args]);
+    // The requested CLI command handles browser launch after installation.
+    const installerEnv = { ...env, RAY_NO_BROWSER: '1' };
+    if (process.platform === 'win32') run('powershell.exe', ['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(base,'install.ps1'),...args], installerEnv);
+    else run('bash', [path.join(base,'install.sh'),...args], installerEnv);
   } finally { if (staging) rmSync(staging,{recursive:true,force:true}); }
 }
 try {

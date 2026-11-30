@@ -54,7 +54,7 @@ export function newRayFrom(s:Settings,n:string,from:string){
   active(s,n,true);console.log(`Created ${n}: ${p}`);
 }
 function checkName(s:Settings,n:string){if(!projectNames(s.root).includes(n))throw new Error(`Unknown ray: ${n}`);return dir(s,n);}
-function browser(s:Settings,n?:string){const address=`${url(s)}/board${n?'/p/'+encodeURIComponent(n):''}`;console.log(address);
+export function openBoardInBrowser(s:Settings,n?:string){const address=`${url(s)}/board${n?'/p/'+encodeURIComponent(n):''}`;console.log(address);
   if(process.env.RAY_NO_BROWSER==='1')return;
   const custom=process.env.RAY_BROWSER_BIN;
   // No shell interpolation; URL is a distinct argument.
@@ -68,7 +68,7 @@ const sessionFile=(n:string)=>path.join(installDir(),`session-${n}.json`);
 async function stop(s:Settings,n:string){checkName(s,n);const f=sessionFile(n);if(existsSync(f)){
   const a=JSON.parse(read(f));try{const r=await fetch(`http://${loopback}:${a.port}/stop`,{method:'POST',headers:{authorization:`Bearer ${a.token}`},signal:AbortSignal.timeout(1500)});if(!r.ok)throw new Error('Session stop refused');}catch(e){throw new Error(`Could not stop managed session: ${e}`);}
 }active(s,n,false);console.log(`Stopped ${n}; shared board remains running.`);}
-async function openRay(s:Settings,n:string){const p=checkName(s,n);await startBoard(s);browser(s,n);
+async function openRay(s:Settings,n:string){const p=checkName(s,n);await startBoard(s);openBoardInBrowser(s,n);
   if(s.agent==='claude-desktop'){console.log('Open the project in Claude Desktop using PROJECT-INSTRUCTIONS.md.');return;}
   const agent=executable(process.env.RAY_AGENT_BIN|| (s.agent==='codex'?'codex':'claude'));
   if(!agent)throw new Error('Agent executable not found; install it or set RAY_AGENT_BIN.');
@@ -89,7 +89,7 @@ function executable(name:string):string|null {
   return null;
 }
 async function restore(s:Settings){
-  await startBoard(s);browser(s);
+  await startBoard(s);openBoardInBrowser(s);
   const names=read(path.join(s.root,'rays.txt')).split(/\r?\n/).filter(x=>projectNames(s.root).includes(x));
   const custom=process.env.RAY_TERMINAL_BIN;
   const defaultTerminal=process.platform==='win32'?'wt.exe':process.platform==='linux'&&(process.env.DISPLAY||process.env.WAYLAND_DISPLAY)?'x-terminal-emulator':'';
@@ -125,7 +125,7 @@ export async function main(args:string[]){const s=settings();const [cmd,n,...res
   case 'note':if(!n||rest.length!==3)throw Error('Usage: arpe note TO FROM SLUG FILE|-');console.log(sendNote(s.root,n,rest[0]!,rest[1]!,readFileSync(rest[2]==='-'?0:rest[2]!,'utf8')).file);break;
   case 'share':await share(s,n,rest);break;
   case 'list':if(n)throw new Error('Usage: arpe list');for(const name of projectNames(s.root))console.log(name);break;
-  case 'board':if(rest.length)throw new Error('Usage: arpe board [NAME]');if(n)checkName(s,n);await startBoard(s);browser(s,n);break;
+  case 'board':if(rest.length)throw new Error('Usage: arpe board [NAME]');if(n)checkName(s,n);await startBoard(s);openBoardInBrowser(s,n);break;
   case 'open':if(!n||rest.length)throw new Error('Usage: arpe open NAME');await openRay(s,n);break;
   case 'stop':if(rest.length)throw new Error('Usage: apetown stop [NAME]');if(n)await stop(s,n);else {await stopBoard(s);console.log('Board stopped');}break;
   case 'restore':if(n)throw new Error('Usage: arpe restore');await restore(s);break;

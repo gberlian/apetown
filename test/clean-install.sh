@@ -9,7 +9,18 @@ export RAY_BOARD_PORT=$(node -e 'const s=require("net").createServer();s.listen(
 cleanup(){ bash "$REPO/install.sh" --uninstall --purge >/dev/null 2>&1 || true; rm -rf "$TMP"; }
 trap cleanup EXIT
 start=$SECONDS
-bash "$REPO/install.sh"
+cat > "$TMP/browser" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$1" >> "$RAY_TEST_BROWSER_LOG"
+SH
+chmod +x "$TMP/browser"
+RAY_NO_BROWSER=0 RAY_BROWSER_BIN="$TMP/browser" RAY_TEST_BROWSER_LOG="$TMP/browser.log" bash "$REPO/install.sh"
+for attempt in {1..50}; do
+  [[ -s "$TMP/browser.log" ]] && break
+  sleep 0.1
+done
+[[ $(cat "$TMP/browser.log") == "http://localhost:$RAY_BOARD_PORT/board" ]]
+echo 'PASS first install opens the board'
 # The installed login shell setup must make ray available without calling its absolute path.
 source "$HOME/.profile"
 command -v arpe

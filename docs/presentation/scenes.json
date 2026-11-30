@@ -1,0 +1,93 @@
+[
+  {
+    "label": "APETOWN",
+    "title": "From first launch to a checked result",
+    "detail": "The Bellwether Repair Club walkthrough",
+    "image": "club-site.png",
+    "narration": "Apetown gives an AI agent and a project owner one place to see the work, the evidence, and the decisions. Let's walk through a repair club website, then see what a smoother first run would add."
+  },
+  {
+    "label": "CURRENT BUILD",
+    "title": "Install and open the local board",
+    "detail": "The first install opens the board in your default browser.",
+    "lines": [
+      "$ bash install.sh",
+      "PASS install: http://localhost:5195/board",
+      "",
+      "The provider sign-in is handled separately by its CLI."
+    ],
+    "narration": "The installer starts the board locally and opens it in your default browser. Today you sign in to the agent separately. Once the agent CLI is available, Apetown can launch it in the project folder."
+  },
+  {
+    "label": "RECORDED BOARD",
+    "title": "The first card is already running",
+    "detail": "A decision badge takes the owner straight to the project questions.",
+    "image": "onboarding-brief-running.png",
+    "narration": "Create your first project and the brief card appears in Running. The decision badge leads to the owner questions. This card tracks the input needed to begin."
+  },
+  {
+    "label": "RECORDED BOARD",
+    "title": "The owner gives the project a brief",
+    "detail": "The questionnaire records the result, roles, and constraints.",
+    "image": "club-onboarding.png",
+    "narration": "Create a project and answer the onboarding decision. For the club, we wanted a one-page site where a visitor can find the next session, the venue, and what to bring."
+  },
+  {
+    "label": "RECORDED BOARD",
+    "title": "The saved answers complete the first card",
+    "detail": "Done carries a link to the stored questionnaire answer.",
+    "image": "onboarding-brief-done.png",
+    "narration": "Submitting the first questionnaire moves the brief card to Done and attaches the saved answers as proof. The follow-up discovery questionnaire turns the chosen direction into planned work."
+  },
+  {
+    "label": "RECORDED BOARD",
+    "title": "Answers become project context",
+    "detail": "The plan and its evidence live alongside saved insights.",
+    "image": "club-board.png",
+    "narration": "Apetown saves the answers as insights and fills in the project goals. A second questionnaire scopes discovery. In this capture, the site was built in a separate Codex session and the plan and evidence were recorded on the board."
+  },
+  {
+    "label": "RECORDED BOARD",
+    "title": "Run the same check again",
+    "detail": "The board shows the command, output, and passing verdict.",
+    "image": "club-check.png",
+    "narration": "The visit check verifies that the date, time, venue, and packing list are present, and that the page links and assets resolve. The board records the output and the actual verdict. This check passed."
+  },
+  {
+    "label": "RECORDED BOARD",
+    "title": "The organizer still has a decision",
+    "detail": "Approval is linked to the review card.",
+    "image": "club-decision.png",
+    "narration": "A passing check shows that the expected details made it into the page. The organizer still decides whether those details are ready to publish. The question and its eventual answer stay attached to the work."
+  },
+  {
+    "label": "PROPOSED FIRST RUN",
+    "title": "Connect an agent in the window",
+    "detail": "Concept screen for a single path from install to first project.",
+    "lines": [
+      "1. Connect Codex or Claude",
+      "2. Create your first project",
+      "3. Watch the first task start and see the agent in Chat"
+    ],
+    "narration": "The proposed first-run window brings the next steps together. The owner chooses Codex or Claude, connects through the provider, and starts a first project. The first task is visible immediately, alongside the agent's opening message."
+  },
+  {
+    "label": "PROPOSED HARNESS FLOW",
+    "title": "A saved decision wakes the next turn",
+    "detail": "Concept sequence for continuing after an owner response.",
+    "lines": [
+      "Owner submits the decision",
+      "Board saves the answer and attaches proof",
+      "Proposed wake: read the answer and create the next objective",
+      "Proposed execution: build, delegate, review the return, run checks"
+    ],
+    "narration": "The board already records the answer and completes the brief card. In the proposed harness, that event also wakes the next agent turn. The agent reads the answer, creates objectives, invokes tools, and sends a bounded handoff to a reviewer."
+  },
+  {
+    "label": "RECORDED RESULT",
+    "title": "A result the owner can see",
+    "detail": "The working local preview for Bellwether Repair Club.",
+    "image": "club-site.png",
+    "narration": "Here's the actual repair club preview. The visit details are visible on the page, with a check the owner can rerun and a decision that shows exactly what's still open. That's the workflow the seamless first run should lead into."
+  }
+]
