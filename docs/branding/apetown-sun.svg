@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-labelledby="title">
+  <title id="title">Apetown sun and rays</title>
+  <g fill="#ca6d48">
+    <rect x="56" y="4" width="8" height="24" rx="4"/>
+    <rect x="56" y="92" width="8" height="24" rx="4"/>
+    <rect x="4" y="56" width="24" height="8" rx="4"/>
+    <rect x="92" y="56" width="24" height="8" rx="4"/>
+    <rect x="56" y="4" width="8" height="24" rx="4" transform="rotate(45 60 60)"/>
+    <rect x="56" y="92" width="8" height="24" rx="4" transform="rotate(45 60 60)"/>
+    <rect x="4" y="56" width="24" height="8" rx="4" transform="rotate(45 60 60)"/>
+    <rect x="92" y="56" width="24" height="8" rx="4" transform="rotate(45 60 60)"/>
+    <circle cx="60" cy="60" r="22"/>
+  </g>
+</svg>
