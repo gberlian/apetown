@@ -1,0 +1,17 @@
+{
+  "id": "page-review",
+  "title": "Review the club page",
+  "question": "Are the date, venue and what-to-bring details ready to publish?",
+  "options": [
+    {
+      "key": "approve",
+      "label": "Approve the visit details"
+    },
+    {
+      "key": "revise",
+      "label": "Request a correction"
+    }
+  ],
+  "allowNote": true,
+  "createdAt": "2026-11-30T04:36:38.326Z"
+}
