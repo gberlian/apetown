@@ -1,0 +1,336 @@
+/* ARPE · тема «как Claude» v4 (28.11). Только стиль поверх кода автора: классы и данные не трогаем.
+   Устройство как у Claude Desktop: узкая боковая панель слева (план целей — строками с кружками, как список задач Claude),
+   справа главная колонка — переписка по центру, поле ввода внизу по центру. Плотные размеры Claude, поэтому база 14.5px, верхняя строка 44px.
+   Цвета сняты с тёмной темы Claude Desktop: фон #191919, боковая панель #1F1F1F, пузырь #252525, поле ввода #303030,
+   выделение #404040, текст #EFEFEF, второстепенный #9C9C9C, подсказка #838383, акцент #D97757. Без эмодзи. */
+:root {
+  --ink: #191919;  --row: #1F1F1F;  --card: #252525;  --field: #303030;  --rule: #2C2C2C;  --edge: #3C3C3C;
+  --hover: #2A2A2A; --sel: #383838;
+  --text: #EFEFEF; --soft: #CFCFCF; --mute: #9C9C9C; --dim: #838383;
+  --busy: #D97757; --done: #7DBE8A; --hot: #E5604D; --warn: #E3A33B;
+  --accent-btn: #D97757; --accent-hover: #E2875F;
+  --r-sm: 7px; --r-md: 10px; --r-lg: 14px;
+  --col: 760px;            /* ширина колонки переписки, как у Claude */
+  color-scheme: dark;
+}
+html, body { background: var(--ink) !important; color: var(--text) !important; }
+body { font: 400 14.5px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif !important;
+       -webkit-font-smoothing: antialiased; }
+a { color: var(--text); text-decoration-color: rgba(239,239,239,.35); text-underline-offset: 3px; }
+::selection { background: rgba(217,119,87,.35); }
+button { border-radius: var(--r-sm); font-family: inherit; }
+::-webkit-scrollbar { width: 10px !important; height: 10px !important; }
+::-webkit-scrollbar-track { background: transparent !important; }
+::-webkit-scrollbar-thumb { background: #3E3E3E !important; border: 3px solid transparent !important; border-radius: 8px !important; background-clip: padding-box !important; }
+::-webkit-scrollbar-thumb:hover { background: #5E5E5E !important; background-clip: padding-box !important; }
+* { scrollbar-width: thin; scrollbar-color: #3E3E3E transparent !important; }
+:focus-visible { outline: 2px solid var(--busy); outline-offset: 1px; }
+
+/* ── Верхняя строка: как заголовок окна Claude — низкая, тот же фон, тонкая линия ────────────── */
+nav.top, body > nav { display: flex !important; align-items: center !important; flex-wrap: nowrap; height: 44px; min-height: 44px; box-sizing: border-box;
+        padding: 0 10px 0 8px !important; gap: 2px !important; background: var(--ink) !important; border-bottom: 1px solid var(--rule) !important; }
+nav.top a, body > nav a { color: var(--text) !important; font-size: 14px; font-weight: 400; padding: 5px 10px; border-radius: var(--r-sm);
+        text-decoration: none; white-space: nowrap; line-height: 1.3; display: inline-block; }
+nav.top > a::first-letter, body > nav > a::first-letter { text-transform: uppercase; }
+nav.top a:hover, body > nav a:hover { background: var(--hover); }
+nav.top a[aria-current], body > nav a.on, nav.top a.on { background: var(--sel); font-weight: 600; }
+nav.top .grow, body > nav .grow { flex: 1; }
+nav.top .pick > button { border: 0; background: transparent; color: var(--text); font-size: 14.5px; font-weight: 600; padding: 5px 10px; border-radius: var(--r-sm); }
+nav.top .pick > button:hover { background: var(--hover); }
+nav.top .pick > button i { color: var(--mute); font-style: normal; margin-left: 4px; font-size: 11px; }
+nav.top .pick-menu { background: #262626 !important; border: 1px solid var(--edge) !important; border-radius: var(--r-md) !important; box-shadow: 0 12px 32px rgba(0,0,0,.55) !important; padding: 4px !important; }
+nav.top .pick-menu a, nav.top .pick-menu button { display: block; color: var(--text) !important; border-radius: var(--r-sm); padding: 6px 10px; font-size: 14px; }
+nav.top .pick-menu a:hover, nav.top .pick-menu button:hover { background: var(--sel) !important; }
+nav.top button.navbtn, nav.top #docs-toggle, nav.top #new { height: 30px; padding: 0 12px; border: 1px solid var(--edge); background: transparent; color: var(--text); font-size: 13.5px; }
+nav.top button.navbtn:hover, nav.top #docs-toggle:hover, nav.top #new:hover { background: var(--hover); }
+nav.top #new { margin-left: 4px; }
+/* Солнце и стрелки «‹ ›», как в Claude: всё по центру строки. */
+.arpe-lead { display: inline-flex; align-items: center; gap: 0; margin-right: 8px; flex: none; }
+.arpe-brand { display: inline-flex !important; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0 !important; margin-right: 2px; border-radius: 8px; }
+.arpe-brand:hover { background: var(--hover); }
+.arpe-brand img { display: block; width: 22px; height: 22px; }
+.arpe-arrow { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0;
+        background: transparent; color: var(--text); border-radius: var(--r-sm); cursor: pointer; }
+.arpe-arrow svg { width: 18px; height: 18px; }
+.arpe-arrow:hover:not(:disabled) { background: var(--hover); }
+.arpe-arrow:disabled { color: #555; cursor: default; }
+/* «Решения» справа уже есть кнопкой с числом — ссылку-дубль и служебные ссылки статистики прячем. */
+nav.top:has(.decision-notifications) > a[href="/board/decisions"] { display: none !important; }
+nav.top > a[href="/api/stats"], nav.top > a[href="/board/bench"] { display: none !important; }
+
+/* Кнопка «Решения» с числом, как значок Claude. */
+.decision-notifications { color: var(--text) !important; margin-left: 2px !important; }
+.decision-notifications summary { list-style: none; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px;
+        border-radius: var(--r-sm); font-size: 14px; color: var(--text); cursor: pointer; }
+.decision-notifications summary::-webkit-details-marker { display: none; }
+.decision-notifications summary::marker { content: ""; }
+.decision-notifications summary:hover, .decision-notifications[open] summary { background: var(--hover); }
+.decision-notifications summary b { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
+        border-radius: 999px; background: var(--busy); color: #fff; font-size: 11.5px; font-weight: 700; }
+.decision-notifications .items { background: #262626 !important; border: 1px solid var(--edge) !important; border-radius: var(--r-md) !important;
+        padding: 4px !important; box-shadow: 0 12px 32px rgba(0,0,0,.55) !important; width: min(380px, 85vw) !important; top: calc(100% + 4px) !important; }
+.decision-notifications .items a { display: block; color: var(--text) !important; padding: 7px 10px; border-radius: var(--r-sm); text-decoration: none; font-size: 14px; }
+.decision-notifications .items a:hover, .decision-notifications .items a.on { background: var(--sel); }
+.decision-notifications .items small { display: block; color: var(--mute); font-size: 12.5px; margin-top: 1px; }
+
+/* Значок состояния: точка и короткая подпись, без рамки, как служебные подписи Claude. */
+#arpe-status { position: relative; display: inline-flex; align-items: center; font-size: 13px; margin: 0 2px; }
+#arpe-status .b { display: inline-flex; gap: 7px; align-items: center; height: 30px; padding: 0 10px; border-radius: var(--r-sm);
+        border: 0; background: transparent; color: var(--mute); white-space: nowrap; cursor: default; }
+#arpe-status:hover .b, #arpe-status:focus-within .b { background: var(--hover); color: var(--text); }
+#arpe-status .b::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--done); }
+#arpe-status.warn .b { color: #E9C27A; }
+#arpe-status.warn .b::before { background: var(--warn); }
+#arpe-status .pop { display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 90; min-width: 320px; padding: 8px 12px;
+        background: #262626; border: 1px solid var(--edge); border-radius: var(--r-md); box-shadow: 0 12px 32px rgba(0,0,0,.55);
+        color: var(--text); font-size: 13.5px; line-height: 1.5; }
+#arpe-status:hover .pop, #arpe-status:focus-within .pop { display: block; }
+#arpe-status .pop ul { margin: 0; padding: 0; }
+#arpe-status .pop li { list-style: none; margin: 4px 0; display: flex; gap: 8px; }
+#arpe-status .pop li::before { content: ""; flex: none; width: 7px; height: 7px; margin-top: 7px; border-radius: 50%; background: var(--done); }
+#arpe-status .pop li.bad::before { background: var(--warn); }
+
+/* ── Страница проекта: устройство как в исходной доске.
+   Слева — цели с доской из трёх колонок со статусами, справа — чат. Меняем только оформление. ── */
+/* Чат по умолчанию ~35% ширины; граница перетаскивается (исходная ручка доски, ширина запоминается). */
+/* Чат по умолчанию ~35% окна. Исходная доска помнит ширину в localStorage — её ширину в процентах
+   не помнит, поэтому после первой подгонки считаем 35% от текущей ширины окна. */
+.proj { grid-template-columns: minmax(0, 1fr) var(--chatw, 35%) !important; height: calc(100vh - 44px) !important; }
+.chat-resize { display: block !important; left: -4px; width: 8px; }
+.chat-resize:hover, .chat-resize.on { background: var(--busy) !important; opacity: .55; }
+.rpm { background: var(--ink) !important; padding: 22px 28px 60px !important; }
+.rpm h1 { font-size: 22px !important; font-weight: 600; letter-spacing: -.01em; margin: 0 0 6px !important; color: var(--text); }
+.vision { font-size: 15.5px !important; line-height: 1.45; color: var(--text) !important; margin: 0 0 4px !important; }
+.meta { color: var(--mute) !important; font-size: 13.5px !important; } .meta b { color: var(--mute); font-weight: 500; }
+.week { color: var(--dim) !important; font-size: 13px !important; }
+/* Цель — блок, как в исходнике; оформление: чуть светлее фона, мягкая рамка, скругление. */
+.result { margin-top: 18px !important; padding: 16px 18px 16px !important; background: var(--row) !important;
+        border: 1px solid var(--rule) !important; border-radius: var(--r-lg) !important; }
+.result > summary.rhead { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.rhead .num { color: var(--dim) !important; font-weight: 500; font-size: 14px !important; }
+.rhead .title { font-size: 16.5px !important; font-weight: 600; line-height: 1.35; color: var(--text) !important; }
+.rhead .count { color: var(--mute) !important; font-size: 13px !important; }
+.rtext { font-size: 14.5px !important; line-height: 1.5; margin: 8px 0 2px !important; color: var(--text) !important; }
+.rpurp { font-size: 13.5px !important; line-height: 1.45; color: var(--mute) !important; margin: 0 0 12px !important; }
+/* Доска: три колонки со статусами, как в исходнике. */
+.kanban { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 12px !important; margin-top: 10px !important; }
+.col { display: block !important; min-width: 0; padding: 8px !important; border-radius: var(--r-md) !important; background: var(--ink) !important; border: 0 !important; }
+.col h3 { display: flex !important; align-items: center; gap: 8px; margin: 2px 4px 10px !important; padding: 0 !important; font-size: 13.5px !important;
+        font-weight: 600 !important; letter-spacing: 0 !important; text-transform: none !important; color: var(--text) !important; white-space: nowrap; }
+.col h3 > span:first-child { font-size: 0; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.col h3 > span:first-child::before { content: ""; width: 13px; height: 13px; border-radius: 50%; box-sizing: border-box; flex: none; }
+.col h3 > span:first-child::after { font-size: 13.5px; }
+.col h3 > span:last-child { margin-left: auto; color: var(--mute) !important; font-weight: 500; font-size: 13px; }
+.col.planned h3 > span:first-child::before { border: 1.6px dashed var(--mute); }
+.col.running h3 > span:first-child::before { border: 2px solid var(--busy); border-right-color: transparent; }
+.col.done h3 > span:first-child::before { background: var(--mute) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.4 8.3l2.4 2.4 4.8-5' fill='none' stroke='%23191919' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% no-repeat; }
+.col.planned h3 > span:first-child::after { content: "Запланировано"; }
+.col.running h3 > span:first-child::after { content: "В работе"; color: var(--busy); }
+.col.done h3 > span:first-child::after    { content: "Готово"; }
+.col .empty { display: block !important; color: var(--dim) !important; font-size: 13px; padding: 4px; }
+/* Карточки — как в исходнике (текст и файл-доказательство под ним), оформление как пузырь Claude. */
+.card { display: block !important; position: static !important; background: var(--card) !important; border: 1px solid transparent !important;
+        border-radius: var(--r-md) !important; padding: 10px 12px !important; margin: 0 0 8px !important; font-size: 14px !important; line-height: 1.45;
+        color: var(--text) !important; cursor: pointer; transition: background .12s, border-color .12s; }
+.card::before { content: none !important; }
+.card:hover { background: var(--field) !important; border-color: var(--edge) !important; }
+.card .t { display: block; color: var(--text) !important; }
+.col.done .card .t { color: var(--mute) !important; }
+.col.running .card { border-left: 3px solid var(--busy) !important; }
+.card .outs { display: block !important; float: none !important; margin: 6px 0 0 !important; text-align: right; }
+.card .outs i { font-size: 12px !important; color: var(--dim) !important; font-style: normal; background: transparent !important; padding: 0 !important; }
+.card .m { display: block !important; font-size: 12px; color: var(--dim) !important; }
+/* «Сейчас» — как в исходнике, полоса акцента слева. */
+.rnow { margin: 12px 0 0 !important; padding: 10px 12px !important; border: 0 !important; border-left: 3px solid var(--busy) !important;
+        border-radius: 0 var(--r-md) var(--r-md) 0 !important; background: var(--card) !important; color: var(--text) !important; font-size: 14px !important; line-height: 1.5; }
+.rnow b { color: var(--text); font-weight: 600; }
+
+/* Чат справа: переписка по центру своей колонки, как в Claude. */
+.chat { background: var(--ink) !important; border-left: 0 !important; }
+.chat header { padding: 6px 12px !important; min-height: 44px; gap: 6px; background: var(--ink) !important; border-bottom: 1px solid var(--rule) !important; }
+.side-tabs { flex-wrap: nowrap; overflow-x: auto; gap: 2px !important; scrollbar-width: none; align-items: center; }
+.side-tabs::-webkit-scrollbar { display: none; }
+.side-tabs button { font-size: 13.5px !important; color: var(--mute) !important; padding: 4px 10px !important; border: 0 !important; border-radius: var(--r-sm) !important;
+        background: transparent !important; white-space: nowrap; line-height: 1.4; }
+.side-tabs button::first-letter { text-transform: uppercase; }
+.side-tabs button:hover { color: var(--text) !important; background: var(--hover) !important; }
+.side-tabs button[aria-current] { color: var(--text) !important; background: var(--sel) !important; font-weight: 600; }
+.side-tabs i { color: var(--dim) !important; font-size: 12px; margin-left: 3px; font-style: normal; }
+.chat header #sdot { display: none; }
+.chat-log { background: var(--ink) !important; padding: 20px max(20px, calc((100% - var(--col)) / 2)) 8px !important; }
+.turn { border-bottom: 0 !important; padding: 0 !important; margin: 0 0 16px !important; font-size: 15px; line-height: 1.6; color: var(--text) !important; background: transparent !important; }
+.turn .msg { color: var(--text) !important; }
+.turn .tm { color: var(--dim) !important; font-size: 11.5px; margin-right: 6px; }
+.turn.owner { display: flex; justify-content: flex-end; }
+.turn.owner .msg { color: #F0F0F0 !important; background: var(--card) !important; border: 0 !important; border-radius: 16px !important; padding: 9px 14px !important; max-width: 80%; }
+.turn.break { font-size: 12px !important; color: var(--dim) !important; margin: 18px 0 !important; }
+.turn .msg a.more, .turn a[data-full] { color: var(--mute) !important; font-size: 13px; text-decoration: none; }
+.turn .msg a.more:hover, .turn a[data-full]:hover { color: var(--text) !important; }
+.turn .msg pre, .turn .msg code { background: #111 !important; color: var(--text); }
+.turn .tool, .turn .tools, .turn details { color: var(--mute) !important; font-size: 13px; }
+/* Поле ввода — как у Claude: по центру, светлее фона, кнопка-стрелка. */
+.chat-compose { margin: 6px auto 14px !important; width: calc(100% - 40px); max-width: var(--col); background: var(--field) !important;
+        border: 1px solid var(--edge) !important; border-radius: 18px !important; box-shadow: none !important; }
+.chat-compose:focus-within { border-color: #555 !important; }
+.chat-compose textarea { font-size: 15px !important; line-height: 1.5; padding: 12px 54px 12px 16px !important; min-height: 52px !important; color: var(--text) !important; background: transparent !important; }
+.chat-compose textarea::placeholder { color: var(--dim) !important; }
+.chat-compose button#chat-send { right: 9px !important; bottom: 9px !important; width: 32px; height: 32px; min-width: 32px; padding: 0 !important; border-radius: 9px !important;
+        background: var(--accent-btn) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 19V5M5.5 11.5L12 5l6.5 6.5' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/18px no-repeat !important;
+        color: transparent !important; font-size: 0 !important; border: 0 !important; }
+.chat-compose button#chat-send:hover { background-color: var(--accent-hover) !important; }
+.chat-compose button#chat-send:disabled { background-color: #4A4A4A !important; }
+
+/* ── Окно карточки и боковое окно цели ──────────────────────────────────────────────────────── */
+aside.panel, #goal-panel { background: #212121 !important; color: var(--text) !important; border: 1px solid var(--edge) !important;
+        box-shadow: 0 20px 56px rgba(0,0,0,.6) !important; font-size: 14.5px; }
+aside.panel.card-modal { width: min(900px, calc(100vw - 48px)) !important; left: 50% !important; right: auto !important; transform: translateX(-50%);
+        top: 6vh !important; max-height: 86vh !important; padding: 14px 20px 18px !important; border-radius: var(--r-lg) !important; }
+aside.panel .close, #panel-close { width: 30px; height: 30px; border: 0 !important; border-radius: var(--r-sm) !important; background: transparent !important;
+        color: var(--text) !important; font-size: 20px; line-height: 1; }
+aside.panel .close:hover, #panel-close:hover { background: var(--hover) !important; }
+aside.panel .pcard { background: transparent !important; border: 0 !important; padding: 0 !important; }
+.card-tabs { gap: 2px !important; margin: 0 40px 14px 0 !important; padding-bottom: 10px; border-bottom: 1px solid var(--rule) !important; background: #212121 !important; }
+.card-tabs button { padding: 4px 10px !important; max-width: 240px !important; border: 0 !important; border-radius: var(--r-sm) !important; background: transparent !important;
+        color: var(--mute) !important; font-size: 13.5px !important; }
+.card-tabs button:hover { color: var(--text) !important; background: var(--hover) !important; }
+.card-tabs button[aria-selected="true"] { color: var(--text) !important; background: var(--sel) !important; font-weight: 600; border: 0 !important; }
+.card-tab-pane h2 { font-size: 18px !important; font-weight: 600; line-height: 1.35; margin: 2px 0 4px !important; color: var(--text); }
+.card-tab-pane .ctx { color: var(--mute) !important; font-size: 13px; margin-bottom: 14px; }
+.card-tab-pane h3, .panel-field h3 { color: var(--mute) !important; font-size: 12.5px !important; font-weight: 600 !important; margin: 14px 0 6px !important; }
+.card-tab-pane pre, .card-proof { background: #171717 !important; color: var(--text) !important; border: 1px solid var(--rule); border-radius: var(--r-md) !important;
+        padding: 10px 12px !important; font-size: 13px !important; }
+.card-tab-pane .lbl, .panel-meta, .panel-meta * { color: var(--mute) !important; }
+.card-tab-pane iframe { background: var(--ink); border: 1px solid var(--rule) !important; border-radius: var(--r-md); }
+.panel-head { padding: 12px 16px !important; border-bottom: 1px solid var(--rule) !important; }
+.panel-head h2 { font-size: 17px !important; font-weight: 600; color: var(--text); }
+#panel-body { padding: 6px 16px 18px; }
+.panel-field { border-bottom: 1px solid var(--rule) !important; padding: 10px 0 !important; }
+.panel-field pre, .panel-text { color: var(--text) !important; font-size: 14px !important; }
+.panel-actions button, #goal-panel button:not(#panel-close), aside.panel button:not(.close):not([role=tab]) { height: 30px; padding: 0 12px; border: 1px solid var(--edge) !important;
+        background: transparent !important; color: var(--text) !important; font-size: 13.5px; }
+.panel-actions button:hover, aside.panel button:not(.close):not([role=tab]):hover { background: var(--hover) !important; }
+#decision-inbox { background: var(--row) !important; border-bottom: 1px solid var(--busy) !important; font-size: 14.5px !important; }
+.handoff-view { background: var(--card) !important; border-radius: var(--r-sm) !important; }
+dialog { background: #212121 !important; color: var(--text) !important; border: 1px solid var(--edge) !important; border-radius: var(--r-lg) !important; box-shadow: 0 20px 56px rgba(0,0,0,.6) !important; }
+dialog::backdrop { background: rgba(0,0,0,.55); }
+
+/* ── Простые страницы (решения, общий доступ, документы): поля и кнопки Claude ─────────────────── */
+html[data-arpe-page] input:not([type=radio]):not([type=checkbox]), html[data-arpe-page] select, html[data-arpe-page] textarea {
+        background: var(--field) !important; color: var(--text) !important; border: 1px solid var(--edge) !important; border-radius: 9px !important;
+        padding: 7px 10px !important; font: inherit !important; font-size: 14.5px !important; outline: none; }
+html[data-arpe-page] input:focus, html[data-arpe-page] select:focus, html[data-arpe-page] textarea:focus { border-color: #5A5A5A !important; }
+html[data-arpe-page] ::placeholder { color: var(--dim) !important; }
+html[data-arpe-page="decisions"] form button, html[data-arpe-page="sharing"] main button { height: 32px; padding: 0 14px !important; border: 1px solid var(--edge) !important;
+        background: transparent !important; color: var(--text) !important; font: inherit !important; font-size: 14px !important; border-radius: 8px !important; cursor: pointer; }
+html[data-arpe-page="decisions"] form button:hover, html[data-arpe-page="sharing"] main button:hover { background: var(--hover) !important; }
+html[data-arpe-page="decisions"] form button[type=submit]:not([value]), html[data-arpe-page="sharing"] #invite, html[data-arpe-page="sharing"] #publish {
+        background: var(--accent-btn) !important; border-color: var(--accent-btn) !important; color: #fff !important; font-weight: 600 !important; }
+html[data-arpe-page="decisions"] form button[type=submit]:not([value]):hover, html[data-arpe-page="sharing"] #invite:hover { background: var(--accent-hover) !important; }
+html[data-arpe-page] main > h1, html[data-arpe-page="decisions"] body > h1 { font-size: 22px !important; font-weight: 600; }
+
+/* Решения: вопрос как окно-вопрос Claude, варианты строками с кружком выбора. */
+html[data-arpe-page="decisions"] body { max-width: none !important; margin: 0 !important; padding: 0 !important; }
+html[data-arpe-page="decisions"] body > a[href="/board"] { display: none !important; }
+html[data-arpe-page="decisions"] body > h1, html[data-arpe-page="decisions"] body > section, html[data-arpe-page="decisions"] body > p {
+        max-width: var(--col); margin-left: auto !important; margin-right: auto !important; box-sizing: border-box; }
+html[data-arpe-page="decisions"] body > h1 { margin-top: 28px !important; margin-bottom: 4px !important; padding: 0 2px; }
+html[data-arpe-page="decisions"] section { background: var(--row) !important; border: 1px solid var(--rule) !important; border-radius: var(--r-lg) !important;
+        padding: 18px 20px !important; margin-top: 14px !important; }
+html[data-arpe-page="decisions"] section h2 { font-size: 17px; font-weight: 600; margin: 0 0 2px; color: var(--text); }
+html[data-arpe-page="decisions"] section > p { margin: 4px 0 10px; font-size: 14.5px; color: var(--text); }
+html[data-arpe-page="decisions"] section > p:first-of-type a { color: var(--dim) !important; font-size: 12.5px; text-decoration: none; }
+html[data-arpe-page="decisions"] form > label:not(:has(textarea)) { display: flex !important; align-items: flex-start; flex-wrap: wrap; gap: 0 10px; margin: 6px 0 !important;
+        padding: 9px 12px; border: 1px solid var(--edge); border-radius: var(--r-md); cursor: pointer; font-size: 14.5px; color: var(--text); }
+html[data-arpe-page="decisions"] form > label:not(:has(textarea)):hover { background: var(--hover); }
+html[data-arpe-page="decisions"] form > label:has(input:checked) { border-color: var(--busy); background: rgba(217,119,87,.10); }
+html[data-arpe-page="decisions"] form > label > p { flex-basis: 100%; margin: 2px 0 0 26px !important; font-size: 13px; color: var(--mute); }
+html[data-arpe-page="decisions"] input[type=radio] { appearance: none; -webkit-appearance: none; flex: none; width: 16px; height: 16px; margin: 3px 0 0 !important;
+        border: 1.6px solid var(--mute); border-radius: 50%; background: transparent; cursor: pointer; }
+html[data-arpe-page="decisions"] input[type=radio]:checked { border-color: var(--busy); background: radial-gradient(circle, var(--busy) 0 3.5px, transparent 4px); }
+html[data-arpe-page="decisions"] form > label:has(textarea) { display: block !important; margin: 12px 0 10px !important; color: var(--mute); font-size: 13px; }
+html[data-arpe-page="decisions"] form textarea { display: block; width: 100%; min-height: 64px; margin-top: 4px; box-sizing: border-box; resize: vertical; }
+html[data-arpe-page="decisions"] output { color: var(--warn) !important; margin-top: 6px; }
+
+/* Документы: вторая строка — фильтры «таблетками»; списки — строки, как список чатов Claude. */
+html[data-arpe-page="docs"] body > nav:not(.arpe-nav), html[data-arpe-page="doc"] body > nav:not(.arpe-nav) { height: 40px; min-height: 40px; }
+html[data-arpe-page="docs"] body > nav:not(.arpe-nav) a, html[data-arpe-page="doc"] body > nav:not(.arpe-nav) a { color: var(--mute) !important; font-size: 13.5px; }
+html[data-arpe-page="docs"] body > nav:not(.arpe-nav) a.on { color: var(--text) !important; background: var(--sel) !important; }
+html[data-arpe-page="docs"] main { max-width: 1000px !important; margin: 0 auto !important; padding: 12px 28px 48px !important; }
+html[data-arpe-page="docs"] main h2 { font-size: 17px; font-weight: 600; margin: 20px 0 4px; color: var(--text); }
+html[data-arpe-page="docs"] main h3 { font-size: 12.5px !important; font-weight: 600 !important; color: var(--mute) !important; margin: 12px 0 2px !important; }
+html[data-arpe-page="docs"] main ul { list-style: none; padding-left: 0 !important; margin: 0; columns: 2 380px; column-gap: 12px; }
+html[data-arpe-page="docs"] main li { break-inside: avoid; }
+html[data-arpe-page="docs"] main li a { display: block; padding: 5px 10px; border-radius: var(--r-sm); color: var(--text) !important; font-size: 14.5px; text-decoration: none; }
+html[data-arpe-page="docs"] main li a:hover { background: var(--hover); }
+html[data-arpe-page="docs"] .manifesto { background: var(--row) !important; border: 1px solid var(--rule) !important; border-radius: var(--r-lg) !important; padding: 14px 18px !important; }
+.board-document { font: 400 15.5px/1.7 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif !important; color: var(--text) !important; }
+.board-document h1, .board-document h2, .board-document h3 { font-family: inherit !important; color: var(--text); }
+.board-document h1 { font-size: 24px !important; } .board-document h2 { font-size: 19px !important; }
+.board-document p, .board-document li { color: #E4E4E4 !important; }
+.board-document code, .board-document pre { background: #111 !important; border-radius: 6px; }
+.board-document blockquote { border-left: 3px solid var(--busy) !important; color: var(--soft) !important; }
+
+/* Общий доступ. */
+html[data-arpe-page="sharing"] body > nav:not(.arpe-nav) { display: none !important; }
+html[data-arpe-page="sharing"] main { max-width: 840px !important; margin: 0 auto !important; padding: 20px 28px 48px !important; }
+html[data-arpe-page="sharing"] article, html[data-arpe-page="sharing"] section { background: var(--row) !important; border: 1px solid var(--rule) !important;
+        border-radius: var(--r-lg) !important; padding: 16px 20px !important; margin: 14px 0 !important; }
+html[data-arpe-page="sharing"] label { display: grid !important; grid-template-columns: 220px 1fr; align-items: center; gap: 12px; margin: 8px 0 !important; color: var(--text); font-size: 14.5px; }
+html[data-arpe-page="sharing"] h2 { font-size: 17px; font-weight: 600; }
+html[data-arpe-page="sharing"] h3, html[data-arpe-page="sharing"] h4 { color: var(--mute) !important; font-size: 13px; }
+
+/* Статистика: плотная таблица. */
+html[data-arpe-page="stats"] main { max-width: 1240px; }
+html[data-arpe-page="stats"] h1 { font-size: 22px !important; }
+html[data-arpe-page="stats"] h2 { font-size: 16px !important; }
+.totals, .metric { background: var(--row) !important; border-color: var(--rule) !important; }
+.metric { border-radius: var(--r-md); }
+.metric .label, .metric .hint { color: var(--mute) !important; }
+.rays th, .handoffs th { color: var(--mute) !important; font-weight: 500; background: var(--ink) !important; border-color: var(--rule) !important; font-size: 13px; }
+.rays td, .handoffs td { border-color: var(--rule) !important; font-size: 14px; }
+.rays td:first-child, .rays th:first-child, .handoffs td:first-child, .handoffs th:first-child { background: var(--ink) !important; }
+.rayname { color: var(--busy) !important; }
+tbody tr:hover td { background: var(--hover) !important; }
+.chart, .chartrow { border-color: var(--rule) !important; }
+.chartrow rect { fill: #7A7A7A !important; }
+.chartrow rect:last-child { fill: var(--busy) !important; }
+.period button, .period a { border: 1px solid var(--edge) !important; background: transparent !important; color: var(--mute) !important; border-radius: var(--r-sm) !important; font-size: 13.5px; }
+.period button[aria-pressed="true"], .period .on, .period [aria-current] { background: var(--sel) !important; color: var(--text) !important; }
+
+/* Список проектов: строки, как список чатов в боковой панели Claude. */
+.list { margin: 20px auto 0 !important; max-width: 1000px; padding: 0 20px !important; }
+.prow { background: transparent !important; border: 0 !important; border-radius: var(--r-md) !important; margin-bottom: 2px !important; }
+.prow:hover { background: var(--hover) !important; }
+.prow .name { font-weight: 600; color: var(--text) !important; }
+.prow, .prow * { color: var(--text); font-size: 14.5px; }
+.prow .age, .prow time, .prow small { color: var(--mute) !important; }
+body > a[href="/board/sharing"], main + a[href="/board/sharing"] { color: var(--mute) !important; text-decoration: none; margin: 14px 20px; display: inline-block; font-size: 13.5px; }
+
+/* Поле ввода чата — низкое, как у Claude. */
+.chat-compose textarea { height: 50px; min-height: 50px !important; max-height: 240px; padding-top: 13px !important; padding-bottom: 11px !important; }
+
+/* ── Имя проекта: эмодзи, русское имя, рядом тусклое служебное ─────────────── */
+.arpe-name { display: inline-flex; align-items: baseline; gap: 0; white-space: nowrap; }
+.arpe-emoji { margin-right: 7px; font-size: 1.05em; }
+.arpe-ru { color: var(--text); }
+.arpe-id { color: #6E6E6E !important; font-weight: 400 !important; font-size: 13px !important; margin-left: 8px; }
+html[data-arpe-page="list"] .prow .name, html[data-arpe-page="list"] .prow .name .arpe-ru, html[data-arpe-page="list"] .prow .name .arpe-emoji { font-size: 16.5px !important; }
+
+/* ── Список проектов: во всю ширину окна, имя не обрезается ─────────────────────────────────── */
+html[data-arpe-page="list"] .list { max-width: none !important; margin: 14px 0 0 !important; padding: 0 20px 60px !important; }
+html[data-arpe-page="list"] .prow { grid-template-columns: 20px minmax(240px, 320px) minmax(0, 1fr) auto 64px !important; }
+html[data-arpe-page="list"] .prow .name { overflow: visible !important; }
+/* «+ проект» — рядом со «Все проекты» (тот же элемент доски, только место в строке). */
+html[data-arpe-page="list"] nav.top > * { order: 5; }
+html[data-arpe-page="list"] nav.top > .arpe-lead { order: 0; }
+html[data-arpe-page="list"] nav.top > a { order: 3; }
+html[data-arpe-page="list"] nav.top > a[href="/board/all"] { order: 1; }
+html[data-arpe-page="list"] nav.top > #new { order: 2; margin-left: 2px !important; height: 28px; padding: 0 10px; font-size: 13px; color: var(--mute); }
+html[data-arpe-page="list"] nav.top > #new:hover { color: var(--text); }
+html[data-arpe-page="list"] nav.top > .grow { order: 4; }
+/* «Поделиться / подключить команду» — внизу экрана, мелко и скромно (строка исходной доски). */
+html[data-arpe-page="list"] section[style] { position: fixed !important; left: 20px; bottom: 8px; margin: 0 !important; padding: 0 !important;
+        background: none !important; border: 0 !important; }
+html[data-arpe-page="list"] section[style] > a[href="/board/sharing"] { font-size: 12.5px !important; color: var(--dim) !important; text-decoration: none !important; }
+html[data-arpe-page="list"] section[style] > a[href="/board/sharing"]:hover { color: var(--text) !important; }
+html[data-arpe-page="list"] section[style] > div#connected-companies { font-size: 12.5px; color: var(--dim); }
