@@ -145,7 +145,7 @@ export async function handleChatSend(req: Request, config: BoardConfig, remoteAd
     const { runTurn, isRunning } = await import("./harness/runner.tsx");
     enqueue(config.raysRoot, ray, { at: new Date().toISOString(), kind: "owner", text });
     const busy = isRunning(ray);
-    if (!busy) void runTurn(config.raysRoot, ray);
+    if (!busy) setTimeout(() => { void runTurn(config.raysRoot, ray); }, 50); // answer the owner first, then build the turn
     const queued = pending(config.raysRoot, ray).length;
     return json({ ok: true, mode: "harness", message: busy ? `Queued · joins the next turn (${queued} waiting)` : "Sent · the harness is working on it" }, 202);
   }

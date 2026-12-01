@@ -23,11 +23,17 @@ export function validateProject(root: string, body: unknown) {
   if (!b || !validProjectName(b.name)) throw new Error('Name: lowercase letters, digits and dashes (up to 64).');
   const name = b.name;
   if (fs.readdirSync(root).some(x => x.toLowerCase() === name) || registry(root).split(/\r?\n/).some(x => x.trim().toLowerCase() === name)) throw new Error('Project already exists.');
-  if (typeof b.mission !== 'string' || !b.mission.trim() || b.mission.length > 500 || /[\r\n\x00-\x1f]/.test(b.mission)) throw new Error('Enter a one-line mission (up to 500 characters).');
+  // Owner 1 Dec: a project starts from the owner's vision in their own words (as long as they like) and why it
+  // matters. An older client may still send a one-line mission.
+  const text = (v: unknown) => typeof v === 'string' ? v.replace(/\r\n?/g, '\n').trim() : '';
+  const vision = text(b.vision) || text(b.mission), purpose = text(b.purpose);
+  if (!vision || vision.length > 8000 || /[\x00-\x09\x0b-\x1f]/.test(vision)) throw new Error('Describe what you want to build (up to 8000 characters).');
+  if (purpose.length > 4000 || /[\x00-\x09\x0b-\x1f]/.test(purpose)) throw new Error('The purpose is too long (up to 4000 characters).');
   if (b.provider !== 'claude' && b.provider !== 'codex') throw new Error('Choose Claude or Codex.');
-  if (b.auth !== 'oauth' && !(b.provider === 'claude' && (b.auth === 'relay' || b.auth === 'apikey'))) throw new Error('Choose a supported sign-in method.');
-  const cfg: HarnessConfig = { provider: b.provider, auth: b.auth, model: '' };
-  return { name, mission: b.mission.trim(), cfg };
+  const auth = b.auth ?? 'oauth';
+  if (auth !== 'oauth' && !(b.provider === 'claude' && (b.auth === 'relay' || b.auth === 'apikey'))) throw new Error('Choose a supported sign-in method.');
+  const cfg: HarnessConfig = { provider: b.provider, auth: auth as HarnessConfig['auth'], model: '' };
+  return { name, mission: vision, purpose, cfg };
 }
 async function dependencies(): Promise<NewProjectDeps> {
   const [{testConnection}, {enqueue}, {startHarness}] = await Promise.all([import('./harness/provider.ts'), import('./harness/inbox.ts'), import('./harness/runner.ts')]);
@@ -37,12 +43,21 @@ export async function testNewProject(root: string, body: unknown, deps?: NewProj
   const {cfg} = validateProject(root, body);
   return (deps ?? await dependencies()).testConnection(cfg);
 }
-function seed(name: string, mission: string) {
+/** One line for a GOALS.md header: whitespace collapsed, long text cut at a sentence end (the full text is in README.md). */
+function oneLine(text: string, max = 400) {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max), end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+  return (end > 80 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, '') + '…') + ' (full text in README.md)';
+}
+function seed(name: string, vision: string, purpose = '') {
+  const mission = oneLine(vision);
   const plain = !internalWords(mission).length && mission.split(/\s+/).length <= 28 && !/[.!?]\s/.test(mission);
   const result = plain ? `One verified outcome for this mission: ${mission.replace(/[.!?]+$/, '')}.` : 'One verified outcome that meets the mission described in the project overview.';
-  return `# ${name}\n\n**Ultimate Vision:** ${mission}\n**Ultimate Purpose:** Deliver the mission with evidence the owner can evaluate.\n**Roles:** Project builder, reviewer.\n**Week of ${new Date().toISOString().slice(0,10)}:** done: none; crossed off: none; carried over: none.\n\n## 1. First mission outcome\n- **Result:** ${result}\n- **Purpose:** So that the owner can judge progress against the mission.\n- **Plan:**\n  - [~] Review the mission and define the first acceptance criteria (session, 15m)\n  - [ ] * Deliver and verify the first outcome (session, 1h)\n  - [ ] Record evidence and ask the owner to review (session, 15m)\n- **Check:** Evidence is recorded in the first outcome report.\n  check: run git log -1 --format=%s -- docs/first-outcome.md\n- **Now:** Mission received; the session is defining acceptance criteria.\n`;
+  return `# ${name}\n\n**Ultimate Vision:** ${mission}\n**Ultimate Purpose:** ${purpose ? oneLine(purpose) : 'Deliver the mission with evidence the owner can evaluate.'}\n**Roles:** Project builder, reviewer.\n**Week of ${new Date().toISOString().slice(0,10)}:** done: none; crossed off: none; carried over: none.\n\n## 1. First mission outcome\n- **Result:** ${result}\n- **Purpose:** So that the owner can judge progress against the mission.\n- **Plan:**\n  - [~] Review the mission and define the first acceptance criteria (session, 15m)\n  - [ ] * Deliver and verify the first outcome (session, 1h)\n  - [ ] Record evidence and ask the owner to review (session, 15m)\n- **Check:** Evidence is recorded in the first outcome report.\n  check: run git log -1 --format=%s -- docs/first-outcome.md\n- **Now:** Mission received; the session is defining acceptance criteria.\n`;
 }
 function git(dir: string, ...args: string[]) { execFileSync('git', args, {cwd:dir, stdio:'pipe', timeout:15000, windowsHide:true}); }
+function globalGit(key: string): string { try { return String(execFileSync('git', ['config','--global','--get',key], {stdio:['ignore','pipe','ignore'], timeout:5000, windowsHide:true})).trim(); } catch { return ''; } }
 function addRegistry(root: string, name: string) {
   const file = path.join(root,'rays.txt'), before = registry(root);
   const temp = path.join(root, `.new-registry-${process.pid}-${name}`);
@@ -58,7 +73,7 @@ function addRegistry(root: string, name: string) {
 const pending = new Set<string>();
 export async function createNewProject(root: string, body: unknown, deps?: NewProjectDeps) {
   root = fs.realpathSync(root);
-  const {name, mission, cfg} = validateProject(root,body);
+  const {name, mission, purpose, cfg} = validateProject(root,body);
   const key = path.join(root,name);
   if (pending.has(key)) throw new Error('Project creation already in progress.');
   pending.add(key);
@@ -71,13 +86,16 @@ export async function createNewProject(root: string, body: unknown, deps?: NewPr
     temp = fs.mkdtempSync(path.join(root,'.new-project-'));
     for (const folder of ['plans','decisions','insights','docs','.board']) fs.mkdirSync(path.join(temp,folder));
     for (const folder of ['plans','decisions','insights','docs']) fs.writeFileSync(path.join(temp,folder,'.gitkeep'),'');
-    const goals = seed(name,mission);
+    const goals = seed(name,mission,purpose);
     if (!check(goals).ok) throw new Error('Initial goals did not pass RPM validation.');
     fs.writeFileSync(path.join(temp,'GOALS.md'),goals);
     fs.writeFileSync(path.join(temp,'README.md'),`# ${name}\n\n${mission}\n\n| Repo | Path |\n| --- | --- |\n| Project folder | . |\n`);
     fs.writeFileSync(path.join(temp,'.board','harness.json'),JSON.stringify({...cfg, model:connection.model},null,2)+'\n');
     fs.writeFileSync(path.join(temp,'.gitignore'),'.board/harness/\n');
-    git(temp,'init'); git(temp,'add','--all'); git(temp,'-c','user.name=Apetown','-c','user.email=apetown@localhost','commit','-m','Initialize project');
+    git(temp,'init');
+    // The agent commits in this folder: give it an identity (the machine's own, else a local one) so its commits never fail.
+    git(temp,'config','user.name',globalGit('user.name')||'Apetown agent'); git(temp,'config','user.email',globalGit('user.email')||'agent@localhost');
+    git(temp,'add','--all'); git(temp,'commit','-m','Initialize project');
     validateProject(root,body);
     fs.renameSync(temp,key); temp=undefined; published=true;
     await d.enqueue(root,name,{at:new Date().toISOString(),kind:'owner',text:FIRST_MESSAGE,ref:'new-project'});

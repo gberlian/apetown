@@ -1,6 +1,7 @@
 /** The Repos tab (owner 30 Nov: "where is Repos tab ... how do I see what repos we are working on and their commits"):
  * the project's own folder plus every repo its README lists, each with branch, uncommitted files and newest commits. */
-import { execFile, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { gitQueued } from "./git-queue.ts";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "./config.ts";
@@ -25,25 +26,26 @@ export function repoRow(dir: string, limit = 8): RepoRow {
   return { name, path: dir, branch, dirty, commits, ...(log.status ? { error: (log.stderr || "git log failed").trim().slice(0, 200) } : {}) };
 }
 
-// The project page refreshes often: git runs at most once a minute per project, off the event loop
-// (1 Dec: synchronous git status/log over every repo froze the whole board for minutes). The first call
-// for a project returns rows without git data; the background refresh fills them for the next call.
+// The project page refreshes often: git runs at most every two minutes per project, off the event loop and one
+// process at a time (1 Dec: dozens of git starts at once froze the whole board for seconds). The first call for a
+// project returns rows without git data; the background refresh fills them for the next call.
 const cache = new Map<string, { at: number; rows: RepoRow[] }>();
 const refreshing = new Set<string>();
-const gitAsync = (dir: string, args: string[]) => new Promise<{ stdout: string; stderr: string; status: number }>((resolve) =>
-  execFile("git", ["-C", dir, ...args], { encoding: "utf8", windowsHide: true, timeout: 10_000, maxBuffer: 1 << 22 },
-    (error, stdout, stderr) => resolve({ stdout: String(stdout ?? ""), stderr: String(stderr ?? ""), status: error ? 1 : 0 })));
+const TTL_MS = 120_000;
 export async function repoRowAsync(dir: string, limit = 8): Promise<RepoRow> {
   const name = path.basename(dir);
   if (!existsSync(path.join(dir, ".git"))) return { name, path: dir, branch: "", dirty: 0, commits: [], error: "not a git repo" };
-  const [log, br, st] = await Promise.all([gitAsync(dir, ["log", `-${limit}`, "--format=%h%x09%cI%x09%s"]), gitAsync(dir, ["branch", "--show-current"]), gitAsync(dir, ["status", "--porcelain"])]);
+  const log = await gitQueued(dir, ["log", `-${limit}`, "--format=%h%x09%cI%x09%s"]);
+  const st = await gitQueued(dir, ["status", "--porcelain", "--branch"]);
   const commits = log.stdout.split(/\r?\n/).filter(Boolean).map((l) => { const [hash, at, ...rest] = l.split("\t"); return { hash, at, subject: rest.join("\t") }; });
-  return { name, path: dir, branch: br.stdout.trim(), dirty: st.stdout.split(/\r?\n/).filter(Boolean).length, commits, ...(log.status ? { error: (log.stderr || "git log failed").trim().slice(0, 200) } : {}) };
+  const lines = st.stdout.split(/\r?\n/).filter(Boolean), head = lines[0]?.startsWith("## ") ? lines.shift()!.slice(3) : "";
+  const branch = /^(?:No commits yet on |Initial commit on )?(.+?)(?:\.\.\.|$| \[)/.exec(head)?.[1]?.replace(/^HEAD \(no branch\)$/, "") ?? "";
+  return { name, path: dir, branch, dirty: lines.length, commits, ...(log.status ? { error: (log.stderr || "git log failed").trim().slice(0, 200) } : {}) };
 }
 export function projectRepos(raysRoot: string, ray: string, codeRoot = loadConfig().codeRoot, now = Date.now()): RepoRow[] {
   if (!/^[\w-]+$/.test(ray)) return [];
   const key = raysRoot + "|" + ray, hit = cache.get(key);
-  if (hit && now - hit.at < 60_000) return hit.rows;
+  if (hit && now - hit.at < TTL_MS) return hit.rows;
   if (process.env.NODE_ENV === "test") { const rows = readRepos(raysRoot, ray, codeRoot); cache.set(key, { at: now, rows }); return rows; }
   if (!refreshing.has(key)) {
     refreshing.add(key);

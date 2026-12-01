@@ -74,7 +74,7 @@
     if(!dialog) {
       dialog=element('dialog','',document.body);dialog.id='theme-settings';
       const nav=document.querySelector('nav.top, nav, header')||document.body;
-      const gear=document.createElement('button');gear.type='button';gear.textContent='⚙';gear.setAttribute('aria-label','Settings');nav.prepend(gear);gear.onclick=()=>dialog.showModal();
+      const gear=document.createElement('button');gear.type='button';gear.className='gear';gear.textContent='⚙';gear.setAttribute('aria-label','Settings');nav.prepend(gear);gear.onclick=()=>dialog.showModal();
     }
     const host=dialog.querySelector('form')||dialog;
     panel=document.createElement('section');panel.className='theme-controls'; const closeRow=host.querySelector('#settings-close')?.parentElement; if(closeRow) host.insertBefore(panel,closeRow); else host.append(panel);

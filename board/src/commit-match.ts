@@ -2,14 +2,14 @@
 // zip-<job>/.applied marker (24 Nov: gamedev merged big120/big122/big104/big100 as
 // "Merge branch 'h-big120'" etc. and wrote no markers, so the board said "not applied").
 // Reads each repo's recent subjects once a minute (one git call per repo), matches in memory.
-import { execFile } from "node:child_process";
+import { gitQueued } from "./git-queue.ts";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { readmeRepos } from "./git-reader.ts";
 
 type Commit = { hash: string; subject: string; repo: string };
 const cache = new Map<string, { at: number; commits: Commit[] }>();
-const TTL_MS = 60_000;
+const TTL_MS = 180_000;
 
 const refreshing = new Set<string>();
 // 1 Dec: a synchronous git log per repo per request froze the whole board for minutes; now the last
@@ -18,10 +18,10 @@ function recentCommits(repo: string, now: number): Commit[] {
   const hit = cache.get(repo);
   if ((!hit || now - hit.at >= TTL_MS) && !refreshing.has(repo)) {
     refreshing.add(repo);
-    execFile("git", ["-C", repo, "log", "--exclude=refs/heads/reply/*", "--exclude=refs/heads/apply/*", "--all", "-n", "3000", "--format=%h%x09%s"],
-      { encoding: "utf8", timeout: 15000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, out) => {
+    void gitQueued(repo, ["log", "--exclude=refs/heads/reply/*", "--exclude=refs/heads/apply/*", "--all", "-n", "3000", "--format=%h%x09%s"],
+      { timeout: 15000, maxBuffer: 16 * 1024 * 1024 }).then(({ stdout: out, status }) => {
         refreshing.delete(repo);
-        const commits = error ? (cache.get(repo)?.commits ?? []) : String(out).split("\n").filter(Boolean).map((l) => { const i = l.indexOf("\t"); return { hash: l.slice(0, i), subject: l.slice(i + 1), repo }; })
+        const commits = status ? (cache.get(repo)?.commits ?? []) : String(out).split("\n").filter(Boolean).map((l) => { const i = l.indexOf("\t"); return { hash: l.slice(0, i), subject: l.slice(i + 1), repo }; })
           .filter((c) => !/^(reply-diff:|handoff \S+ \(raw reply)/.test(c.subject)); // machine copies of a reply, not a merge
         cache.set(repo, { at: Date.now(), commits });
       });
@@ -38,7 +38,10 @@ export function jobTokens(name: string): string[] {
 
 export function commitNaming(name: string, commits: Commit[]): Commit | null {
   const words = jobTokens(name).map((t) => new RegExp(`(^|[^a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`));
-  return commits.find((c) => words.some((w) => w.test(c.subject.toLowerCase()))) ?? null;
+  const tokens = jobTokens(name);
+  // 1 Dec: thousands of commits × every finished job ran a regex per pair on each page build; a plain substring
+  // test rules out almost every pair first.
+  return commits.find((c) => { const s = c.subject.toLowerCase(); return tokens.some((t) => s.includes(t)) && words.some((w) => w.test(s)); }) ?? null;
 }
 
 const OPEN = new Set(["done", "unapplied-late", "done-zip-missing"]);

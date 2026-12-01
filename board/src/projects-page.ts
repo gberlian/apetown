@@ -19,6 +19,7 @@ button { font:inherit; color:var(--soft); background:transparent; border:1px sol
 button:hover { background:var(--row); color:var(--text); }
 nav.top { display:flex; gap:14px; align-items:center; padding:10px 18px; border-bottom:1px solid var(--rule); background:var(--row); }
 nav.top a { color:var(--soft); text-decoration:none; } nav.top a:hover { color:var(--text); }
+nav.top > a { display:inline-block; } nav.top > a::first-letter { text-transform:uppercase; } /* all, docs, stats sat lowercase beside Projects and Sessions */
 nav.top .grow { flex:1; }
 nav.top .tabs { display:inline-flex; align-items:center; gap:6px; color:var(--mute); font-size:calc(13px * var(--font-scale)); }
 nav.top .tabs b { color:var(--text); font-weight:600; min-width:2ch; text-align:right; }
@@ -39,7 +40,7 @@ nav.top .tabs i { font-style:normal; color:var(--mute); min-width:1ch; }
 .prow:hover { background:var(--hover); }
 .prow .name { font-size:calc(17px * var(--font-scale)); font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .prow.stopped .name { color:var(--mute); }
-.prow .vision { color:var(--soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.prow .vision { color:var(--soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:calc(15px * var(--font-scale)); line-height:1.35; margin:0; }
 .prow .ago { color:var(--mute); text-align:right; font-size:calc(13px * var(--font-scale)); }
 .prow .caret { border:0; padding:0; color:var(--dim); width:20px; }
 .pmore { display:none; padding:4px 18px 10px 182px; background:var(--row); border-bottom:1px solid var(--rule); color:var(--soft); }
@@ -49,6 +50,7 @@ dialog { background:var(--row); color:var(--text); border:1px solid var(--rule);
 dialog::backdrop { background:var(--backdrop); }
 dialog label { display:block; color:var(--mute); font-size:calc(13px * var(--font-scale)); margin:8px 0 2px; }
 dialog input, dialog textarea, dialog select { width:100%; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; padding:6px 8px; font:inherit; }
+dialog#dlg { width:min(560px, calc(100vw - 32px)); } dialog#dlg textarea { resize:vertical; line-height:1.45; } dialog .seg { display:inline-flex; border:1px solid var(--rule); border-radius:6px; overflow:hidden; } dialog .seg label { display:inline-flex; align-items:center; gap:6px; margin:0; padding:6px 14px; color:var(--text); cursor:pointer; } dialog .seg label:has(input:checked) { background:var(--card); } dialog .seg input { width:auto; margin:0; accent-color:var(--busy); } dialog #test-connection { margin-top:10px; }
 dialog button:disabled { opacity:.45; cursor:default; }
 dialog .row { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; align-items:center; }
 .err { color:var(--hot); font-size:calc(13px * var(--font-scale)); flex:1; }
@@ -66,6 +68,8 @@ html, body { overflow-x:hidden; }
 .chat header { display:flex; gap:10px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--rule); color:var(--mute); font-size:calc(13px * var(--font-scale)); }
 .chat header .grow { flex:1; }
 .side-tabs { display:flex; flex-wrap:wrap; gap:2px; min-width:0; } .side-tabs button { white-space:nowrap; background:none; border:0; border-bottom:2px solid transparent; color:var(--mute); font:inherit; font-size:calc(13px * var(--font-scale)); padding:4px 8px; cursor:pointer; } .side-tabs button[aria-current] { color:var(--text); border-bottom-color:var(--done); } .side-tabs i { font-style:normal; color:var(--dim); }
+/* The project's state dot already sits beside its name in the top bar; a second one floated between the tab rows. */
+.chat header #sdot { display:none; } .side-tabs { row-gap:0; } .side-tabs button { padding:3px 7px; }
 .chat header label { white-space:nowrap; } .chat.lib-on header label, .chat.lib-on #older { display:none; }
 .doc-sort { display:flex; gap:4px; margin:0 0 8px; } .doc-sort button[aria-pressed="true"] { color:var(--text); border-color:var(--done); }
 .side-lib { overflow-y:auto; padding:8px 12px; flex:1; min-height:0; }
@@ -73,22 +77,35 @@ html, body { overflow-x:hidden; }
 .lean-reply { padding:8px 12px; border-top:1px solid var(--rule); max-height:30%; overflow-y:auto; }
 .lean-reply p { margin:0 0 6px; white-space:pre-wrap; }
 .lean-reply .q { opacity:.65; }
-.ex { position:relative; padding:8px 10px; margin:0 0 8px; border:1px solid var(--rule); border-radius:6px; background:var(--row); }
-.ex .turn { border-bottom:0; padding:2px 0; }
-.ex .turn.owner .msg, .ex .turn.peer .msg { color:var(--soft); }
+.ex { padding:10px 0 12px; border-bottom:1px solid var(--rule); }
+.ex .turn { border-bottom:0; padding:0; }
+.ex .turn.owner, .ex .turn.peer { margin-bottom:6px; }
+.ex .turn.owner .msg, .ex .turn.peer .msg { color:var(--busy); font-size:calc(13px * var(--font-scale)); }
+.ex .turn.owner .tm, .ex .turn.peer .tm { display:none; }
+.ex .turn.session .tm { float:right; margin:0 0 0 10px; }
 .ex .turn.owner .msg h1, .ex .turn.owner .msg h2, .ex .turn.owner .msg h3 { font-size:inherit; margin:0; }
-.ex:not(.open) .turn.owner .msg, .ex:not(.open) .turn.peer .msg { max-height:1.5em; overflow:hidden; }
-.ex:not(.open) .turn.session .msg { max-height:4.6em; overflow:hidden; -webkit-mask-image:linear-gradient(#000 55%, transparent); mask-image:linear-gradient(#000 55%, transparent); }
+.ex .ev { display:flex; flex-wrap:wrap; gap:4px 12px; color:var(--mute); font-size:calc(12px * var(--font-scale)); margin-bottom:2px; }
+.ex .ev span::before { content:"↳ "; color:var(--dim); }
+.ex .ev span.bad { color:var(--fail, #e5484d); }
+.ex:not(.open) .turn.owner .msg, .ex:not(.open) .turn.peer .msg { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ex:not(.open) .turn.owner .msg > *, .ex:not(.open) .turn.peer .msg > * { display:inline; margin:0; }
+.ex:not(.open) .turn.session .msg { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; color:var(--soft); }
+.ex:not(.open) .turn.session .msg > * { display:inline; margin:0; }
+.ex:not(.open) .turn.session .msg > * + *::before { content:" "; }
 .ex:not(.open) .turn .tool { display:none; }
-.ex.last { border-color:var(--mute); }
-.ex-read { margin-top:4px; font-size:calc(12px * var(--font-scale)); padding:1px 8px; }
+.ctx-rows details { border-top:1px solid var(--rule); } .ctx-rows summary { display:flex; align-items:center; gap:8px; padding:7px 0; cursor:pointer; list-style:none; }
+.ctx-rows summary::-webkit-details-marker { display:none; } .ctx-rows .sw { width:10px; height:10px; border-radius:2px; flex:none; }
+.ctx-rows .n { margin-left:auto; color:var(--mute); font-variant-numeric:tabular-nums; } .ctx-rows pre { max-height:50vh; overflow:auto; margin:0 0 10px; }
+.ex:not(.open) { cursor:pointer; } .ex:not(.open):hover { background:var(--row); }
+.ex.open:not(.last) .turn.owner, .ex.open:not(.last) .turn.peer { cursor:pointer; }
+.ex .msg a.dec { color:var(--done); }
 .turn { padding:6px 0; border-bottom:1px solid var(--rule); } .turn .tm { color:var(--dim); font-size:calc(11px * var(--font-scale)); margin-right:6px; white-space:nowrap; } .turn > .msg > :first-child { margin-top:0; }
 .turn.owner .msg { color:var(--busy); } .turn .msg p { margin:3px 0; } .turn pre { white-space:pre-wrap; font-size:calc(12px * var(--font-scale)); color:var(--soft); }
 .turn .tm[data-ref] { cursor:pointer; } .turn .tm[data-ref]:hover { color:var(--text); text-decoration:underline; } .turn .tm.copied::after { content:' copied'; color:var(--done); }
 .turn .tool { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:pre-wrap; overflow-wrap:anywhere; }
 .turn .tool[data-read-tool] { cursor:pointer; border-radius:4px; } .turn .tool[data-read-tool]:hover { color:var(--text); } .turn .tool[data-read-tool]:focus-visible { outline:2px solid var(--done); outline-offset:1px; }
 .turn .tool.bad { color:var(--fail, #e5484d); } .turn .res { display:none; }
-.chat-log:not(.sys) .turn:not(.break):not(:has(.msg)) { display:none; }
+.chat-log:not(.sys) .turn:not(.break):not(:has(.msg)):not(:has(.ev)) { display:none; }
 .turn.break { display:flex; align-items:center; gap:10px; color:var(--dim); font-size:calc(12px * var(--font-scale)); margin:14px 0; border:0; }
 .turn.break::before, .turn.break::after { content:""; flex:1; border-top:1px solid var(--rule); }
 .chat-log:not(.sys) .turn.system, .chat-log:not(.sys) .turn .tool { display:none; }
@@ -120,6 +137,8 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 
 .col.done .card .t { color:var(--soft); }
 .card .t { display:block; }
+.card .hs { display:block; margin-top:3px; color:var(--mute); font-size:calc(12px * var(--font-scale)); font-weight:400; }
+@media (max-width:600px) { .rhead { flex-wrap:wrap; row-gap:2px; } .rhead .title { flex-basis:100%; order:9; } .rhead .count { margin-left:auto; } }
 .card .m { display:flex; gap:6px; color:var(--mute); font-size:calc(12px * var(--font-scale)); margin-top:2px; }
 .card .must { color:var(--busy); margin-right:4px; }
 .rhead .check-light { display:inline-block; width:9px; height:9px; flex:none; border-radius:50%; background:var(--mute); align-self:center; }
@@ -128,9 +147,13 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 .chat-now { display:flex; align-items:baseline; gap:10px; margin:6px 12px 0; font-size:calc(13px * var(--font-scale)); color:var(--mute); min-height:18px; }
 .chat-now > #chat-now { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .chat-now b { color:var(--text); font-weight:600; }
-#wake-pause { border:0; background:transparent; color:var(--soft); font:inherit; padding:0; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
-#wake-pause:hover, #wake-pause:focus-visible { color:var(--text); }
-.chat-usage { color:var(--mute); font-variant-numeric:tabular-nums; white-space:nowrap; }
+/* Owner 1 Dec: the context figure looks like the Pause control beside it; both are the top bar's quiet buttons. */
+.chat-now { align-items:center; gap:6px; }
+#wake-pause { border:1px solid var(--rule); border-radius:4px; background:transparent; color:var(--soft); font:inherit; font-size:calc(12px * var(--font-scale)); line-height:1.4; padding:1px 8px; cursor:pointer; white-space:nowrap; font-variant-numeric:tabular-nums; }
+#wake-pause:hover, #wake-pause:focus-visible { color:var(--text); border-color:var(--mute); }
+/* Owner 1 Dec: the figures are information, not a second button beside Pause: plain text, a link on hover. */
+.chat-usage { border:0; background:transparent; color:var(--mute); font:inherit; font-size:calc(12px * var(--font-scale)); padding:1px 2px; cursor:pointer; white-space:nowrap; }
+.chat-usage:hover, .chat-usage:focus-visible { color:var(--text); text-decoration:underline; }
 .chat-usage[hidden], .chat.lib-on .chat-usage, .chat.lib-on #wake-pause { display:none; }
 .chat-compose { flex-shrink:0; margin:8px 12px 12px; border:1px solid var(--rule); border-radius:8px; background:var(--ink); }
 .chat-compose:focus-within { border-color:var(--mute); }
@@ -146,7 +169,7 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 .chip-switch input:checked + span { color:var(--text); }
 .chip-switch input:focus-visible + span, .chip-select select:focus-visible { outline:2px solid var(--done); outline-offset:1px; }
 .chip-select { flex:0 1 auto; min-width:0; }
-.chip-select select { appearance:auto; color:var(--text); border:1px solid var(--rule); background:var(--row); font:inherit; font-size:calc(12px * var(--font-scale)); cursor:pointer; max-width:min(180px, 100%); text-overflow:ellipsis; }
+.chip-select select { appearance:auto; color:var(--soft); border:1px solid var(--rule); border-radius:4px; padding:2px 6px; background:transparent; font:inherit; font-size:calc(12px * var(--font-scale)); cursor:pointer; max-width:min(180px, 100%); text-overflow:ellipsis; }
 .chip-select option { background:var(--ink); color:var(--text); }
 .req-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:calc(13px * var(--font-scale)); } .req-table th, .req-table td { text-align:right; padding:4px 8px; border-bottom:1px solid var(--rule); white-space:nowrap; } .req-table th:first-child, .req-table td:first-child, .req-table th:last-child, .req-table td:last-child { text-align:left; } .req-table td:last-child { white-space:normal; color:var(--soft); } .reqs { overflow-x:auto; } .req-table tr.req-detail td { text-align:left; white-space:pre-wrap; color:var(--soft); font-size:calc(12px * var(--font-scale)); padding:2px 8px 10px; } .req-reply { color:var(--text); margin-bottom:4px; max-height:12em; overflow:auto; }
 .docs-sidebar { display:none !important; } .proj.docs-open { grid-template-columns:unset; }
@@ -190,7 +213,8 @@ aside.panel.card-modal { width:min(1040px, calc(100vw - 32px)); }
 .card-tabs button[aria-selected="true"] { color:var(--text); border-bottom-color:var(--done); }
 .panel.card-modal .close { position:sticky; top:0; z-index:3; background:var(--row); }
 .card-files { display:flex; flex-wrap:wrap; gap:6px 14px; margin:10px 0; } .card-files a, .card-files span { color:var(--soft); }
-.card-tabs button:focus-visible { outline:1px solid var(--done); outline-offset:-2px; }
+/* Focus follows the selected tab, whose underline already shows it; the ring boxed the first tab on every open. */
+.card-tabs button:focus-visible { outline:none; color:var(--text); } .card-tab-pane pre { font-weight:400; }
 .card-tab-pane[hidden] { display:none; } .card-tab-pane { min-width:0; overflow-wrap:anywhere; }
 .card-frame { width:100%; height:65vh; border:1px solid var(--rule); background:var(--ink); }
 .pcard .pview.mdoc { background:var(--ink); color:var(--text); }
@@ -241,18 +265,33 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
 .proj.docs-open { grid-template-columns:220px minmax(0,1fr) var(--chatw,420px); }
 .docs-sidebar { min-width:0; overflow:auto; border-right:1px solid var(--rule); background:var(--row); padding:10px; }
 .docs-sidebar header { display:flex; align-items:center; justify-content:space-between; }
-.docs-sidebar input, .card-decision textarea { width:100%; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; padding:7px; font:inherit; margin:8px 0; }
+.docs-sidebar input { width:100%; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; padding:7px; font:inherit; margin:8px 0; }
 .docs-sidebar ul { list-style:none; padding-left:12px; margin:3px 0; }
 .docs-sidebar a, .docs-sidebar summary { display:block; padding:4px; color:var(--soft); overflow-wrap:anywhere; cursor:pointer; }
 .docs-sidebar a:hover, .docs-sidebar a[aria-current] { color:var(--done); }
 .pdoc .board-document { overflow-wrap:anywhere; padding:12px 4px 40px; } .msgdoc .board-document { font-size:calc(15px * var(--font-scale)); line-height:1.55; }
-.card .decision-wait, .card-decision h3 { color:var(--busy); }
-.card .decision-answer { color:var(--done); overflow-wrap:anywhere; }
-.card-decision { border:1px solid var(--rule); padding:12px; margin:12px 0; overflow-wrap:anywhere; }
-.card-decision p { white-space:pre-wrap; }
-.card-decision label { display:block; padding:8px 0; }
+.card .decision-wait { color:var(--busy); }
+.card .decision-answer, .card-decision .decision-answer { color:var(--done); overflow-wrap:anywhere; }
+/* Owner 1 Dec "looks terrible": the decision reads like a short form; no nested boxes, one question after another. */
+.card-decision { margin:4px 0 0; overflow-wrap:anywhere; color:var(--text); }
+.card-decision h3 { font-size:calc(19px * var(--font-scale)); font-weight:600; color:var(--text); margin:0 40px 6px 0; line-height:1.3; }
+.card-decision > p { white-space:pre-wrap; color:var(--soft); margin:0 0 14px; }
+.card-decision fieldset { border:0; padding:0; margin:18px 0 0; min-width:0; }
+.card-decision legend { padding:0; margin:0 0 8px; font-weight:500; line-height:1.45; color:var(--text); white-space:normal; }
+.card-decision .question-option { display:flex; gap:10px; align-items:flex-start; padding:9px 12px; margin:6px 0; border:1px solid var(--rule); border-radius:8px; cursor:pointer; color:var(--soft); }
+.card-decision .question-option:hover { border-color:var(--mute); color:var(--text); }
+.card-decision .question-option:has(input:checked) { border-color:var(--done); color:var(--text); background:color-mix(in srgb, var(--done) 10%, transparent); }
+.card-decision .question-option input { accent-color:var(--done); margin:3px 0 0; flex:none; }
+.card-decision .question-option small { display:block; color:var(--mute); margin-top:2px; }
+.card-decision fieldset[disabled] .question-option { cursor:default; }
+.card-decision textarea { display:block; width:100%; min-height:0; resize:vertical; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:8px; padding:8px 12px; font:inherit; margin:6px 0 0; }
 .card-decision img { width:min(100%,240px); display:block; margin:6px 0; }
-.card-decision output { display:block; color:var(--hot); }
+.card-decision .dec-bar { display:flex; align-items:center; gap:12px; margin-top:20px; position:sticky; bottom:-16px; padding:10px 0; background:var(--row); }
+.card-decision .dec-bar output { flex:1; color:var(--hot); }
+.card-decision .dec-bar button[type=submit] { border:0; border-radius:6px; padding:7px 18px; background:var(--done); color:var(--ink); font-weight:600; }
+.card-decision .dec-bar button[type=submit]:disabled { opacity:.5; }
+.card-decision .dec-bar .dismiss { border:0; color:var(--mute); padding:7px 0; }
+.dec-links { margin-top:14px; font-size:calc(12px * var(--font-scale)); color:var(--mute); } .dec-links .ctx { margin:0; }
 @media (max-width: 900px) {
   .proj, .proj.docs-open { grid-template-columns:minmax(0,1fr); height:auto; }
   .docs-sidebar { position:fixed; top:0; bottom:0; left:0; width:min(320px, 90vw); z-index:11; box-shadow:8px 0 30px var(--shadow); }
@@ -262,7 +301,7 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
   .kanban { grid-template-columns:1fr; }
   .prow { padding:9px 16px; }
   .prow { grid-template-columns:20px minmax(0,1fr) 44px; }
-  .prow .vision { grid-column:2 / -1; grid-row:2; white-space:normal; font-size:calc(13px * var(--font-scale)); }
+  .prow .vision { grid-column:2 / -1; grid-row:2; white-space:normal; font-size:calc(13px * var(--font-scale)); display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; }
   .prow .bars { grid-column:2 / -1; grid-row:3; } .prow .bars .bar { flex:1; min-width:4px; max-width:34px; }
   .pmore { padding-left:52px; }
   nav.top { padding:10px 16px; }
@@ -288,11 +327,11 @@ export function projectsPage(token = ""): string {
 <section style="padding:12px 18px"><a href="/board/sharing">Share / connect a company</a><div id="connected-companies"></div></section>
 <dialog id="dlg"><form id="form" method="dialog">
 <label>1. Name</label><input name="name" required pattern="[a-z0-9][a-z0-9\\-]*" maxlength="64" autocomplete="off">
-<label>Mission</label><input name="mission" required maxlength="500">
-<label>2. Provider</label><select name="provider"><option value="claude">Claude</option><option value="codex">Codex</option></select>
-<label>Sign in</label><select name="auth"></select>
-<label>3. Connection</label><button type="button" id="test-connection">Test connection</button> <output id="connection" aria-live="polite"></output>
-<div class="row"><span class="err" id="err" aria-live="polite"></span><button type="button" id="cancel">Cancel</button><button type="submit" id="create" disabled>Create</button></div>
+<label>2. Vision</label><textarea name="vision" required maxlength="8000" rows="6" placeholder="What you want to build, in your own words"></textarea>
+<label>3. Purpose</label><textarea name="purpose" maxlength="4000" rows="3" placeholder="Why it matters"></textarea>
+<label>4. Agent</label><div class="seg" role="radiogroup"><label><input type="radio" name="provider" value="claude" checked> Claude</label><label><input type="radio" name="provider" value="codex"> Codex</label></div>
+<div><button type="button" id="test-connection">Test connection</button> <output id="connection" aria-live="polite"></output></div>
+<div class="row"><span class="err" id="err" aria-live="polite"></span><button type="button" id="cancel">Cancel</button><button type="submit" id="create">Create</button></div>
 </form></dialog>
 <script>${SHARED_JS}
 const list = document.getElementById("list"), open = new Set();
@@ -318,14 +357,12 @@ list.addEventListener("click", (e) => {
 });
 const dlg = document.getElementById("dlg"), form = document.getElementById("form");
 const connection = document.getElementById("connection"), create = document.getElementById("create"), test = document.getElementById("test-connection"), err = document.getElementById("err");
-const provider = form.elements.provider, auth = form.elements.auth;
+const provider = form.elements.provider;
 let tested = null, revision = 0, creating = false;
 const payload = () => Object.fromEntries(new FormData(form));
-function invalidate() { revision++; tested = null; create.disabled = true; connection.textContent = ""; err.textContent = ""; }
-function authOptions() { auth.innerHTML = provider.value === "claude" ? '<option value="oauth">Claude Code login</option><option value="apikey">API key (configured on server)</option>' : '<option value="oauth">Codex CLI login</option>'; }
-authOptions();
+// The agent signs in with the machine's own Claude Code or Codex login; Create tests the connection first if needed.
+function invalidate() { revision++; tested = null; connection.textContent = ""; err.textContent = ""; }
 form.addEventListener("input", invalidate);
-provider.addEventListener("change", () => { authOptions(); invalidate(); });
 form.addEventListener("change", invalidate);
 async function projectPost(url, body) {
   const r = await fetch(url, {method:"POST", headers:{"content-type":"application/json", "x-decision-token":${JSON.stringify(token)}}, body:JSON.stringify(body)});
@@ -335,20 +372,21 @@ document.getElementById("new").onclick = () => { invalidate(); dlg.showModal(); 
 document.getElementById("cancel").onclick = () => { if (!creating) dlg.close(); };
 dlg.addEventListener("cancel", e => { if (creating) e.preventDefault(); });
 dlg.addEventListener("close", invalidate);
-test.onclick = async () => {
-  if (!form.reportValidity()) return;
+async function testIt() {
   invalidate(); const rev = revision, body = payload(); test.disabled = true; connection.textContent = "Testing…";
-  try { const out = await projectPost("/api/projects/test-connection",body); if (rev !== revision) return;
+  try { const out = await projectPost("/api/projects/test-connection",body); if (rev !== revision) return false;
     if (!out.ok || !out.model) throw Error(out.detail || "Connection failed");
-    tested = JSON.stringify(body); connection.textContent = "OK · " + out.model; create.disabled = false;
-  } catch(e) { if (rev === revision) connection.textContent = e.message; } finally { test.disabled = false; }
-};
+    tested = JSON.stringify(body); connection.textContent = "OK · " + out.model; return true;
+  } catch(e) { if (rev === revision) connection.textContent = e.message; return false; } finally { test.disabled = false; }
+}
+test.onclick = () => { if (form.reportValidity()) void testIt(); };
 form.addEventListener("submit", async (e) => {
-  e.preventDefault(); const body = payload(); if (creating || tested !== JSON.stringify(body)) return;
-  creating = true; create.disabled = true; test.disabled = true; err.textContent = "";
+  e.preventDefault(); if (creating || !form.reportValidity()) return;
+  const body = payload(); if (tested !== JSON.stringify(body) && !(await testIt())) return;
+  creating = true; create.textContent = "Creating…"; create.disabled = true; test.disabled = true; err.textContent = "";
   for (const el of form.elements) el.disabled = true;
   try { const out = await projectPost("/api/projects/create",body); location.href = out.href; }
-  catch(e) { for (const el of form.elements) el.disabled = false; creating = false; invalidate(); err.textContent = e.message; }
+  catch(e) { for (const el of form.elements) el.disabled = false; creating = false; create.textContent = "Create"; invalidate(); err.textContent = e.message; }
 });
 const fleetEl = document.getElementById("fleet"); let fleetTimer;
 fleetEl.onclick = (e) => {
@@ -375,7 +413,7 @@ export function projectPage(ray: string, decisionToken = ""): string {
 <input type="search" id="docs-search" placeholder="Search documents" aria-label="Search documents">
 <div id="docs-sort"></div><div id="docs-tree"></div></aside><div class="main-pane"><div class="rpm" id="rpm"></div>
 </div>
-<section class="chat"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header><span class="dot" id="sdot"></span><nav class="side-tabs" id="side-tabs"><button type="button" data-tab="chat" aria-current="true">Chat</button><button type="button" data-tab="legacy" title="The old Claude Code session chat, read-only">Claude (legacy)</button><button type="button" data-tab="notes">Notes <i></i></button><button type="button" data-tab="plans">Plans <i></i></button><button type="button" data-tab="insights">Insights <i></i></button><button type="button" data-tab="decisions">Decisions <i></i></button><button type="button" data-tab="documents">Documents <i></i></button><button type="button" data-tab="handoffs">Handoffs <i></i></button><button type="button" data-tab="repos">Repos <i></i></button><button type="button" data-tab="services">Services <i></i></button><button type="button" data-tab="workers">Workers</button></nav></header><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div class="side-lib" id="side-lib" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><div class="chat-now"><span id="chat-now" aria-live="polite"></span><button type="button" id="wake-pause" hidden></button><span class="chat-usage" id="chat-usage" hidden></span></div><form class="chat-compose" id="chat-compose" hidden><textarea id="chat-text" aria-label="Message to session" rows="3" maxlength="16000" required placeholder="Message"></textarea><div class="compose-bar"><label class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form></section></div>
+<section class="chat"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header><span class="dot" id="sdot"></span><nav class="side-tabs" id="side-tabs"><button type="button" data-tab="chat" aria-current="true">Chat</button><button type="button" data-tab="legacy" title="The old Claude Code session chat, read-only">Claude (legacy)</button><button type="button" data-tab="notes">Notes <i></i></button><button type="button" data-tab="plans">Plans <i></i></button><button type="button" data-tab="insights">Insights <i></i></button><button type="button" data-tab="decisions">Decisions <i></i></button><button type="button" data-tab="documents">Documents <i></i></button><button type="button" data-tab="handoffs">Handoffs <i></i></button><button type="button" data-tab="repos">Repos <i></i></button><button type="button" data-tab="services">Services <i></i></button><button type="button" data-tab="workers">Workers</button></nav></header><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div class="side-lib" id="side-lib" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><div class="chat-now"><span id="chat-now" aria-live="polite"></span><button type="button" id="wake-pause" hidden></button><button type="button" class="chat-usage" id="chat-usage" hidden></button></div><form class="chat-compose" id="chat-compose" hidden><textarea id="chat-text" aria-label="Message to session" rows="3" maxlength="16000" required placeholder="Message"></textarea><div class="compose-bar"><label class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form></section></div>
 <div id="pveil" hidden></div><aside class="panel" id="panel" role="dialog" aria-modal="true" aria-label="Details" hidden><button class="close" id="pclose" aria-label="Close">×</button><div id="pbody"></div></aside>
 <script>const RAY = ${JSON.stringify(ray).replace(/</g, "\\u003c")};
 ${SHARED_JS}
@@ -424,9 +462,11 @@ function questionnaireHtml(d, answer, ray, disabled, imageBase) {
   return d.questions.map(q => {
     const a = answer?.answers?.[q.key] || {};
     const name = esc(q.key), required = q.required ? ' required' : '';
-    const opts = (q.options || []).map(o => '<label class="question-option"><input type="radio" name="key-' + name + '" value="' + esc(o.key) + '"' + (a.key === o.key ? ' checked' : '') + (q.text ? '' : required) + (disabled ? ' disabled' : '') + '> ' + esc(o.label) + (o.detail ? '<p>' + esc(o.detail) + '</p>' : '') + (o.images || []).map(img => '<img loading="lazy" alt="' + esc(o.label) + '" src="' + imageBase + encodeURIComponent(img) + '">').join('') + '</label>').join('');
-    const clear = q.options?.length && (!q.required || q.text) ? '<label class="question-option"><input type="radio" name="key-' + name + '" value=""' + (!a.key ? ' checked' : '') + (disabled ? ' disabled' : '') + '> No option</label>' : '';
-    return '<fieldset class="questionnaire-question" data-question="' + name + '"' + (disabled ? ' disabled' : '') + '><legend>' + esc(q.question) + '</legend>' + opts + clear + (q.text ? '<label>Answer<textarea name="note-' + name + '" maxlength="12000"' + (!q.options?.length ? required : '') + '>' + esc(a.note || '') + '</textarea></label>' : '') + '</fieldset>';
+    // Owner 1 Dec "looks terrible": options are plain rows, the chosen one marked; no "No option" row (click a
+    // chosen option again to clear it) and no "Answer" label (the note box says what it is).
+    const opts = (q.options || []).map(o => '<label class="question-option"><input type="radio" name="key-' + name + '" value="' + esc(o.key) + '"' + (a.key === o.key ? ' checked' : '') + (q.text ? '' : required) + (disabled ? ' disabled' : '') + '><span>' + esc(o.label) + (o.detail ? '<small>' + esc(o.detail) + '</small>' : '') + (o.images || []).map(img => '<img loading="lazy" alt="' + esc(o.label) + '" src="' + imageBase + encodeURIComponent(img) + '">').join('') + '</span></label>').join('');
+    const note = q.text ? '<textarea name="note-' + name + '" maxlength="12000" rows="2" aria-label="Note" placeholder="' + (q.options?.length ? 'Note' : 'Your answer') + '"' + (!q.options?.length ? required : '') + (disabled ? ' disabled' : '') + '>' + esc(a.note || '') + '</textarea>' : '';
+    return '<fieldset class="questionnaire-question" data-question="' + name + '"' + (disabled ? ' disabled' : '') + '><legend>' + esc(q.question) + '</legend>' + opts + note + '</fieldset>';
   }).join('');
 }
 function questionnaireAnswers(d, form) {
@@ -449,21 +489,21 @@ function decisionHtml(c) {
     const retry = x.applicationPending && !readOnly ? '<form id="card-decision-form" data-questionnaire="1" data-retry="1"><button type="submit">Retry saved answers</button><output aria-live="polite"></output></form>' : '';
     const next = x.answer && !x.applicationPending && d.id === "project-onboarding-v1" ? '<p><a href="/board/p/' + encodeURIComponent(ray) + '?decision=domain-discovery-v1">Continue to domain discovery</a></p>' : '';
     const done = x.answer && !x.applicationPending && d.id === "domain-discovery-v1" ? '<p>Plan saved, not started. To open an installed agent explicitly, run <code>arpe open ' + esc(ray) + '</code> in a terminal.</p><p><a href="/board/p/' + encodeURIComponent(ray) + '">View project plan</a></p>' : '';
-    return '<section class="card-decision"><h3>' + esc(d.title) + '</h3>' + (x.answer ? '<p>' + (x.applicationPending ? 'Answers saved; application incomplete.' : 'Answered') + '</p>' : '') + (disabled ? body + retry + next + done : '<form id="card-decision-form" data-questionnaire="1">' + body + '<button type="submit">Submit</button><output aria-live="polite"></output></form>') + '</section>';
+    return '<section class="card-decision"><h3>' + esc(d.title) + '</h3>' + (d.question ? '<p>' + esc(d.question) + '</p>' : '') + (x.answer ? '<p class="decision-answer">' + (x.applicationPending ? 'Answers saved; application incomplete.' : 'Answered') + '</p>' : '') + (disabled ? body + retry + next + done : '<form id="card-decision-form" data-questionnaire="1">' + body + '<div class="dec-bar"><output aria-live="polite"></output><button type="submit">Submit</button></div></form>') + '</section>';
   }
-  return '<section class="card-decision"><h3>' + esc(d.title) + '</h3><p>' + esc(d.question) + '</p>' +
+  return '<section class="card-decision"><h3>' + esc(d.title) + '</h3>' + (d.question ? '<p>' + esc(d.question) + '</p>' : '') +
     (x.answer ? '<p class="decision-answer">Answered: ' + esc(answerText(x)) + '</p>' :
     (typeof P !== "undefined" && P?.decisionEnabled === false) ? d.options.map(o => '<p>' + esc(o.label) + (o.detail ? ' · ' + esc(o.detail) : '') + (o.images || []).map(img => '<img loading="lazy" alt="' + esc(o.label) + '" src="' + "/api/board/project/" + encodeURIComponent(c.decisionRay || RAY) + '/decision-image?path=' + encodeURIComponent(img) + '">').join("") + '</p>').join("") :
     // One "write it in the note" option is not a choice: show only a text field (owner 26 Nov).
     (d.options.length === 1 && d.allowNote && /note|reply/i.test(d.options[0].key + " " + d.options[0].label)) ?
-      '<form id="card-decision-form"><input type="hidden" name="key" value="' + esc(d.options[0].key) + '"><textarea name="note" maxlength="500" required aria-label="Your answer"></textarea>' +
-      '<button type="submit">Answer</button><button type="button" class="dismiss" data-dismiss="1">Dismiss</button><output aria-live="polite"></output></form>' :
-      '<form id="card-decision-form"><fieldset><legend>Choose an option</legend>' + d.options.map(o =>
-        '<label><input type="radio" name="key" value="' + esc(o.key) + '"> ' + esc(o.label) +
-        (o.detail ? '<p>' + esc(o.detail) + '</p>' : "") + (o.images || []).map(img =>
-          '<img loading="lazy" alt="' + esc(o.label) + '" src="/api/decisions/image?ray=' + encodeURIComponent(RAY) + '&amp;path=' + encodeURIComponent(img) + '">').join("") + '</label>').join("") +
-      '</fieldset>' + (d.allowNote ? '<label>Optional note<textarea name="note" maxlength="500"></textarea></label>' : "") +
-      '<button type="submit">Answer</button><button type="button" class="dismiss" data-dismiss="1">Dismiss</button><output aria-live="polite"></output></form>') + '</section>';
+      '<form id="card-decision-form"><input type="hidden" name="key" value="' + esc(d.options[0].key) + '"><textarea name="note" maxlength="500" rows="3" required aria-label="Your answer" placeholder="Your answer"></textarea>' +
+      '<div class="dec-bar"><button type="button" class="dismiss" data-dismiss="1">Dismiss</button><output aria-live="polite"></output><button type="submit">Answer</button></div></form>' :
+      '<form id="card-decision-form"><fieldset class="questionnaire-question">' + d.options.map(o =>
+        '<label class="question-option"><input type="radio" name="key" value="' + esc(o.key) + '"><span>' + esc(o.label) +
+        (o.detail ? '<small>' + esc(o.detail) + '</small>' : "") + (o.images || []).map(img =>
+          '<img loading="lazy" alt="' + esc(o.label) + '" src="/api/decisions/image?ray=' + encodeURIComponent(c.decisionRay || RAY) + '&amp;path=' + encodeURIComponent(img) + '">').join("") + '</span></label>').join("") +
+      (d.allowNote ? '<textarea name="note" maxlength="500" rows="2" aria-label="Note" placeholder="Note"></textarea>' : "") + '</fieldset>' +
+      '<div class="dec-bar"><button type="button" class="dismiss" data-dismiss="1">Dismiss</button><output aria-live="polite"></output><button type="submit">Answer</button></div></form>') + '</section>';
 }
 function linkedTask(c) { return ((typeof P !== "undefined" && P?.tasks) || []).filter(t => t.card && c.text.startsWith(t.card)).sort((a,b) => b.card.length-a.card.length)[0]; }
 function cardHtml(r, c) {
@@ -590,7 +630,7 @@ async function load(force) {
     if (initialJob) { history.replaceState({...history.state}, "", location.pathname + location.hash); openJob(initialJob); return; }
     if (initialDecision) {
       const wanted = initialDecision; initialDecision = null;
-      for (const r of P.results) { const c = r.cards.find(c => c.decision === wanted); if (c) { openCard(r.id,c.index); return; } }
+      // A decision link opens the decision itself (its card may carry a worker task, whose window hid the question).
       openDecision(RAY, wanted);
     }
   } catch {} finally { loading = false; }
@@ -1050,10 +1090,17 @@ function saveCardQuestionnaire(e) {
 }
 pbody.addEventListener("input", saveCardQuestionnaire);
 pbody.addEventListener("change", saveCardQuestionnaire);
+// A chosen option clears when clicked again, where a note alone is also an answer.
+pbody.addEventListener("pointerdown", e => { const i = e.target.closest?.(".question-option")?.querySelector("input[type=radio]"); if (i) i.dataset.was = i.checked ? "1" : ""; });
+pbody.addEventListener("click", e => {
+  const i = e.target.closest?.(".question-option input[type=radio]");
+  if (!i || i.dataset.was !== "1" || !i.closest("fieldset")?.querySelector("textarea")) return;
+  i.checked = false; i.dataset.was = ""; saveCardQuestionnaire({ target: i });
+});
 pbody.addEventListener("submit", async e => {
   if (e.target.id !== "card-decision-form") return;
   e.preventDefault();
-  const form = e.target, button = form.querySelector("button"), output = form.querySelector("output");
+  const form = e.target, button = form.querySelector("button[type=submit]") || form.querySelector("button"), output = form.querySelector("output");
   const r = P?.results.find(r => r.id === panelCard?.id), c = panelCard?.c || r?.cards.find(c => c.index === panelCard?.i);
   if (P?.decisionEnabled === false || !c?.decisionItem || button.disabled) return;
   const data = new FormData(form);
@@ -1077,6 +1124,11 @@ pbody.addEventListener("submit", async e => {
     const card = [...rpm.querySelectorAll(".card")].find(el=>el.dataset.id===r?.id && Number(el.dataset.i)===c.index);
     card?.querySelector(".decision-wait")?.remove();
     document.dispatchEvent(new Event("decision-answered"));
+    // Owner 1 Dec "pressed submit and now what, modal didn't even close": the window closes and the chat shows the
+    // answer waiting for the session's next turn.
+    if (panelCard?.c === c || (r && panelCard?.id === r.id)) closePanel();
+    if (typeof chatStatus !== "undefined" && chatStatus) chatStatus.textContent = form.dataset.dismiss ? "Dismissed" : "Answer saved";
+    if (typeof loadChat === "function") { loadChat(); setTimeout(() => loadChat(), 1500); }
   } catch(err) { output.textContent=err.message; } finally { button.disabled=false; }
 });
 // Conversation links open in the Chrome profile signed in to ChatGPT when this machine sets one; else a normal tab.
@@ -1147,7 +1199,23 @@ document.addEventListener("click", async (e) => {
     '<details open><summary>First message · ' + c.firstMessage.length + ' characters</summary>' + pre(c.firstMessage) + '</details>';
 });
 document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-ctx-now]")) usageModal("context"); });
-document.getElementById("ctx-btn")?.addEventListener("click", () => usageModal("context"));
+// Owner 1 Dec: on a harness project, Context shows exactly what the model reads each turn, section by section.
+async function harnessContext() {
+  beginPanel({ usage: "harness-context" }); pbody.innerHTML = '<div class="pcard usage"><p>Loading…</p></div>'; panel.classList.toggle("wide", true); showPanel();
+  let d = null; try { const r = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/harness-context", { cache: "no-store" }); if (r.ok) d = await r.json(); } catch {}
+  if (!d) return usageModal("context");
+  const box = pbody.querySelector(".usage"); if (!box) return;
+  // Owner 1 Dec "designed pretty poorly": one bar of what fills the context, then each part as a row that opens.
+  const tok = (n) => kTok(Math.round(n / 4)), total = d.chars || 1;
+  // One colour per part, so the bar reads without the list (five colours repeated and made parts look alike).
+  const colors = ["#8a94a6", "#e0a458", "#4fb8a6", "#7c9ce0", "#d46a6a", "#b48ad8", "#9ac46b", "#e07fb0", "#5fb3d9", "#c9b25a", "#6f7fa0", "#d98c5f"];
+  const parts = d.sections.map((s, i) => ({ ...s, size: s.title.length + s.text.length, color: colors[i % colors.length] }));
+  box.innerHTML = '<h2>' + tok(total) + ' tokens read every turn</h2>' +
+    '<p class="mute">Instructions, the project files and its status document, then the new message. The status document is its only memory between turns.</p>' +
+    '<div class="ctxbar">' + parts.map((x) => '<i title="' + esc(x.title) + '" style="width:' + (100 * x.size / total).toFixed(1) + '%;background:' + x.color + '"></i>').join("") + '</div>' +
+    '<div class="ctx-rows">' + parts.map((x) => '<details' + (/^Status|Next message/.test(x.title) ? ' open' : '') + '><summary><span class="sw" style="background:' + x.color + '"></span><b>' + esc(x.title) + '</b><span class="n">' + tok(x.size) + '</span></summary><pre class="codeblock"><code>' + esc(x.text) + '</code></pre></details>').join("") + '</div>';
+}
+document.getElementById("ctx-btn")?.addEventListener("click", () => harnessContext());
 document.getElementById("spend-btn")?.addEventListener("click", () => usageModal("spend"));
 
 document.addEventListener("board-layer-replaced", () => {
@@ -1180,22 +1248,37 @@ document.getElementById("pclose").onclick = closePanel;
 const pveil = document.getElementById("pveil"); pveil.onclick = closePanel;
 
 /** A decision with no card on this project (or another project's): same modal, decision only. */
+// Owner 1 Dec "clicking on decision still doesn't work": the click did nothing while the project data was still
+// loading (or the decision was not in it). The window now opens at once and the one decision is fetched by itself.
 async function openDecision(ray, id) {
-  const request = ++docRequest;
-  if (ray === RAY && P) for (const r of P.results) { const c = r.cards.find(c => c.decision === id); if (c?.decisionItem?.decision) { openCard(r.id, c.index); return; } }
-  let x = ray === RAY ? P?.decisionInbox?.find(x => x.id === id) : null;
-  if (!x && P && P.decisionEnabled !== false) {
-    const data = await (await fetch("/api/decisions", { cache: "no-store" })).json();
-    if (request !== docRequest) return;
-    x = data.items.find(x => x.ray === ray && x.id === id);
-  }
-  if (!x?.decision) return;
-  const c = { text: x.decision.title, decision: id, decisionItem: x, decisionRay: ray, jobs: [] };
-  beginPanel({ c });
-  pbody.innerHTML = '<div class="pcard"><div class="ctx">' + esc(ray) + '</div>' + decisionLinks(ray, id) + decisionHtml(c) + '</div>';
-  showPanel();
+  const local = ray === RAY && P ? (P.decisionInbox || []).find(x => x.id === id) || P.results.flatMap(r => r.cards).find(c => c.decision === id)?.decisionItem : null;
+  const show = (x) => {
+    const c = { text: x.decision.title, decision: id, decisionItem: x, decisionRay: ray, jobs: [] };
+    if (panelCard?.decisionLoading === id) panelCard = { c }; else beginPanel({ c });
+    pbody.innerHTML = '<div class="pcard">' + decisionHtml(c) + '<div class="dec-links">' + (ray === RAY ? "" : esc(ray) + " · ") + decisionLinks(ray, id) + '</div></div>';
+    showPanel();
+  };
+  if (local?.decision) return show(local);
+  if (P?.decisionEnabled === false) return;
+  beginPanel({ decisionLoading: id });
+  const request = docRequest;
+  pbody.innerHTML = '<div class="pcard"><p class="mute">Loading…</p></div>'; showPanel();
+  let x = null;
+  try {
+    const r = await fetch("/api/board/project/" + encodeURIComponent(ray) + "/decision?format=json&id=" + encodeURIComponent(id), { cache: "no-store" });
+    if (r.ok) x = await r.json();
+  } catch {}
+  if (request !== docRequest || panelCard?.decisionLoading !== id) return;
+  if (!x?.decision) { pbody.innerHTML = '<div class="pcard"><p>' + esc(id) + ' not found</p></div>'; return; }
+  show(x);
 }
 window.__openDecision = openDecision;
+// Decision ids in the chat open the decision window in place instead of reloading the page.
+document.getElementById("log")?.addEventListener("click", (e) => {
+  const d = e.target.closest && e.target.closest("a[data-decision]");
+  if (!d || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault(); e.stopPropagation(); openDecision(RAY, d.dataset.decision);
+});
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !panel.hidden) { e.preventDefault(); closePanel(); } });
 // Chat: the ray's live session transcript, newest at the bottom.
 const log = document.getElementById("log"), olderBtn = document.getElementById("older");
@@ -1206,8 +1289,14 @@ compose.onsubmit = async (e) => {
   e.preventDefault(); if (sendBtn.disabled || !chatText.value.trim()) return;
   const text = chatText.value; sendBtn.disabled = true; chatStatus.textContent = "Submitting…";
   try {
-    await modelSave;
-    const response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/chat", { method: "POST", headers: { "content-type": "application/json", "x-decision-token": DECISION_TOKEN }, body: JSON.stringify({ text, model: modelSel?.value || "default" }) });
+    // Owner 1 Dec: a send that hung on "Submitting" lost the message. Never wait on the model box; give up after
+    // 25 s with the text still in the box.
+    await Promise.race([modelSave, new Promise((r) => setTimeout(r, 1500))]);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
+    let response;
+    try { response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/chat", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", "x-decision-token": DECISION_TOKEN }, body: JSON.stringify({ text, model: modelSel?.value || "default" }) }); }
+    catch { throw Error("Not sent: the board did not answer. Your text is still here; press Send again."); }
+    finally { clearTimeout(timer); }
     const result = await response.json();
     if (!response.ok) throw Error(result.message || result.error || "Send failed");
     const lean = document.getElementById("lean-reply");
@@ -1284,15 +1373,18 @@ function exchangesHtml() {
     if (!body) return "";
     const open = x === lastEx || chatOpen.has(String(x.i));
     return '<div class="ex' + (open ? " open" : "") + (x === lastEx ? " last" : "") + '" data-ex="' + x.i + '">' + body +
-      (x === lastEx ? "" : '<button type="button" class="ex-read">' + (open ? "Fold" : "Read") + '</button>') + '</div>';
+      '</div>';
   }).join("");
 }
 function drawChatLog() { chatFull.clear(); chatTools.clear(); log.innerHTML = exchangesHtml(); }
+// Owner 1 Dec: no Read buttons; a folded item opens when clicked, an opened older item folds from its first line.
 document.addEventListener("click", (e) => {
-  const b = e.target.closest && e.target.closest(".ex-read"); if (!b) return;
-  const ex = b.closest(".ex"), k = ex.dataset.ex, open = !ex.classList.contains("open");
-  ex.classList.toggle("open", open); b.textContent = open ? "Fold" : "Read";
-  if (open) chatOpen.add(k); else chatOpen.delete(k);
+  const ex = e.target.closest && e.target.closest(".ex"); if (!ex || ex.classList.contains("last")) return;
+  if (e.target.closest("a, button, .tm, .tool, input, textarea") || String(window.getSelection && window.getSelection()) !== "") return;
+  const k = ex.dataset.ex, open = ex.classList.contains("open");
+  if (open && !e.target.closest(".turn.owner, .turn.peer")) return;
+  ex.classList.toggle("open", !open);
+  if (!open) chatOpen.add(k); else chatOpen.delete(k);
 });
 function turnHtml(t) {
   if (t.role === "system") return '<div class="turn system" hidden></div>';
@@ -1304,7 +1396,9 @@ function turnHtml(t) {
   // shows as the session's own tool lines, in the same place and style as every other turn.
   if (t.role === "system") return tools ? '<div class="turn session">' + tools + '</div>' : "";
   // Owner 26 Nov: only the time, on the same line; colour tells you from the session. Peers keep their name.
-  const label = t.role === "peer" ? who + " " + time : t.role === "owner" ? [time, t.source].filter(Boolean).join(" · ") : time;
+  const label = t.role === "peer" ? who + " " + time : t.role === "owner" ? [time, t.source === "harness" ? "" : t.source].filter(Boolean).join(" · ") : time;
+  // Owner 1 Dec: what woke the session shows as short labels (Wake-up, Handoff x landed), never the raw input text.
+  const ev = (t.events || []).length ? '<div class="ev">' + t.events.map((x) => '<span' + (/failed/.test(x.label) ? ' class="bad"' : '') + '>' + esc(x.label) + '</span>').join("") + '</div>' : "";
   // Owner 28 Nov: the time is clickable and copies a reference to this message, to paste into a request.
   const ref = t.at ? "message in " + RAY + " at " + plainTime(t.at) + (t.text ? ' "' + String(t.text).split(String.fromCharCode(10)).join(" ").slice(0, 60) + '"' : "") : "";
   const tm = ref ? '<span class="tm" role="button" tabindex="0" title="The requests behind this message" data-at="' + esc(t.at) + '" data-ref="' + esc(ref) + '">' + esc(label) + '</span>' : '<span class="tm">' + esc(label) + '</span>';
@@ -1312,14 +1406,16 @@ function turnHtml(t) {
   // "Read" link that opens the whole message, rendered as Markdown, in the modal.
   const long = false; // Owner 1 Dec: whole text in the item; older items fold, the Read button unfolds them
   let body = t.text ? (t.role === "system" ? esc(t.text) : chatMd(long ? chatLead(t.text) : t.text)) : "";
+  // Owner 1 Dec: a decision named in a message opens when clicked.
+  body = body.replace(/(^|[^\\w"=/-])(d-\\d{8}T\\d{6}-[\\w-]+|oa-[a-z0-9-]+-[0-9a-f]{10,})/g, (m, pre, id) => pre + '<a class="dec" data-decision="' + id + '" href="?decision=' + encodeURIComponent(id) + '">' + id + '</a>');
   let more = "";
   if (long) { const key = "m" + (++chatFullSeq); chatFull.set(key, t.text); more = ' <a class="more" href="#" data-full="' + key + '">Read +' + Math.max(1, chatWords(t.text) - chatWords(chatLead(t.text))) + ' words</a>'; }
   // time goes inside the first paragraph so it sits on the text's own line; Read goes at its end
   if (/^<p[ >]/.test(body)) body = body.replace(/^<p([^>]*)>/, (m) => m + tm); else body = tm + body;
   if (more) body = body.endsWith("</p>") ? body.slice(0, -4) + more + "</p>" : body + more;
   // Owner 27 Nov: a turn with no words (only tool calls) shows no empty row; its tools still show when tool calls are on.
-  if (!t.text || !String(t.text).trim()) return tools ? '<div class="turn ' + t.role + '">' + tools + '</div>' : "";
-  return '<div class="turn ' + t.role + '"><div class="msg">' + body + '</div>' + tools + (t.costLine ? '<div class="tool">' + esc(t.costLine) + '</div>' : '') + '</div>';
+  if (!t.text || !String(t.text).trim()) return tools || ev ? '<div class="turn ' + t.role + '">' + ev + tools + '</div>' : "";
+  return '<div class="turn ' + t.role + '">' + ev + '<div class="msg">' + body + '</div>' + tools + '</div>';
 }
 // Owner 28 Nov: one live line under the chat: what the session is doing, or a countdown to its next wake-up.
 let activity = null;
@@ -1328,9 +1424,12 @@ function drawUsage(usage) {
   // Owner 29 Nov: the long usage line was noise. Compact figures; exact numbers on hover. The model is in the picker.
   const short = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n);
   const parts = [], exact = [];
-  if (Number.isSafeInteger(usage?.contextTokens) && usage.contextTokens >= 0) { parts.push(short(usage.contextTokens) + " context"); exact.push(usage.contextTokens.toLocaleString() + " tokens in context"); }
-  if (Number.isSafeInteger(usage?.todayTokens) && usage.todayTokens >= 0) { parts.push(short(usage.todayTokens) + " today"); exact.push(usage.todayTokens.toLocaleString() + " tokens today"); }
-  usageEl.textContent = parts.join(" · "); usageEl.title = exact.join(", "); usageEl.hidden = !parts.length;
+  // Owner 1 Dec: say what it is (the size of what the agent reads each turn) and what today cost, not token counts.
+  if (Number.isSafeInteger(usage?.contextTokens) && usage.contextTokens >= 0) { parts.push("Context " + short(usage.contextTokens) + " tokens"); exact.push(usage.contextTokens.toLocaleString() + " tokens the agent reads each turn"); }
+  if (typeof usage?.todayUsd === "number" && usage.todayUsd >= 0) { parts.push("$" + (usage.todayUsd < 10 ? usage.todayUsd.toFixed(2) : Math.round(usage.todayUsd)) + " today"); exact.push("about $" + usage.todayUsd.toFixed(4) + " today at API prices" + (usage.subscription ? " (paid by your subscription)" : "")); }
+  else if (Number.isSafeInteger(usage?.todayTokens) && usage.todayTokens >= 0) { parts.push(short(usage.todayTokens) + " tokens today"); exact.push(usage.todayTokens.toLocaleString() + " tokens today"); }
+  usageEl.textContent = parts.join(" · "); usageEl.title = exact.join(" · ") + " · click to see what the agent reads"; usageEl.hidden = !parts.length;
+  usageEl.style.cursor = "pointer"; usageEl.onclick = () => harnessContext();
 }
 const sinceText = (iso) => { const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)); return s < 60 ? s + " s" : s < 3600 ? Math.round(s / 60) + " min" : s < 86400 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " d"; };
 function drawNow() {
@@ -1355,12 +1454,16 @@ pauseBtn.onclick = async () => {
 };
 setInterval(() => { if (document.visibilityState !== "hidden") drawNow(); }, 1000);
 const chatUrl = (b) => "/api/rays/" + encodeURIComponent(RAY) + "/chat?limit=200" + (b != null ? "&before=" + b : "") + (sideTab === "legacy" ? "&legacy=1" : "");
+// Owner 1 Dec: coming back to the page shows the last chat at once, then refreshes it.
+function primeChat() { try { const c = JSON.parse(sessionStorage.getItem("chat-" + RAY + (sideTab === "legacy" ? "-legacy" : "")) || "null");
+  if (c && c.turns && !log.childElementCount) { chatTurns = c.turns.slice(); chat = { end: c.end, before: c.before, signature: "", session: c.session, base: c.start }; drawChatLog(); log.scrollTop = log.scrollHeight; } } catch {} }
 async function loadChat() {
   if (chatLoading || loadingOlder) return; chatLoading = true;
   try {
     const r = await fetch(chatUrl(null), { cache: "no-store" });
     if (!r.ok) { drawUsage(null); return; }
     const page = await r.json();
+    try { sessionStorage.setItem("chat-" + RAY + (sideTab === "legacy" ? "-legacy" : ""), JSON.stringify(page)); } catch {}
     activity = page.activity || null; drawNow();
     // Usage can change on a stream snapshot or at midnight without a new visible turn.
     drawUsage(page.usage);
@@ -1636,6 +1739,6 @@ load(true); tabs(); loadChat();
 // 29 Nov (desktop: nine board windows hold about 3 GB): a hidden window stops polling and redrawing; it catches up
 // the moment it is shown again.
 const whenShown = (fn) => () => { if (document.visibilityState !== "hidden") fn(); };
-setInterval(whenShown(load), 15000); setInterval(whenShown(loadChat), 2000);
+primeChat(); setInterval(whenShown(load), 15000); setInterval(whenShown(loadChat), 2000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { load(); loadChat(); } });
 `;

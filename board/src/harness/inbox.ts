@@ -1,7 +1,7 @@
 /** The harness inbox (docs: coordinator/docs/goals/harness/SPEC.md "Inbox"): everything that should reach a project's
  * next turn (owner messages, landed handoffs, answered decisions, wake ticks) waits in .board/harness/inbox.jsonl and is
  * combined into ONE message when the current turn ends. */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export type InboxKind = "owner" | "handoff" | "decision" | "wake" | "note";
@@ -30,10 +30,33 @@ export function drain(raysRoot: string, ray: string, now = Date.now()): InboxIte
   const all = readFileSync(f, "utf8").split(/\r?\n/).filter(Boolean).flatMap((l) => { try { return [JSON.parse(l) as InboxItem]; } catch { return []; } });
   const due = all.filter((i) => !i.notBefore || Date.parse(i.notBefore) <= now);
   const later = all.filter((i) => !due.includes(i));
+  // 1 Dec: items taken for a turn stay on disk (inflight.json) until the turn record is written, so a turn lost to a
+  // board restart does not lose an answered decision or the owner's words: recoverInflight puts them back.
+  if (due.length) { const t = inflightFile(raysRoot, ray) + ".tmp"; writeFileSync(t, JSON.stringify({ pid: process.pid, at: new Date(now).toISOString(), items: due })); renameSync(t, inflightFile(raysRoot, ray)); }
   const tmp = f + ".tmp";
   writeFileSync(tmp, later.map((i) => JSON.stringify(i) + "\n").join(""));
   renameSync(tmp, f);
   return due.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+const inflightFile = (raysRoot: string, ray: string) => path.join(harnessDir(raysRoot, ray), "inflight.json");
+/** Items the running turn has taken and not yet recorded (so the chat can still show the owner's words). */
+export function inflight(raysRoot: string, ray: string): InboxItem[] {
+  try { return (JSON.parse(readFileSync(inflightFile(raysRoot, ray), "utf8")).items ?? []) as InboxItem[]; } catch { return []; }
+}
+/** The turn that took the items has written its record: forget them. */
+export function settle(raysRoot: string, ray: string): void { rmSync(inflightFile(raysRoot, ray), { force: true }); }
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === "EPERM"; } };
+/** Items a lost turn had taken go back into the inbox (unless the process that took them still runs). */
+export function recoverInflight(raysRoot: string, ray: string, isAlive = alive): number {
+  const f = inflightFile(raysRoot, ray);
+  if (!existsSync(f)) return 0;
+  let rec: { pid: number; items: InboxItem[] };
+  try { rec = JSON.parse(readFileSync(f, "utf8")); } catch { rmSync(f, { force: true }); return 0; }
+  if (rec.pid && isAlive(rec.pid)) return 0;
+  for (const i of rec.items ?? []) enqueue(raysRoot, ray, i);
+  rmSync(f, { force: true });
+  return rec.items?.length ?? 0;
 }
 
 /** One message from many items: the owner's words first, then everything else that happened, in time order. */

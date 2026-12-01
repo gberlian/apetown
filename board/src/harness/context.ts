@@ -21,6 +21,9 @@ function pendingDecisions(root: string): string {
   return rows.length ? rows.join("\n") : "none";
 }
 
+/** Owner 1 Dec: the harness remembers through one status document it rewrites every turn, not a window of past turns. */
+export const statusFile = (raysRoot: string, ray: string) => path.join(raysRoot, ray, ".board", "status.md");
+
 function lastTurns(raysRoot: string, ray: string, n = 5): string {
   const f = path.join(harnessDir(raysRoot, ray), "turns.jsonl");
   if (!existsSync(f)) return "none yet";
@@ -41,6 +44,6 @@ export function boardContext(raysRoot: string, ray: string): string {
     `## Decisions waiting for the owner\n${pendingDecisions(root)}`,
     `## Worker tasks\n${listTasks(raysRoot,ray).map(t=>`${t.id}: ${t.title} (${t.role}, ${t.status})`).join("\n") || "none"}`,
     `## Task planning\nUse plan_task for delegated cards in any turn; supply role, card prefix, full message, attachments and validate.ts. Validation must exit 0 only when output is right. Apply done tasks with apply_task.`,
-    `## Last turns\n${lastTurns(raysRoot, ray)}`,
+    `## Status (.board/status.md; you rewrite it at the end of every turn)\n${read(statusFile(raysRoot, ray), 12_000) || "none yet: write it this turn"}`,
   ].join("\n\n");
 }

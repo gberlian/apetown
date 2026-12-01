@@ -5,6 +5,9 @@ import path from "node:path";
 import type { CanonicalToolCall } from "jsx-ai";
 import { createTask, applyTask } from "./tasks.ts";
 import { projectDirs } from "../repos-tab.ts";
+import { askDecision, cardAdd, cardList, cardMark, decisionAnswerRead, insightWrite, noteToProject, resultNow, rpmReport, scratchDir, statusWrite } from "./board-tools.ts";
+import { imageAttachment, jobStatus, pageTarget, runBackground, screenshot, webFetch } from "./extra-tools.ts";
+import type { MessageAttachment } from "jsx-ai";
 
 const OUT_MAX = 8_000;
 const tail = (s: string) => (s.length > OUT_MAX ? "…" + s.slice(-OUT_MAX) : s);
@@ -36,12 +39,42 @@ function runCommand(command: string, cwd: string, timeoutMs = 120_000): Promise<
   });
 }
 
-export async function executeTool(c: Confined, call: CanonicalToolCall): Promise<{ content: string; isError?: boolean }> {
+const isGoals = (root: string, f: string) => path.resolve(f).toLowerCase() === path.join(root, "GOALS.md").toLowerCase();
+export type ToolOutput = { content: string; isError?: boolean; attachments?: MessageAttachment[] };
+/** Decisions, insights and the status document have their own tools; hand edits got them wrong (1 Dec). GOALS.md stays
+ * editable by hand for what the card tools do not cover (a new result, the week line), checked by the RPM rules. */
+function guardBoardFile(root: string, f: string): void {
+  const rel = path.relative(root, f).split(path.sep).join("/").toLowerCase();
+  const tool = rel.startsWith("decisions/") ? "ask_decision" :
+    rel.startsWith("insights/") ? "insight_write" : rel === ".board/status.md" ? "status_write" : "";
+  if (tool) throw new Error(`${rel} is a board file: use ${tool} instead of editing it by hand`);
+}
+
+export async function executeTool(c: Confined, call: CanonicalToolCall): Promise<ToolOutput> {
   const a = call.args as Record<string, unknown>;
+  const root = c.roots[0]!;
   try {
     switch (call.name) {
+      case "card_add": return { content: await cardAdd(root, a as any) };
+      case "card_mark": return { content: await cardMark(root, a as any) };
+      case "card_list": return { content: cardList(root, a.result) };
+      case "result_now": return { content: await resultNow(root, a as any) };
+      case "ask_decision": return { content: askDecision(root, a as any) };
+      case "decision_answer_read": return { content: decisionAnswerRead(root, a.id) };
+      case "insight_write": return { content: insightWrite(root, a as any) };
+      case "status_write": return { content: statusWrite(root, a.body) };
+      case "note_to_project": return { content: await noteToProject(c.raysRoot, c.ray, a as any) };
+      case "web_fetch": return { content: await webFetch(a as any) };
+      case "view_image": return imageAttachment(c.resolve(String(a.path ?? "")));
+      case "screenshot": {
+        const file = await screenshot(root, pageTarget(String(a.url ?? ""), (p) => c.resolve(p)), a);
+        const img = imageAttachment(file);
+        return { ...img, content: `saved ${path.relative(root, file).split(path.sep).join("/")}; ${img.content}` };
+      }
+      case "run_background": return { content: runBackground(root, String(a.command ?? ""), c.resolve(String(a.cwd ?? root))) };
+      case "job_status": return { content: jobStatus(root, a.id, a.lines) };
       case "plan_task": return {content: JSON.stringify(createTask(c.raysRoot,c.ray,{title:a.title,role:a.role,card:a.card,message:a.message,files:typeof a.files === "string" ? JSON.parse(a.files) : a.files,validate:a.validate} as any))};
-      case "apply_task": return {content: JSON.stringify(applyTask(c.raysRoot,c.ray,String(a.id)))};
+      case "apply_task": return {content: JSON.stringify(await applyTask(c.raysRoot,c.ray,String(a.id)))};
       case "read_file": {
         const f = c.resolve(String(a.path ?? ""));
         const lines = readFileSync(f, "utf8").split(/\r?\n/);
@@ -54,16 +87,20 @@ export async function executeTool(c: Confined, call: CanonicalToolCall): Promise
       }
       case "write_file": {
         const f = c.resolve(String(a.path ?? ""));
+        guardBoardFile(root, f);
+        if (f.toLowerCase().startsWith(path.join(root, ".board", "scratch").toLowerCase())) scratchDir(root);
         mkdirSync(path.dirname(f), { recursive: true });
+        const before = isGoals(root, f) && existsSync(f) ? readFileSync(f, "utf8") : "";
         writeFileSync(f, String(a.content ?? ""));
-        return { content: `wrote ${f}` };
+        return { content: `wrote ${f}${isGoals(root, f) ? await rpmReport(before, String(a.content ?? "")) : ""}` };
       }
       case "edit_file": {
         const f = c.resolve(String(a.path ?? "")), text = readFileSync(f, "utf8"), old = String(a.old ?? "");
+        guardBoardFile(root, f);
         const n = old ? text.split(old).length - 1 : 0;
         if (n !== 1) return { content: `the old text occurs ${n} times; it must occur exactly once`, isError: true };
         writeFileSync(f, text.replace(old, () => String(a.new ?? "")));
-        return { content: `edited ${f}` };
+        return { content: `edited ${f}${isGoals(root, f) ? await rpmReport(text, readFileSync(f, "utf8")) : ""}` };
       }
       case "run": {
         const cwd = c.resolve(String(a.cwd ?? c.roots[0]));

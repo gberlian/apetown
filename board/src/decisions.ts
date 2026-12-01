@@ -128,6 +128,19 @@ export function validateAnswer(raw: unknown, decision: Decision): DecisionAnswer
   if (!key && (!decision.allowNote || !note.trim())) issue("choose an option or enter a note");
   return { key, note, at: timestamp(raw.at, "answer.at") };
 }
+/** A saved answer. 1 Dec: a session wrote a questionnaire answer by hand as {key, note}, and the decision showed
+ * as broken ("answer must contain an answers object"); such an answer is read as a note on the first question
+ * that takes text (the first question otherwise). New answers are still checked strictly. */
+export function storedAnswer(raw: unknown, decision: Decision): DecisionAnswer {
+  try { return validateAnswer(raw, decision); }
+  catch (e) {
+    if (!decision.questions?.length || !object(raw) || raw.answers !== undefined || (typeof raw.key !== "string" && typeof raw.note !== "string")) throw e;
+    const q = decision.questions.find((x) => x.text) ?? decision.questions[0]!;
+    const key = typeof raw.key === "string" && q.options?.some((o) => o.key === raw.key) ? raw.key : undefined;
+    const note = [typeof raw.key === "string" && !key && raw.key !== "other" ? raw.key : "", typeof raw.note === "string" ? raw.note : ""].filter(Boolean).join(": ");
+    return { answers: { [q.key]: { ...(key ? { key } : {}), ...(note ? { note } : {}) } }, at: timestamp(raw.at, "answer.at") };
+  }
+}
 const inside = (base: string, target: string): boolean => {
   const rel = path.relative(base, target);
   return rel !== "" && rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
@@ -296,7 +309,7 @@ export class DecisionService {
             if (parsed.error || !parsed.value) issue(parsed.error ?? "invalid decision");
             item.decision = parsed.value;
             const ans = answerFile(dir, id);
-            if (existsSync(ans)) item.answer = validateAnswer(readJson(ans), parsed.value);
+            if (existsSync(ans)) item.answer = storedAnswer(readJson(ans), parsed.value);
             item.state = item.answer || area === "answered" ? "answered" : "pending";
             if (item.answer?.answers && isOnboardingId(id)) item.applicationPending = !applicationComplete(folder, id);
             if (area === "answered" && !item.answer) issue("archived decision is missing its answer.json");
@@ -415,6 +428,9 @@ export async function handleDecisionsApi(req: Request, url: URL, service: Decisi
       return json({ error: "ray, id, and either key/note or answers required" }, 400);
     try {
       const answer = service.answer(body.ray, body.id, (body.answers ?? body.key) as string | Record<string, QuestionAnswer>, typeof body.note === "string" ? body.note : "", body.change === true);
+      // A harness project hears of the answer at once (its own check runs every 10 s), so the chat shows it waiting for the next turn.
+      if (existsSync(path.join(service.root, body.ray, ".board", "harness.json")))
+        void import("./harness/runner.tsx").then((m) => m.collectEvents(service.root, body.ray as string)).catch(() => {});
       let next: string | null = null;
       if (answer.answers && isOnboardingId(body.id)) {
         try { next = (await import("./onboard.ts")).applyQuestionnaire(rayFolder(service.root, body.ray), body.id); }

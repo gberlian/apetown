@@ -40,3 +40,12 @@ export function costLine(turn: { model?: string; provider?: string; auth?: strin
     : `$${((fresh * rates[0] + cached * rates[1] + (u.cacheWriteTokens ?? 0) * rates[2] + u.outputTokens * rates[4]) / 1e6).toFixed(6)} USD`;
   return `${model} · ${input} input · ${cached ?? "unknown"} cached · ${u.outputTokens} output · ${price}`;
 }
+
+/** What a turn would cost at API prices (USD), or null for a model without a known price. */
+export function turnUsd(turn: { model?: string; provider?: string; usage?: TurnUsage }): number | null {
+  const u = turn.usage; if (!u) return null;
+  const rates = PRICES[(turn.model || "").replace(/-\d{8}$/, "").replace(/-latest$/, "")];
+  if (!rates) return null;
+  const cached = u.cacheReadTokens ?? 0, fresh = turn.provider === "claude" ? u.inputTokens : Math.max(0, u.inputTokens - cached);
+  return (fresh * rates[0] + cached * rates[1] + (u.cacheWriteTokens ?? 0) * rates[2] + u.outputTokens * rates[4]) / 1e6;
+}

@@ -42,9 +42,12 @@ export function readRpm(root: string, ray: string): Rpm {
   return rpm;
 }
 
-export function listProjects(root: string, running: string[], sessions: Record<string, SessionInfo>, now = Date.now()): ProjectRow[] {
+/** A project with a .board/hidden file is left off the daily board; folder and history stay (owner 1 Dec: Ship v1). */
+export function isHiddenProject(root: string, ray: string): boolean { return isFile(path.join(root, ray, ".board", "hidden")); }
+
+export function listProjects(root: string, running: string[], sessions: Record<string, SessionInfo>, now = Date.now(), includeHidden = false): ProjectRow[] {
   const live = new Set(running.map((r) => r.toLowerCase()));
-  const rows = projectRays(root).map((ray) => {
+  const rows = projectRays(root).filter((ray) => includeHidden || !isHiddenProject(root, ray)).map((ray) => {
     const rpm = readRpm(root, ray);
     const s = sessions[ray];
     const resume = newestResume(ray, root);
@@ -104,8 +107,20 @@ export function stepScore(step: Pick<Step, "raw">, job: Pick<LedgerJob, "name" |
 }
 
 /** Images a job returned, as rays-root-relative paths for /board/doc-asset (at most 12). */
+// 1 Dec: the walk ran for every job on every page build; a reply folder rarely changes, so its answer is kept
+// until the folder's own modification time moves.
+const imageCache = new Map<string, { mtime: number; at: number; images: string[] }>();
 export function jobImages(root: string, ray: string, job: string): string[] {
   const base = path.join(root, ray, ".docs", "chatgpt", "small", `zip-${job}`);
+  let mtime = -1;
+  try { mtime = statSync(base).mtimeMs; } catch { return []; }
+  const hit = imageCache.get(base);
+  if (hit && hit.mtime === mtime && Date.now() - hit.at < 600_000) return hit.images;
+  const images = walkImages(root, base);
+  imageCache.set(base, { mtime, at: Date.now(), images });
+  return images;
+}
+function walkImages(root: string, base: string): string[] {
   const out: string[] = [];
   const walk = (dir: string, depth: number) => {
     if (depth > 4 || out.length >= 12) return;
@@ -200,7 +215,7 @@ export function syncMarks(md: string, ray: string, results: Pick<ProjectResult, 
 
 /** One write-back pass for a ray: derive its cards, rewrite GOALS.md only when a mark changes. */
 export function syncProject(root: string, ray: string, jobs: LedgerJob[]): MarkChange[] {
-  const detail = projectDetail(root, ray, [], undefined, jobs, null, false);
+  const detail = projectDetail(root, ray, [], undefined, jobs, null, false, null, null, [], { lite: true });
   const file = path.join(root, ray, "GOALS.md");
   if (!isFile(file)) return [];
   let changes: MarkChange[] = [];
@@ -210,8 +225,24 @@ export function syncProject(root: string, ray: string, jobs: LedgerJob[]): MarkC
   return changes;
 }
 
+// 1 Dec: the document list, document tree and library walk every folder of the project (titles, real paths,
+// sizes) and were rebuilt on each page build; they are kept 20 s per project (off in tests).
+const FOLDER_MEMO_MS = process.env.NODE_ENV === "test" ? 0 : 20_000;
+const folderMemo = new Map<string, { at: number; value: unknown }>();
+/** Any write may change a folder listing: the board clears the memo on every POST. */
+export function clearFolderMemo(): void { folderMemo.clear(); }
+function memo<T>(key: string, build: () => T): T {
+  if (FOLDER_MEMO_MS <= 0) return build();
+  const hit = folderMemo.get(key);
+  if (hit && Date.now() - hit.at < FOLDER_MEMO_MS) return hit.value as T;
+  const value = build();
+  folderMemo.set(key, { at: Date.now(), value });
+  return value;
+}
+
 export function projectDetail(root: string, ray: string, running: string[], session: SessionInfo | undefined,
-  jobs: LedgerJob[], ledgerError: string | null, editEnabled: boolean, fleetLimit: number | null = null, effectiveFloor: number | null = null, decisions: InboxItem[] = [], privateEnabled = false): ProjectDetail {
+  jobs: LedgerJob[], ledgerError: string | null, editEnabled: boolean, fleetLimit: number | null = null, effectiveFloor: number | null = null, decisions: InboxItem[] = [], opts: { lite?: boolean; privateEnabled?: boolean } = {}): ProjectDetail {
+  const privateEnabled = opts.privateEnabled ?? false;
   const rpm = readRpm(root, ray);
   const preview = privateEnabled ? pickupPreview(path.join(root, ray), { root }) : {picked:[],nextCard:null,pickupStatus:null};
   const card = makeRayCard(root, ray, jobs, ledgerError);
@@ -252,7 +283,9 @@ export function projectDetail(root: string, ray: string, running: string[], sess
   if (isFile(path.join(root, ray, "GOALS.md"))) docs.push(doc("GOALS", rel("GOALS.md")));
   const resume = newestResume(ray, root);
   if (resume) docs.push(doc("Resume", rel("plans", path.basename(resume))));
-  const listed = listDocs(root, ray);
+  // Card sync needs only the cards: skip the documents, library, repos and services (1 Dec: they made each sync
+  // of every project take seconds).
+  const listed = opts.lite ? { decisions: [], goals: [], changes: [], books: [] } as unknown as ReturnType<typeof listDocs> : memo("docs|" + root + "|" + ray, () => listDocs(root, ray));
   if (listed.decisions.length) docs.push({ label: `Decisions (${listed.decisions.length})`, href: `/board/docs?ray=${encodeURIComponent(ray)}` });
   if (listed.goals.length + listed.changes.length) docs.push({ label: "Docs", href: `/board/docs?ray=${encodeURIComponent(ray)}` });
   for (const b of listed.books) docs.push(doc("Books: " + b.rel.split("/").pop()!, b.rel));
@@ -262,7 +295,7 @@ export function projectDetail(root: string, ray: string, running: string[], sess
       finishedAt: j.finishedAt ?? null, failureReason: j.failureReason ?? null,
       applied: j.appliedCommit ?? appliedMarker(root, ray, j.name) ?? null, supersede: j.supersedeReason ?? null }))
     .sort((x, y) => String(y.finishedAt ?? y.startedAt ?? "").localeCompare(String(x.finishedAt ?? x.startedAt ?? ""))).slice(0, 150);
-  return { ...rpm, ray, handoffs, running: live, session: session ?? { session: "stopped", ago: null }, results, docs, docTree: projectDocTree(root, ray), library: projectLibrary(root, ray), decisionInbox: decisions.filter(d => d.ray === ray), repos: projectRepos(root, ray), services: projectServices(root, ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
+  return { ...rpm, ray, handoffs, running: live, session: session ?? { session: "stopped", ago: null }, results, docs, docTree: opts.lite ? [] as DocTree[] : memo("tree|" + root + "|" + ray, () => projectDocTree(root, ray)), library: opts.lite ? {} as Library : memo("lib|" + root + "|" + ray, () => projectLibrary(root, ray)), decisionInbox: decisions.filter(d => d.ray === ray), repos: opts.lite ? [] : projectRepos(root, ray), services: opts.lite ? [] : projectServices(root, ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
 }
 
 /** Full request and reply for the card panel (bounded). */

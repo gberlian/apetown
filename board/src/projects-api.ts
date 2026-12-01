@@ -5,7 +5,8 @@ import { cardTabs, cardCheck, sourcePreview } from "./card-modal.ts";
 import type { BoardConfig } from "./config.ts";
 import { writeGuard, loopback, editingEnabled } from "./goal-write.ts";
 import { readLedger } from "./ledger-reader.ts";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
+import { ledgerRay } from "./goals.ts";
 import os from "node:os";
 import path from "node:path";
 import { listProjects, projectDetail, projectRays, writeGoals, jobTexts, validRayName, validName, projectSlug, syncProject, type SessionInfo } from "./projects.ts";
@@ -135,7 +136,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   }
   if (p === "/api/board/projects") {
     if (req.method === "GET")
-      return json({ projects: listProjects(config.raysRoot, running, await sessions()), editEnabled: canEdit, fleetLimit });
+      return json({ projects: listProjects(config.raysRoot, running, await sessions(), Date.now(), url.searchParams.get("hidden") === "1"), editEnabled: canEdit, fleetLimit });
     if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
     const denied = writeGuard(req, config, true);
     if (denied) return denied;
@@ -212,8 +213,12 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   }
   if (api[2] === "decision") {
     if (req.method !== "GET") return json({error:"GET required"},405);
-    const item = decisions.list().find(x => x.ray === ray && x.id === url.searchParams.get("id"));
+    // Only this project's folder and this one decision are read (1 Dec: the list of every project's decisions made
+    // the decision window wait behind a full scan).
+    const id = url.searchParams.get("id") ?? "";
+    const item = decisions.list([ray], [id]).find(x => x.ray === ray && x.id === id);
     if (!item?.decision) return json({error:"decision not found"},404);
+    if (url.searchParams.get("format") === "json") return json(item);
     const d = item.decision;
     const esc = (v: string) => v.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
     const imageUrl = (img: string) => `/api/board/project/${encodeURIComponent(ray)}/decision-image?path=${encodeURIComponent(img)}`;
@@ -329,6 +334,9 @@ export function startCardSync(config: BoardConfig, running: () => string[], ever
   const local = [[127,0,0,1].join("."), "localhost", "::1"].includes(config.host);
   if (!editingEnabled(config) || !local || process.env.RAY_BOARD_DEMO || !config.integrations.ledger.enabled) return null;
   let busy = false;
+  // Owner 1 Dec "why its not instant": rebuilding every project's page each minute froze the board for seconds.
+  // A project is synced only when its GOALS.md or the states of its own handoffs changed since the last sync.
+  const lastKey = new Map<string, string>();
   const tick = async () => {
     if (busy) return;
     busy = true;
@@ -340,7 +348,11 @@ export function startCardSync(config: BoardConfig, running: () => string[], ever
         // Owner 1 Dec "why its not instant": all rays in one go blocked the board for up to 13 s; let requests in between rays.
         await new Promise((r) => setTimeout(r, 50));
         try {
-          const t0 = Date.now(); const changes = syncProject(config.raysRoot, ray, led.jobs); const ms = Date.now() - t0; if (ms > 500) process.stdout.write(`slow timer card-sync ${ray} ${ms} ms
+          let key = "";
+          try { key = statSync(path.join(config.raysRoot, ray, "GOALS.md")).mtimeMs + "|" + led.jobs.filter((j) => ledgerRay(j)?.toLowerCase() === ray.toLowerCase()).map((j) => j.name + ":" + j.state).join(","); } catch {}
+          if (key && lastKey.get(ray) === key) continue;
+          const t0 = Date.now(); const changes = syncProject(config.raysRoot, ray, led.jobs);
+          try { lastKey.set(ray, statSync(path.join(config.raysRoot, ray, "GOALS.md")).mtimeMs + key.slice(key.indexOf("|"))); } catch {} const ms = Date.now() - t0; if (ms > 500) process.stdout.write(`slow timer card-sync ${ray} ${ms} ms
 `);
           for (const c of changes) {
             const line = `${new Date().toISOString()} card-sync ${c.ray} #${c.result} step ${c.index + 1} [${c.from}] -> [${c.to}] ${c.why} :: ${c.step.slice(0, 80)}`;

@@ -12,7 +12,7 @@ import { handleProjects } from './projects-api.ts';
 import { loadConfig } from './config.ts';
 import { NOTIFICATION_JS } from './decision-notifications.ts';
 import { settings, loopback, installDir, home } from './config.ts';
-import { listProjects, projectNames } from './projects.ts';
+import { clearFolderMemo, listProjects, projectNames } from './projects.ts';
 import { projectsPage, projectPage } from './projects-page.ts';
 import { renderDocsIndex, renderDoc, serveDocAsset, safeUnder } from './docs-page.ts';
 import { handleHarnessRoutes, startHarness, isHarnessProject } from './harness-routes.ts';
@@ -47,9 +47,10 @@ const server=createServer(async(req,res)=>{
     if(!req.url?.startsWith('/')||req.url.startsWith('//')||Object.keys(req.headers).some(k=>/^(tailscale-|x-forwarded-|forwarded$)/i.test(k))){res.writeHead(403).end();return;}
     if (![`${loopback}:${s.port}`,`${[127,0,0,1].join(".")}:${s.port}`,`[::1]:${s.port}`].includes(host || '')) {res.writeHead(403).end();return;}
     const u=new URL(req.url || '/',`http://${host}`); const p=u.pathname;
+    if(req.method!=='GET'&&req.method!=='HEAD')clearFolderMemo();
     let r:Response; let harness:Response|null=null;
     if (p==='/health' && req.method==='GET') r=Response.json({ok:true,owned:req.headers.authorization===`Bearer ${s.token}`});
-    else if (p==='/shutdown' && req.method==='POST' && req.headers.authorization===`Bearer ${s.token}`) {r=Response.json({ok:true});res.once('finish',()=>{guest?.close();guest?.closeAllConnections();server.close();server.closeAllConnections();});}
+    else if (p==='/shutdown' && req.method==='POST' && req.headers.authorization===`Bearer ${s.token}`) {r=Response.json({ok:true});res.once('finish',()=>{guest?.close();guest?.closeAllConnections();server.close();server.closeAllConnections();alt.close();alt.closeAllConnections();});}
     else if(p==='/board/sharing'||p==='/api/companies'||p.startsWith('/api/companies/')){
       const q=await request(req);r=ownerRequest(q,req.socket.remoteAddress)?await companies.owner(q):new Response('forbidden',{status:403});
     } else if(p==='/board/notifications.js') r=new Response(NOTIFICATION_JS,{headers:{'content-type':'text/javascript'}});
@@ -60,10 +61,10 @@ const server=createServer(async(req,res)=>{
       r=(await handleDecisionsApi(await request(req),u,decisions,loopback,req.socket.remoteAddress))??new Response('not found',{status:404});
     } else if(p==='/api/board/themes') {
       r=req.method==='GET'||req.headers.origin===`http://${host}`?await handleThemes(await request(req),config):Response.json({error:'Forbidden'},{status:403});
-    } else if((/^\/api\/(?:rays|board\/project)\/[^/]+\/(?:wake|model|requests)$/.test(p)||(/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/.test(p)&&!u.searchParams.has('legacy')&&isHarnessProject(s.root,p.split('/').at(-2)!)))&&(harness=await handleHarnessRoutes(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||''))))) {
+    } else if((/^\/api\/(?:rays|board\/project)\/[^/]+\/(?:wake|model|requests|harness-context)$/.test(p)||(/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/.test(p)&&!u.searchParams.has('legacy')&&isHarnessProject(s.root,p.split('/').at(-2)!)))&&(harness=await handleHarnessRoutes(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||''))))) {
       r=harness;
     } else if(req.method==='GET'&&(p==='/api/workers'||/^\/api\/rays\/[^/]+\/tasks(\/|$)/.test(p))) {
-      r=handleTasksApi(await request(req),s.root)??new Response('not found',{status:404});
+      r=handleTasksApi(await request(req),s.root,home())??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[^/]+\/chat$/.test(p)) {
       const ray=p.split('/')[3]!;
       if(!projectNames(s.root).includes(ray))r=new Response('not found',{status:404});
@@ -105,6 +106,8 @@ const server=createServer(async(req,res)=>{
   } catch(e){console.error(e);if(!res.headersSent)res.writeHead((e as {status?:number})?.status===413?413:500);res.end((e as {status?:number})?.status===413?'Request too large':'board error');}
 });
 server.on('error',e=>{console.error(e);process.exitCode=1;});
-const start=()=>server.listen(s.port,loopback,()=>console.log(`Board: http://${loopback}:${s.port}/board`));
+// 'localhost' may resolve to ::1 only, and then the numeric loopback address was refused (1 Dec): listen on both loopbacks.
+const alt=createServer((q,r)=>{server.emit('request',q,r);});alt.on('error',()=>{});
+const start=()=>server.listen(s.port,[127,0,0,1].join('.'),()=>{alt.listen(s.port,'::1');console.log(`Board: http://${loopback}:${s.port}/board`);});
 server.on('error',()=>{guest?.close();guest?.closeAllConnections();});
 if(guest){guest.once('error',e=>{console.error(e);process.exitCode=1;});guest.listen(s.sharePort,[127,0,0,1].join('.'),start);}else start();

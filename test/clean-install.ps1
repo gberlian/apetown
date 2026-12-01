@@ -16,7 +16,8 @@ try {
   Install-Run @()
   $bin = Join-Path $env:HOME '.arpe/bin'; if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -notcontains $bin) { throw 'User PATH entry missing' }; $env:Path = "$bin;$oldPath"
   $arpe = (Get-Command arpe.cmd -ErrorAction Stop).Source
-  if (@(& $arpe list) -notcontains 'demo' -or $LASTEXITCODE -ne 0) { throw 'Missing demo' }
+  if (@(& $arpe list | Where-Object { $_ }).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw 'Installer made a project nobody asked for' }
+  & $arpe new demo 'A small demo of the RPM board'; if ($LASTEXITCODE -ne 0) { throw 'arpe new demo failed' }
   $boardDir = Join-Path $env:HOME '.arpe/board'
   $jsxPkg = Join-Path $boardDir 'node_modules/jsx-ai/package.json'
   if (-not (Test-Path -LiteralPath $jsxPkg)) { throw 'jsx-ai not installed next to the board' }
@@ -38,6 +39,8 @@ try {
   $base = "http://localhost:$env:RAY_BOARD_PORT"
   $page = Invoke-WebRequest -UseBasicParsing "$base/board"
   if ($page.StatusCode -ne 200 -or $page.Content -notmatch '/board/p/demo"' -or $page.Content -notmatch '/board/p/demo2"') { throw 'Board listing missing' }
+  $numeric = Invoke-WebRequest -UseBasicParsing ("http://" + (@(127,0,0,1) -join '.') + ":$env:RAY_BOARD_PORT/board")
+  if ($numeric.StatusCode -ne 200) { throw 'Board does not answer on the numeric loopback address' }
   $data = Invoke-RestMethod "$base/api/board/projects"
   if ((($data.projects.ray | Sort-Object) -join ',') -ne 'demo,demo2') { throw 'Unexpected projects' }
   foreach ($name in @('demo','demo2')) {
@@ -45,7 +48,9 @@ try {
     $p = Invoke-RestMethod "$base/api/board/project/$name"
     if ($p.results[0].cards.Count -ne 3 -or -not $p.results[0].cards[0].must) { throw 'Cards missing' }
   }
-  $check = Invoke-RestMethod "$base/api/board/project/demo/card?result=1&step=0&view=check"
+  # The board schedules checks once a minute; a project made after it started is checked on the next pass.
+  $deadline = (Get-Date).AddSeconds(150)
+  do { $check = Invoke-RestMethod "$base/api/board/project/demo/card?result=1&step=0&view=check"; if ($check.last.state -eq 'pass') { break }; Start-Sleep -Seconds 5 } while ((Get-Date) -lt $deadline)
   if ($check.last.state -ne 'pass') { throw 'Demo check did not pass' }
   Write-Output "PASS demo Check: $($check.last.output)"
   Write-Output 'PASS board: HTTP 200; projects demo, demo2; both RPM project pages and card APIs answer'

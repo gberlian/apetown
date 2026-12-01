@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-const ROUTE = /^\/api\/(?:rays|board\/project)\/([a-z0-9][a-z0-9-]{0,63})\/(chat|wake|model|requests)$/;
+const ROUTE = /^\/api\/(?:rays|board\/project)\/([a-z0-9][a-z0-9-]{0,63})\/(chat|wake|model|requests|harness-context)$/;
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 export const harnessFile = (root: string, ray: string) => path.join(root, ray, ".board", "harness.json");
 export const isHarnessProject = (root: string, ray: string) => existsSync(harnessFile(root, ray));
@@ -50,6 +50,23 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     }
     const last = turns(root, ray).reverse().find(t => typeof t.model === "string" && t.model)?.model ?? null;
     return json({ live: last, saved: typeof cfg.model === "string" && cfg.model ? cfg.model : "default", models: list, harness: true });
+  }
+  if (route === "harness-context") {
+    // Exactly what the project's model reads on its next turn, section by section.
+    if (req.method !== "GET") return json({ error: "GET required" }, 405);
+    if (!harness) return json({ error: "not a harness project" }, 404);
+    const { INSTRUCTION } = await import("./harness/runner.tsx");
+    const { boardContext } = await import("./harness/context.ts");
+    const { pending, combine } = await import("./harness/inbox.ts");
+    const sections = [{ title: "Instructions", text: INSTRUCTION }];
+    for (const part of boardContext(root, ray).split(/^## (?=README\.md$|GOALS\.md$|Newest resume note|Resume note$|Decisions waiting|Worker tasks$|Task planning$|Status )/m)) {
+      if (!part.trim()) continue;
+      const nl = part.indexOf("\n");
+      sections.push(nl < 0 ? { title: part.trim(), text: "" } : { title: part.slice(0, nl).trim(), text: part.slice(nl + 1).trim() });
+    }
+    const next = pending(root, ray);
+    sections.push({ title: "Next message", text: next.length ? combine(next) : "(nothing waiting; your next chat message goes here)" });
+    return json({ ray, chars: sections.reduce((a, x) => a + x.title.length + x.text.length, 0), sections });
   }
   if (route === "requests") {
     if (req.method !== "GET") return json({ error: "GET required" }, 405);

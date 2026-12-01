@@ -32,7 +32,7 @@ test('packed npm CLI starts and stops the board', {timeout:300000}, async () => 
     const base=`http://localhost:${port}`;
     assert.ok(start.stdout.includes(`${base}/board`));
     const response=await fetch(`${base}/board`,{signal:AbortSignal.timeout(5000)});
-    assert.equal(response.status,200); assert.match(await response.text(),/demo/);
+    assert.equal(response.status,200); assert.match(await response.text(),/id="list"/);
     console.log('PASS board answered HTTP 200');
     const stop=cli('stop'); console.log(stop.stdout);
     await assert.rejects(fetch(`${base}/health`,{signal:AbortSignal.timeout(2000)}));

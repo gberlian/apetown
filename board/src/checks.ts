@@ -248,7 +248,7 @@ export class CheckService {
     this.historyPath = path.join(dataDir, "checks-history.json");
     this.demo = demo;
   }
-  private read(): History {
+  private read(fresh = false): History {
     if (this.demo) {
       const h = emptyHistory();
       const seeded: [string, string, CheckRecord["status"], number, string][] = [
@@ -268,11 +268,18 @@ export class CheckService {
       return h;
     }
     if (!existsSync(this.historyPath)) return emptyHistory();
+    // 1 Dec: every check light re-read and parsed the whole history file (once per goal of every project on every
+    // page build); it is parsed again only when the file changes. Writers read it fresh.
+    let st: { mtimeMs: number; size: number } | null = null;
+    if (!fresh) { try { st = statSync(this.historyPath); } catch {} }
+    if (st && this.parsed && this.parsed.mtimeMs === st.mtimeMs && this.parsed.size === st.size) return this.parsed.value;
     const raw = JSON.parse(readFileSync(this.historyPath, "utf8"));
     if (raw?.version !== 1 || typeof raw.goals !== "object" || !raw.goals ||
       typeof raw.attempts !== "object" || !raw.attempts) throw Error("invalid checks-history.json");
+    this.parsed = st ? { mtimeMs: st.mtimeMs, size: st.size, value: raw as History } : null;
     return raw as History;
   }
+  private parsed: { mtimeMs: number; size: number; value: History } | null = null;
   private mutate(update: (h: History) => void) {
     if (this.demo) throw new CheckError(403, "demo_read_only");
     mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
@@ -289,7 +296,7 @@ export class CheckService {
       }
     }
     try {
-      const h = this.read();
+      const h = this.read(true);
       update(h);
       const tmp = `${this.historyPath}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
       try { writeFileSync(tmp, JSON.stringify(h, null, 2) + "\n", { mode: 0o600 }); renameSync(tmp, this.historyPath); }

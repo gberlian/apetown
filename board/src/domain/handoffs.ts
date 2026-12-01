@@ -103,7 +103,7 @@ type Metadata = { state: string; queuedAt: number | null; promptBytes: number | 
   replyBytes: number | null; zipPresent: boolean; logName: string | null };
 
 /** Same reason and window as fsreader's jobs memo: per-job stats and reads are slow on NTFS. */
-const META_MEMO_MS = Number(process.env.RAY_BOARD_JOBS_MEMO_MS ?? 2000);
+const META_MEMO_MS = Number(process.env.RAY_BOARD_JOBS_MEMO_MS ?? (process.env.NODE_ENV === "test" ? 2000 : 15000));
 const metaMemo = new Map<string, { at: number; meta: Map<string, Metadata> }>();
 function jobMetadata(ctx: DomainContext, ray: string, only?: string): Map<string, Metadata> {
   if (only !== undefined || META_MEMO_MS <= 0) return scanMetadata(ctx, ray, only);

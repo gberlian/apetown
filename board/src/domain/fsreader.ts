@@ -95,7 +95,8 @@ function readSlice(file: string, limit: number, prefixBytes = 0): Slice | null {
 export function clearLogCache(): void { sliceCache.clear(); cachedBytes = 0; jobsMemo.clear(); }
 /** Each listing stats and reads ~4 small files per job; on NTFS 1,350 jobs cost ~150 ms even with warm slices.
  * The board polls every 5 s, so one ray's job list is reused for JOBS_MEMO_MS (default 2 s; 0 turns it off). */
-const JOBS_MEMO_MS = Number(process.env.RAY_BOARD_JOBS_MEMO_MS ?? 2000);
+// 1 Dec: 15 s on the live board (the board snapshot and project pages are rebuilt every 30 s at most); 2 s in tests.
+const JOBS_MEMO_MS = Number(process.env.RAY_BOARD_JOBS_MEMO_MS ?? (process.env.NODE_ENV === "test" ? 2000 : 15000));
 const jobsMemo = new Map<string, { at: number; jobs: Job[] }>();
 export const keeperLog = (file: string): Slice | null => readSlice(file, KEEPER_TAIL_BYTES);
 export const jobLog = (file: string): Slice | null => readSlice(file, JOB_TAIL_BYTES, JOB_PREFIX_BYTES);

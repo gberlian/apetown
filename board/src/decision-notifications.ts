@@ -19,10 +19,10 @@ export const NOTIFICATION_JS = String.raw`(() => {
   const header = document.querySelector(location.pathname === "/board/decisions" ? ".decision-bar" : "#board-notification-header, nav.top, nav, header");
   if (!header || header.querySelector(".decision-notifications")) return;
   const style = document.createElement("style");
-  style.textContent = ".decision-notifications{position:relative;margin-left:auto;z-index:40;color:var(--text)}.decision-notifications summary{cursor:pointer;white-space:nowrap}.decision-notifications .panel{position:absolute;right:0;top:100%;width:min(400px,90vw);max-height:65vh;overflow:auto;background:var(--row);border:1px solid var(--rule);padding:8px;box-shadow:0 8px 24px var(--shadow)}.decision-notifications .filters{display:flex;flex-wrap:wrap;gap:4px}.decision-notifications button{cursor:pointer;background:transparent;color:inherit;border:1px solid var(--rule);padding:5px}.decision-notifications button[aria-pressed=true]{background:var(--card)}.decision-notifications a{display:block;padding:8px;border-bottom:1px solid var(--rule);overflow-wrap:anywhere;white-space:normal}.decision-notifications small{display:block;color:var(--mute)}.decision-notifications b{color:var(--busy)}";
+  style.textContent = ".decision-notifications summary::-webkit-details-marker{display:none}.decision-notifications{position:relative;margin-left:auto;z-index:25;color:var(--text)}.decision-notifications summary{list-style:none;cursor:pointer;white-space:nowrap}.decision-notifications .panel{position:absolute;right:0;top:100%;width:min(400px,90vw);max-height:65vh;overflow:auto;background:var(--row);border:1px solid var(--rule);padding:8px;box-shadow:0 8px 24px var(--shadow)}.decision-notifications .filters{display:flex;flex-wrap:wrap;gap:4px}.decision-notifications button{cursor:pointer;background:transparent;color:inherit;border:1px solid var(--rule);padding:5px}.decision-notifications button[aria-pressed=true]{background:var(--card)}.decision-notifications a{display:block;padding:8px;border-bottom:1px solid var(--rule);overflow-wrap:anywhere;white-space:normal}.decision-notifications small{display:block;color:var(--mute)}.decision-notifications b{color:var(--busy)}";
   document.head.append(style);
   const menu = document.createElement("details"); menu.className = "decision-notifications";
-  const summary = document.createElement("summary"); summary.textContent = "🔔 …"; summary.setAttribute("aria-label", "Notifications");
+  const summary = document.createElement("summary"); summary.textContent = "🔔"; summary.setAttribute("aria-label", "Notifications");
   const panel = document.createElement("div"); panel.className = "panel";
   const filters = document.createElement("div"); filters.className = "filters"; filters.setAttribute("aria-label", "Notification filters");
   const readAll = document.createElement("button"); readAll.type = "button"; readAll.textContent = "Mark all read"; readAll.className = "mark-all-read";
@@ -63,6 +63,9 @@ export const NOTIFICATION_JS = String.raw`(() => {
     if (failures.length) { const error = document.createElement("p"); error.textContent = "Some notifications unavailable: " + failures.join(", "); items.append(error); }
   }
   let refreshId = 0;
+  // 1 Dec: every page load (and every answered decision) fetched the full detail of every project at once, which
+  // kept the board busy for tens of seconds. A project page needs only its own project; elsewhere the projects are
+  // fetched one after another.
   async function refresh() {
     const request = ++refreshId, next = [], errors = [];
     try {
@@ -70,11 +73,13 @@ export const NOTIFICATION_JS = String.raw`(() => {
       for (const x of data.items.filter(x => (x.state === "pending" || x.applicationPending) && x.decision)) next.push({type:"decisions",key:"decision:"+x.ray+":"+x.id,ray:x.ray,id:x.id,title:x.decision.title,date:x.decision.createdAt,href:x.card || x.decision.questions ? "/board/p/"+encodeURIComponent(x.ray)+"?decision="+encodeURIComponent(x.id) : "/board/decisions?ray="+encodeURIComponent(x.ray)+"&id="+encodeURIComponent(x.id)});
     } catch { errors.push("decisions"); next.push(...rows.filter(x=>x.type === "decisions")); }
     try {
-      const r = await fetch("/api/board/projects", {cache:"no-store"}); if (!r.ok) throw Error(); const data = await r.json();
-      const results = await Promise.all(data.projects.map(async p => {
-        try { const response = await fetch("/api/board/project/"+encodeURIComponent(p.ray), {cache:"no-store"}); if (!response.ok) throw Error(); return await response.json(); }
-        catch { errors.push(p.ray); return null; }
-      }));
+      const projects = scope ? [{ray:scope}] : (await (async () => { const r = await fetch("/api/board/projects", {cache:"no-store"}); if (!r.ok) throw Error(); return (await r.json()).projects; })());
+      const results = [];
+      for (const p of projects) {
+        if (request !== refreshId) return;
+        try { const response = await fetch("/api/board/project/"+encodeURIComponent(p.ray), {cache:"no-store"}); if (!response.ok) throw Error(); results.push(await response.json()); }
+        catch { errors.push(p.ray); }
+      }
       for (const p of results.filter(Boolean)) {
         const project = "/board/p/"+encodeURIComponent(p.ray);
         for (const result of p.results || []) for (const c of result.cards || []) if (c.column === "done") next.push({type:"tasks",key:"task:"+p.ray+":"+result.id+":"+c.index+":"+c.text,ray:p.ray,title:c.text,href:project+"#card="+result.id+"."+c.index+"&tab=0"});

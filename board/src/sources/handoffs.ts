@@ -5,12 +5,17 @@ import { handoffResults } from "../handoff-results.ts";
 import type { Cell } from "../board.ts";
 import type { Source } from "./types.ts";
 
+const MEMO_MS = process.env.NODE_ENV === "test" ? 0 : 15_000;
+const memo = new Map<string, { at: number; value: NonNullable<Cell["handoffs"]> }>();
 /** Handoffs are strictly opt-in: reading a nonexistent queue is not an error. */
 export const handoffSource: Source<NonNullable<Cell["handoffs"]>, [string, number]> = {
   read(config, ray, now) {
     if (!config.integrations.handoffQueues.enabled) return null;
     const base = path.join(config.raysRoot, ray, ".docs", "chatgpt", "small");
     if (!existsSync(path.join(base, "queue"))) return null;
+    // 1 Dec: the board snapshot read every job file of every ray on each build; one ray's answer is kept 15 s.
+    const memoKey = config.raysRoot + "|" + ray, hit = memo.get(memoKey);
+    if (hit && Date.now() - hit.at < MEMO_MS) return hit.value;
     try {
       const ctx = context(config.raysRoot, now);
       const jobs = readJobsForRay(ctx, ray);
@@ -18,8 +23,10 @@ export const handoffSource: Source<NonNullable<Cell["handoffs"]>, [string, numbe
       const results = handoffResults(ctx, ray, jobs);
       const running = names(["running", "dead"]), queued = names(["queued"]);
       const done = results.filter((r) => r.state === "done").map((r) => r.name);
-      return { running, queued, done, results, low: existsSync(path.join(base, "keeper.log")) &&
+      const value = { running, queued, done, results, low: existsSync(path.join(base, "keeper.log")) &&
         running.length + queued.length < 2 };
+      if (MEMO_MS > 0) memo.set(memoKey, { at: Date.now(), value });
+      return value;
     } catch { return null; }
   },
 };

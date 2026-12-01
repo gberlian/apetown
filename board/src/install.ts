@@ -58,7 +58,8 @@ async function install(args:string[]){const previous=existsSync(file)?settings()
   copyMissing(path.join(source,'templates'),path.join(root,'templates'));mkdirSync(path.join(root,'tools'),{recursive:true});
   for(const n of ['rpm-check.ts','check-goals.mjs','check-rays.mjs','checks.mjs','board.mjs','open-note.mjs','diamond.mjs','diamond-hook.mjs'])copyMissing(path.join(source,'tools',n),path.join(root,'tools',n));
   if(!existsSync(path.join(root,'README.md')))writeFileSync(path.join(root,'README.md'),'# Rays\n\nOpen the shared board with `arpe board`. Create a project with `arpe new NAME "Mission"`. The active list is rays.txt; project GOALS.md files are the source of truth. Edit those files and keep each resume note current.\n');
-  for(const name of [...new Set(['demo',...extra])])if(!existsSync(path.join(root,name,'GOALS.md')))newRay(s,name,name==='demo'?'A small demo of the RPM board':`Improve ${name}`);
+  // No demo project: a project without an agent swallowed a stranger's messages (1 Dec). Projects come from + New project.
+  for(const name of [...new Set(extra)])if(!existsSync(path.join(root,name,'GOALS.md')))newRay(s,name,`Improve ${name}`);
   const entry=path.join(dir,'board','src','arpe-cli.ts');
   if(process.platform==='win32')writeFileSync(path.join(dir,'bin','arpe.cmd'),`@echo off\r\n"${runtime}" ${runtimeArgs.join(' ')} "${entry}" %*\r\n`);
   else writeFileSync(path.join(dir,'bin','arpe'),`#!/usr/bin/env bash\nexec ${[runtime,...runtimeArgs,entry].map(sh).join(' ')} "$@"\n`,{mode:0o755});

@@ -62,6 +62,8 @@ async function fixture(t, {share=false}={}) {
   run(path.join(src,'install.ts'),['--agent','codex']);
   const settingsFile = path.join(managed,'settings.json');
   const cli = (args,extra={},check=true) => run(path.join(managed,'board','src','arpe-cli.ts'),args,extra,check);
+  // The installer makes no project; these tests start from one plain project named demo.
+  cli(['new','demo','A small demo of the RPM board']);
   const sharePort = share ? await free(loop) : null;
   if (share) cli(['share','start',String(sharePort)]);
   const base = `http://localhost:${port}`;
