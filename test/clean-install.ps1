@@ -17,6 +17,16 @@ try {
   $bin = Join-Path $env:HOME '.arpe/bin'; if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -notcontains $bin) { throw 'User PATH entry missing' }; $env:Path = "$bin;$oldPath"
   $arpe = (Get-Command arpe.cmd -ErrorAction Stop).Source
   if (@(& $arpe list) -notcontains 'demo' -or $LASTEXITCODE -ne 0) { throw 'Missing demo' }
+  $boardDir = Join-Path $env:HOME '.arpe/board'
+  $jsxPkg = Join-Path $boardDir 'node_modules/jsx-ai/package.json'
+  if (-not (Test-Path -LiteralPath $jsxPkg)) { throw 'jsx-ai not installed next to the board' }
+  $jsxVersion = (Get-Content -Raw -LiteralPath $jsxPkg | ConvertFrom-Json).version
+  if ($jsxVersion -notmatch '^0\.22\.') { throw "Unexpected jsx-ai version $jsxVersion" }
+  $settingsJson = Get-Content -Raw -LiteralPath (Join-Path $env:HOME '.arpe/settings.json') | ConvertFrom-Json
+  Push-Location $boardDir
+  try { $loaded = & $settingsJson.runtime @($settingsJson.runtimeArgs) -e "const m=await import('./src/harness/runner.tsx'); console.log(typeof m.runTurn)" } finally { Pop-Location }
+  if ($LASTEXITCODE -ne 0 -or ($loaded | Select-Object -Last 1) -ne 'function') { throw 'Harness did not load with jsx-ai' }
+  Write-Output "jsx-ai $jsxVersion installed; harness loads"
   & $arpe new demo2 'A small demo'; if ($LASTEXITCODE -ne 0) { throw 'arpe new failed' }
   $settings = Get-Content -Raw (Join-Path $env:HOME '.arpe/settings.json') | ConvertFrom-Json
   foreach ($name in @('demo','demo2')) {

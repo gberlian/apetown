@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync, lstatSync 
 import { home, type Settings } from "./config.ts";
 import { safeUnder } from "./docs-page.ts";
 import path from "node:path";
-import { readChatHistory, chatPage, type ChatTurn } from "./session-chat.ts";
+import { readChat, chatPage, type ChatTurn } from "./session-chat.ts";
 
 export const MAX_LINES = 5;
 export const MAX_CHARS = 700;
@@ -54,7 +54,7 @@ export function chatFor(s:Settings,ray:string,before:number|null=null,limit=100)
   const root=s.claudeProjectsDir||path.join(home(),'.claude','projects');
   const key=path.resolve(s.root,ray).replace(/[:\\/]/g,'-');const dir=safeUnder(root,key);
   let turns:ChatTurn[]=[];
-  if(dir){const files=readdirSync(dir,{withFileTypes:true}).filter(e=>e.isFile()&&e.name.endsWith('.jsonl')).map(e=>path.join(dir,e.name)).sort((a,b)=>statSync(b).mtimeMs-statSync(a).mtimeMs);if(files.length)turns=readChatHistory(files[0]!);}
+  if(dir){const files=readdirSync(dir,{withFileTypes:true}).filter(e=>e.isFile()&&e.name.endsWith('.jsonl')).map(e=>path.join(dir,e.name)).sort((a,b)=>statSync(b).mtimeMs-statSync(a).mtimeMs);if(files.length)turns=readChat(files[0]!);}
   // The export destination must not traverse a symlink or junction.
   if(!turns.length)return chatPage([],before,limit);
   let base=path.resolve(s.root,ray);for(const component of ['docs','changes','chat']){base=path.join(base,component);if(!existsSync(base))mkdirSync(base);if(!lstatSync(base).isDirectory()||lstatSync(base).isSymbolicLink())throw Error('Unsafe chat export directory');}

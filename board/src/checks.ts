@@ -24,12 +24,12 @@ export type CheckSpec =
 export type CheckLight = "pass" | "fail" | "stale" | "manual" | "never";
 export type CheckRecord = {
   at: string; status: "pass" | "fail"; source: CheckSpec["kind"] | "report";
-  output: string; lastLine: string; durationMs: number;
+  output: string; firstOutput?: string; lastLine: string; durationMs: number;
   exitCode?: number | null; timedOut?: boolean;
 };
 export type CheckResult = {
   state: CheckLight; kind: CheckSpec["kind"] | null;
-  at: string | null; lastLine: string | null; output: string | null;
+  at: string | null; lastLine: string | null; output: string | null; firstOutput?: string;
   durationMs: number | null; source: CheckRecord["source"] | null;
   running: boolean;
 };
@@ -42,6 +42,7 @@ const inside = (base: string, target: string) => {
   const rel = path.relative(base, target);
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
+const head = (text: string) => Buffer.from(text, "utf8").subarray(0, OUTPUT_BYTES).toString("utf8");
 const tail = (text: string) => Buffer.from(text, "utf8").subarray(-OUTPUT_BYTES).toString("utf8");
 const lastLine = (text: string) => text.trimEnd().split(/\r?\n/).at(-1)?.trim() || "(no output)";
 const timeoutArg = (s: string): number | null => {
@@ -180,7 +181,7 @@ export async function executeCheck(spec: CheckSpec, folder: string, now = Date.n
   if (spec.kind === "http") {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), spec.timeoutMs);
-    let bytes = Buffer.alloc(0);
+    let bytes = Buffer.alloc(0), first = Buffer.alloc(0);
     try {
       const response = await fetch(spec.url, { method: "GET", signal: controller.signal,
         redirect: "manual", cache: "no-store" });
@@ -190,26 +191,30 @@ export async function executeCheck(spec: CheckSpec, folder: string, now = Date.n
           for (;;) {
             const result = await reader.read();
             if (result.done) break;
-            bytes = Buffer.concat([bytes, Buffer.from(result.value)]).subarray(-OUTPUT_BYTES);
+            const chunk = Buffer.from(result.value);
+            if (first.length < OUTPUT_BYTES) first = Buffer.concat([first, chunk.subarray(0, OUTPUT_BYTES - first.length)]);
+            bytes = Buffer.concat([bytes, chunk]).subarray(-OUTPUT_BYTES);
           }
         } finally { reader.releaseLock(); }
       }
       const ok = response.status === spec.expectedStatus;
       return record(ok ? "pass" : "fail", "http",
-        `HTTP ${response.status} (expected ${spec.expectedStatus})${bytes.length ? "\n" + bytes.toString("utf8") : ""}`, started);
+        `HTTP ${response.status} (expected ${spec.expectedStatus})${bytes.length ? "\n" + bytes.toString("utf8") : ""}`, started, { firstOutput: head(`HTTP ${response.status} (expected ${spec.expectedStatus})${first.length ? "\n" + first.toString("utf8") : ""}`) });
     } catch (e) {
       const timedOut = controller.signal.aborted;
       return record("fail", "http", timedOut ? `timeout after ${spec.timeoutMs}ms` : `HTTP error: ${String(e)}`,
         started, { timedOut });
     } finally { clearTimeout(timer); }
   }
-  let bytes = Buffer.alloc(0), timedOut = false, spawnError: string | null = null;
+  let bytes = Buffer.alloc(0), first = Buffer.alloc(0), timedOut = false, spawnError: string | null = null;
   const child = spawn(spec.argv[0]!, spec.argv.slice(1), {
     cwd: folder, shell: false, windowsHide: true, detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
   });
   const collect = (chunk: Buffer | string) => {
-    bytes = Buffer.concat([bytes, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)]).subarray(-OUTPUT_BYTES);
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    if (first.length < OUTPUT_BYTES) first = Buffer.concat([first, b.subarray(0, OUTPUT_BYTES - first.length)]);
+    bytes = Buffer.concat([bytes, b]).subarray(-OUTPUT_BYTES);
   };
   child.stdout?.on("data", collect);
   child.stderr?.on("data", collect);
@@ -224,7 +229,7 @@ export async function executeCheck(spec: CheckSpec, folder: string, now = Date.n
       spawnError ? `spawn failed: ${spawnError}` : `exit ${exitCode ?? "signal"}`;
     const output = `${prefix}${bytes.length ? "\n" + bytes.toString("utf8") : ""}`;
     return record(!timedOut && !spawnError && exitCode === 0 ? "pass" : "fail", "run", output, started,
-      { exitCode, timedOut });
+      { exitCode, timedOut, firstOutput: head(`${prefix}${first.length ? "\n" + first.toString("utf8") : ""}`) });
   } finally { clearTimeout(timer); }
 }
 
@@ -305,7 +310,7 @@ export class CheckService {
     return {
       state, kind: spec?.kind ?? null, at: latest?.at ?? null, lastLine: latest?.lastLine ?? null,
       output: latest?.output ?? null, durationMs: latest?.durationMs ?? null,
-      source: latest?.source ?? null, running: this.pending.has(key),
+      firstOutput: latest?.firstOutput, source: latest?.source ?? null, running: this.pending.has(key),
     };
   }
   decorate(goals: RayGoals): RayGoals {
@@ -357,13 +362,13 @@ export class CheckService {
       else this.active--;
     };
   }
-  private async runTask(ray: string, id: string, spec: CheckSpec): Promise<CheckRecord> {
+  private async runTask(ray: string, id: string, spec: CheckSpec, scheduled: boolean): Promise<CheckRecord> {
     const release = await this.slot();
     try {
       const key = keyFor(ray, id), now = this.clock();
       this.mutate((h) => {
         const prior = h.attempts[key] ?? 0;
-        if (now - prior < CHECK_INTERVAL_MS)
+        if (scheduled && now - prior < CHECK_INTERVAL_MS)
           throw new CheckError(429, "check_cooldown", CHECK_INTERVAL_MS - (now - prior));
         h.attempts[key] = now;
       });
@@ -377,7 +382,7 @@ export class CheckService {
       return result;
     } finally { release(); }
   }
-  run(ray: string, id: string): Promise<CheckRecord> {
+  run(ray: string, id: string, scheduled = false): Promise<CheckRecord> {
     const goal = this.goal(ray, id);
     const spec = parseCheckDeclaration(goal.checkDeclarations?.join("\n") ?? "");
     if (!spec) throw new CheckError(404, "check_not_declared");
@@ -386,9 +391,9 @@ export class CheckService {
     const key = keyFor(ray, id), inflight = this.pending.get(key);
     if (inflight) return inflight;
     const prior = this.read().attempts[key] ?? 0;
-    if (this.clock() - prior < CHECK_INTERVAL_MS)
+    if (scheduled && this.clock() - prior < CHECK_INTERVAL_MS)
       throw new CheckError(429, "check_cooldown", CHECK_INTERVAL_MS - (this.clock() - prior));
-    const task = this.runTask(ray, id, spec);
+    const task = this.runTask(ray, id, spec, scheduled);
     this.pending.set(key, task);
     void task.finally(() => this.pending.delete(key)).catch(() => {});
     return task;
@@ -403,7 +408,7 @@ export class CheckService {
         if (!spec || spec.kind === "manual" || this.pending.has(keyFor(ray, goal.id))) continue;
         const attempted = this.read().attempts[keyFor(ray, goal.id)] ?? 0;
         if (this.clock() - attempted >= CHECK_INTERVAL_MS) {
-          try { void this.run(ray, goal.id).catch(() => {}); } catch {}
+          try { void this.run(ray, goal.id, true).catch(() => {}); } catch {}
         }
       }
     }

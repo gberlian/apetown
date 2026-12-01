@@ -2,7 +2,7 @@
 // zip-<job>/.applied marker (24 Nov: gamedev merged big120/big122/big104/big100 as
 // "Merge branch 'h-big120'" etc. and wrote no markers, so the board said "not applied").
 // Reads each repo's recent subjects once a minute (one git call per repo), matches in memory.
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { readmeRepos } from "./git-reader.ts";
@@ -11,18 +11,22 @@ type Commit = { hash: string; subject: string; repo: string };
 const cache = new Map<string, { at: number; commits: Commit[] }>();
 const TTL_MS = 60_000;
 
+const refreshing = new Set<string>();
+// 1 Dec: a synchronous git log per repo per request froze the whole board for minutes; now the last
+// good answer is returned at once and one background refresh per repo runs off the event loop.
 function recentCommits(repo: string, now: number): Commit[] {
   const hit = cache.get(repo);
-  if (hit && now - hit.at < TTL_MS) return hit.commits;
-  let commits: Commit[] = [];
-  try {
-    const out = execFileSync("git", ["-C", repo, "log", "--exclude=refs/heads/reply/*", "--exclude=refs/heads/apply/*", "--all", "-n", "3000", "--format=%h%x09%s"],
-      { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
-    commits = out.split("\n").filter(Boolean).map((l) => { const i = l.indexOf("\t"); return { hash: l.slice(0, i), subject: l.slice(i + 1), repo }; })
-      .filter((c) => !/^(reply-diff:|handoff \S+ \(raw reply)/.test(c.subject)); // machine copies of a reply, not a merge
-  } catch { /* not a repo or git missing: no evidence */ }
-  cache.set(repo, { at: now, commits });
-  return commits;
+  if ((!hit || now - hit.at >= TTL_MS) && !refreshing.has(repo)) {
+    refreshing.add(repo);
+    execFile("git", ["-C", repo, "log", "--exclude=refs/heads/reply/*", "--exclude=refs/heads/apply/*", "--all", "-n", "3000", "--format=%h%x09%s"],
+      { encoding: "utf8", timeout: 15000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, out) => {
+        refreshing.delete(repo);
+        const commits = error ? (cache.get(repo)?.commits ?? []) : String(out).split("\n").filter(Boolean).map((l) => { const i = l.indexOf("\t"); return { hash: l.slice(0, i), subject: l.slice(i + 1), repo }; })
+          .filter((c) => !/^(reply-diff:|handoff \S+ \(raw reply)/.test(c.subject)); // machine copies of a reply, not a merge
+        cache.set(repo, { at: Date.now(), commits });
+      });
+  }
+  return hit?.commits ?? [];
 }
 
 /** Words a commit may use for a job: the full name, and its numbered first token ("big120"). */

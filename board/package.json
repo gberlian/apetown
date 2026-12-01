@@ -1,0 +1,8 @@
+{
+  "name": "apetown-board",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "jsx-ai": "^0.22.0"
+  }
+}

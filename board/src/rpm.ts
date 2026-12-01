@@ -89,6 +89,25 @@ export function parseRpm(md: string, ray: string): Rpm {
   return { name: goals.name, vision: header("vision"), purpose: header("purpose"), roles: header("roles"), week, results };
 }
 
+/** Display order only. Undated results follow dated ones; ties use reverse file order.
+ * Yearless dates use the current calendar year (GOALS.md's usual convention). */
+export function newestResults<T extends RpmResult>(results: T[], year = new Date().getFullYear()): T[] {
+  const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const date = (value: string) => {
+    const m = /^(\d{1,2})\s+([a-z]{3,9})\b(?:\s+(\d{4})\b)?(?:\s+(\d{1,2}):(\d{2}))?/i.exec(value);
+    if (!m) return -Infinity;
+    const month = months.indexOf(m[2]!.slice(0,3).toLowerCase()), day = Number(m[1]);
+    const y = Number(m[3] ?? year), hour = Number(m[4] ?? 0), minute = Number(m[5] ?? 0);
+    const stamp = new Date(Date.UTC(y, month, day, hour, minute));
+    return month >= 0 && stamp.getUTCMonth() === month && stamp.getUTCDate() === day && hour < 24 && minute < 60 ? +stamp : -Infinity;
+  };
+  const latest = (r: T) => Math.max(-Infinity, ...r.steps.flatMap(s => [
+    ...[...s.raw.matchAll(/\(owner\s+([^)]*)\)/gi)].map(m => date(m[1]!)),
+    ...s.proofs.map(date),
+  ]));
+  return [...results].reverse().map(r => ({r, at: latest(r)})).sort((a,b) => b.at - a.at).map(x => x.r);
+}
+
 function findSection(l: Lines, id: string) {
   const s = sections(l.lines).find((x) => x.id === id);
   if (!s) throw new EditError("result not found", 404);

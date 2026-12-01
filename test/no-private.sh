@@ -12,7 +12,8 @@ failed=0
 scan() {
   local label=$1 status results
   shift
-  if results=$(LC_ALL=C grep "$@" 2>"$TMP/grep-error"); then
+  # Installed dependencies (node_modules, git-ignored, never published) are third-party code.
+  if results=$(LC_ALL=C grep --exclude-dir=node_modules "$@" 2>"$TMP/grep-error"); then
     status=0
   else
     status=$?

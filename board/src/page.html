@@ -3,31 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0E1621">
+
 <title>Rays</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
-<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:#2c3446;border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:#3d4862;background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:#2c3446 transparent}
-  :root {
-    --ink: #0E1621; --row: #132033; --rule: #22344A; --text: #E3EAF2; --soft: #B6C3D1; --mute: #7C8FA4; --dim: #4A5D73;
-    --busy: #F3B64C; --done: #4CC2B4; --hot: #F07A5A;
-  }
+<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}
+  
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--ink); color: var(--text);
-    font: 400 14px/1.35 "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+    font: 400 calc(14px * var(--font-scale))/1.35 var(--font); font-variant-numeric: tabular-nums; }
   main { max-width: 1600px; margin: 0 auto; }
   section { display: grid; grid-template-columns: 112px minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(205px, 1fr) 150px;
     grid-template-areas: "ray state next handoffs use"; gap: 6px 18px; align-items: start;
     padding: 12px 18px; background: var(--row); border-bottom: 1px solid var(--rule); }
-  .ray { grid-area: ray; font-size: 17px; font-weight: 500; color: var(--mute); padding-top: 1px; white-space: nowrap; }
+  .ray { grid-area: ray; font-size: calc(17px * var(--font-scale)); font-weight: 500; color: var(--mute); padding-top: 1px; white-space: nowrap; }
   /* Full text, wrapped (owner 24 Nov: "even that cuts after few words"). */
-  .state { grid-area: state; font-size: 20px; font-weight: 500; line-height: 1.2; color: var(--mute); overflow-wrap: anywhere; }
+  .state { grid-area: state; font-size: calc(20px * var(--font-scale)); font-weight: 500; line-height: 1.2; color: var(--mute); overflow-wrap: anywhere; }
   .busy .ray { color: var(--text); }
-  .cache { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .cache { margin-left: 8px; font-size: calc(12px * var(--font-scale)); font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
   .cache.on { color: var(--done); }
-  .restart { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
-  .restart.bad { color: #e5534b; }
-  .pips.low { box-shadow: inset 2px 0 0 #e5534b; padding-left: 6px; }
+  .restart { margin-left: 6px; font-size: calc(12px * var(--font-scale)); font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .restart.bad { color: var(--danger); }
+  .pips.low { box-shadow: inset 2px 0 0 var(--danger); padding-left: 6px; }
   .busy .state { color: var(--busy); }
   .stale .ray, .stale .state { color: var(--dim); }
   .needs-attention .state { color: var(--hot); }
@@ -48,10 +45,10 @@
   details li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .handoffs { grid-area: handoffs; min-width: 0; }
-  .pips { display: flex; gap: 12px; padding-top: 4px; color: var(--mute); font-size: 14px; }
+  .pips { display: flex; gap: 12px; padding-top: 4px; color: var(--mute); font-size: calc(14px * var(--font-scale)); }
   .handoff-list { display: grid; gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; min-width: 0; }
   .handoff-entry { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto 14px 21px;
-    gap: 5px; align-items: center; min-height: 22px; min-width: 0; font-size: 12px; }
+    gap: 5px; align-items: center; min-height: 22px; min-width: 0; font-size: calc(12px * var(--font-scale)); }
   .handoff-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--busy); }
   .handoff-entry.done .handoff-dot { background: var(--done); }
   .handoff-entry.failed .handoff-dot { background: var(--hot); }
@@ -78,7 +75,7 @@
   .pip.zero { opacity: .3; }
 
   .use { grid-area: use; display: grid; grid-template-columns: 1fr 40px; gap: 5px 8px; align-items: center; padding-top: 6px;
-    font-size: 12px; color: var(--mute); text-align: right; }
+    font-size: calc(12px * var(--font-scale)); color: var(--mute); text-align: right; }
   .bar { height: 3px; background: var(--rule); border-radius: 2px; overflow: hidden; }
   .bar b { display: block; height: 100%; background: var(--done); }
   .bar.warm b { background: var(--busy); }
@@ -88,69 +85,69 @@
   #top { max-width: 1600px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px;
     padding: 14px 18px; border-bottom: 1px solid var(--rule); }
   .meter { display: grid; grid-template-columns: auto 120px; gap: 2px 10px; align-items: center; }
-  .meter strong { font-size: 22px; font-weight: 600; color: var(--text); }
-  .meter span { color: var(--mute); font-size: 13px; grid-column: 1 / -1; }
-  .fig strong { font-size: 22px; font-weight: 600; margin-right: 5px; }
+  .meter strong { font-size: calc(22px * var(--font-scale)); font-weight: 600; color: var(--text); }
+  .meter span { color: var(--mute); font-size: calc(13px * var(--font-scale)); grid-column: 1 / -1; }
+  .fig strong { font-size: calc(22px * var(--font-scale)); font-weight: 600; margin-right: 5px; }
   .fig { color: var(--mute); white-space: nowrap; }
   .fig.bad strong { color: var(--hot); }
   .fig.on strong { color: var(--busy); }
-  nav { margin-left: auto; display: flex; gap: 18px; font-size: 16px; }
+  nav { margin-left: auto; display: flex; gap: 18px; font-size: calc(16px * var(--font-scale)); }
   nav a { color: var(--soft); text-decoration: none; border-bottom: 1px solid var(--rule); }
   nav a:hover { color: var(--text); border-color: var(--mute); }
   .usd { color: var(--mute); margin-left: auto; }
   #codex { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 13px;
     padding-left: 16px; border-left: 1px solid var(--rule); }
   .codex-caller { display: inline-flex; gap: 5px; align-items: center;
-    color: var(--mute); white-space: nowrap; font-size: 12px; }
-  .codex-caller b { color: var(--text); font-size: 15px; font-weight: 500; }
+    color: var(--mute); white-space: nowrap; font-size: calc(12px * var(--font-scale)); }
+  .codex-caller b { color: var(--text); font-size: calc(15px * var(--font-scale)); font-weight: 500; }
   .codex-track { display: block; width: 35px; height: 3px; background: var(--rule);
     border-radius: 2px; overflow: hidden; }
   .codex-track i { display: block; height: 100%; background: var(--done); }
-  .codex-state { font-size: 13px; font-weight: 700; color: var(--done); }
+  .codex-state { font-size: calc(13px * var(--font-scale)); font-weight: 700; color: var(--done); }
   .codex-state.waiting { color: var(--soft); }
   .codex-state.paused { color: var(--hot); }
-  .codex-cap { font-size: 11px; color: var(--mute); }
-  .codex-rate { font-size: 19px; font-weight: 600; color: var(--soft); }
+  .codex-cap { font-size: calc(11px * var(--font-scale)); color: var(--mute); }
+  .codex-rate { font-size: calc(19px * var(--font-scale)); font-weight: 600; color: var(--soft); }
   .codex-alert { color: var(--hot); font-weight: 600; white-space: nowrap; }
   .codex-alert i { display: inline-block; height: 7px; width: 7px;
     border-radius: 50%; background: var(--hot); margin-right: 5px; }
   #truth-banner[hidden] { display: none; }
-  #mission .mission-box { display: block !important; grid-template-columns: none !important; max-width: 1600px; margin: 0 auto; padding: 14px 18px 16px; border-bottom: 1px solid #2a2f3a; }
+  #mission .mission-box { display: block !important; grid-template-columns: none !important; max-width: 1600px; margin: 0 auto; padding: 14px 18px 16px; border-bottom: 1px solid var(--mission-rule); }
   .m-head { display: flex !important; gap: 12px; align-items: baseline; }
   .m-result { flex: 1; min-width: 0; }
   #mission .m-why, #mission .m-total, #mission .m-rays { width: auto; }
-  .m-label { color: #4fc3a1; font-weight: 700; }
-  .m-result { font-size: 17px; }
-  .m-why { color: var(--soft); font-size: 13px; margin: 4px 0 10px 76px; }
+  .m-label { color: var(--mission-done); font-weight: 700; }
+  .m-result { font-size: calc(17px * var(--font-scale)); }
+  .m-why { color: var(--soft); font-size: calc(13px * var(--font-scale)); margin: 4px 0 10px 76px; }
   .m-total { display: grid; grid-template-columns: minmax(200px, 520px) auto 1fr; gap: 12px; align-items: center; margin-left: 76px; }
-  .m-total b { font-size: 22px; }
-  .m-bar { display: flex; height: 10px; background: #3a2f2f; border-radius: 5px; overflow: hidden; }
-  .m-used { background: #4fc3a1; } .m-skip { background: #6b7a90; }
+  .m-total b { font-size: calc(22px * var(--font-scale)); }
+  .m-bar { display: flex; height: 10px; background: var(--mission-track); border-radius: 5px; overflow: hidden; }
+  .m-used { background: var(--mission-done); } .m-skip { background: var(--mission-skip); }
   .m-rays { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 6px 24px; margin: 12px 0 0 76px; }
-  .m-ray { display: grid; grid-template-columns: 90px 1fr 90px; gap: 8px; align-items: center; font-size: 13px; }
+  .m-ray { display: grid; grid-template-columns: 90px 1fr 90px; gap: 8px; align-items: center; font-size: calc(13px * var(--font-scale)); }
   .m-ray .m-bar { height: 6px; }
   .m-n { color: var(--soft); }
   .next .tracker-label, .next .tracker-label ~ * { display: none; }
   .rpm { margin: 6px 0 4px; display: grid; gap: 6px; }
-  .pstrip { display: grid; gap: 4px; margin: 4px 0 12px; padding: 8px 10px; border: 1px solid #2a2f3a; border-radius: 6px; }
+  .pstrip { display: grid; gap: 4px; margin: 4px 0 12px; padding: 8px 10px; border: 1px solid var(--mission-rule); border-radius: 6px; }
   .pstrip-row { display: grid; grid-template-columns: minmax(160px, 260px) minmax(120px, 360px) 48px; gap: 10px; align-items: center; }
   .pstrip-row .rpm-bar { margin-top: 0; }
   .pstrip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pstrip-none, .pstrip-n { color: var(--soft); font-size: 12px; }
+  .pstrip-none, .pstrip-n { color: var(--soft); font-size: calc(12px * var(--font-scale)); }
   .rpm > div { display: grid; grid-template-columns: 72px 1fr; gap: 8px; }
   .rpm b { color: var(--soft); font-weight: 600; }
-  .rpm-result span { font-size: 15px; }
-  .rpm-bar { height: 6px; background: #2a2f3a; border-radius: 3px; overflow: hidden; max-width: 360px; margin-top: 6px; }
-  .rpm-bar i { display: block; height: 100%; background: #4fc3a1; }
-  .rpm-count { font-size: 12px; color: var(--soft); }
+  .rpm-result span { font-size: calc(15px * var(--font-scale)); }
+  .rpm-bar { height: 6px; background: var(--mission-rule); border-radius: 3px; overflow: hidden; max-width: 360px; margin-top: 6px; }
+  .rpm-bar i { display: block; height: 100%; background: var(--mission-done); }
+  .rpm-count { font-size: calc(12px * var(--font-scale)); color: var(--soft); }
   .rpm ol { margin: 6px 0 0; padding-left: 20px; }
   .rpm li { margin: 2px 0; }
   .rpm li.done { color: var(--soft); text-decoration: line-through; }
-  .rpm li.doing { color: #f5c26b; }
+  .rpm li.doing { color: var(--mission-busy); }
   .rpm li.doing::after { content: "  90 now"; }
-  #truth-banner { max-width: 1600px; margin: 0 auto; padding: 8px 18px; color: var(--soft); background: transparent; border-bottom: 0; font-size: 13px; }
+  #truth-banner { max-width: 1600px; margin: 0 auto; padding: 8px 18px; color: var(--soft); background: transparent; border-bottom: 0; font-size: calc(13px * var(--font-scale)); }
   #truth-banner ul { margin: 4px 0 0; padding-left: 20px; max-height: 180px; overflow-y: auto; }
-  .ray-now { display: block; color: var(--soft); font-size: 12px; margin-top: 4px; }
+  .ray-now { display: block; color: var(--soft); font-size: calc(12px * var(--font-scale)); margin-top: 4px; }
   .disk-chip { color: var(--soft); font-weight: 600; white-space: nowrap;
     padding: 3px 9px; border: 1px solid var(--rule); border-radius: 5px; }
   .disk-chip.amber { color: var(--busy); border-color: var(--busy); }
@@ -179,54 +176,54 @@
   .trk li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 6px; align-items: center; color: var(--mute);
     border-radius: 3px; }
   .trk li:first-child .tt { color: var(--soft); }
-  .trk .grip { cursor: grab; touch-action: none; user-select: none; color: var(--dim); text-align: center; font-size: 15px; line-height: 1.2; }
+  .trk .grip { cursor: grab; touch-action: none; user-select: none; color: var(--dim); text-align: center; font-size: calc(15px * var(--font-scale)); line-height: 1.2; }
   .trk .grip:hover { color: var(--soft); }
   .trk .tt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .trk .st { font-size: 12px; color: var(--dim); white-space: nowrap; }
+  .trk .st { font-size: calc(12px * var(--font-scale)); color: var(--dim); white-space: nowrap; }
   .trk .st.running { color: var(--busy); } .trk .st.waiting { color: var(--hot); } .trk .st.new { color: var(--done); }
-  .trk .age { font-size: 12px; color: var(--hot); white-space: nowrap; }
+  .trk .age { font-size: calc(12px * var(--font-scale)); color: var(--hot); white-space: nowrap; }
   .trk li.drag { background: var(--rule); outline: 1px solid var(--busy); }
   .trk li.drag .grip { cursor: grabbing; color: var(--busy); }
-  .trk-saved { font-size: 12px; color: var(--done); }
-  @media (max-width: 900px) { .trk .grip { font-size: 20px; padding: 4px 0; } .trk li + li { display: grid !important; } }
+  .trk-saved { font-size: calc(12px * var(--font-scale)); color: var(--done); }
+  @media (max-width: 900px) { .trk .grip { font-size: calc(20px * var(--font-scale)); padding: 4px 0; } .trk li + li { display: grid !important; } }
   .pop { position: fixed; z-index: 50; max-width: min(460px, calc(100vw - 32px)); padding: 10px 12px; background: var(--row);
-    color: var(--text); border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.45);
-    font-size: 14px; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; pointer-events: none; display: none; }
+    color: var(--text); border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 6px 24px var(--backdrop-soft);
+    font-size: calc(14px * var(--font-scale)); line-height: 1.45; white-space: normal; overflow-wrap: anywhere; pointer-events: none; display: none; }
   .pop.on { display: block; }
-  .pop .ph { color: var(--dim); font-size: 12px; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .pop .ph { color: var(--dim); font-size: calc(12px * var(--font-scale)); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
   .pop .pl { margin-top: 6px; color: var(--soft); } .pop .pl b { color: var(--mute); font-weight: 500; }
   .trk li.wrap .tt { white-space: normal; }
   /* Goal-first card. The existing tracker controls and header meters remain intact. */
   section.ray-card { grid-template-columns: 175px minmax(0,1fr) 160px;
     grid-template-areas: "ray state use" "goals goals goals" "next next next"; gap: 8px 18px; }
-  .ray-card .ray { font-size: 19px; white-space: normal; color: var(--text); }
-  .ray-card .state { font-size: 16px; line-height: 1.35; white-space: normal; display: block; overflow: visible; color: var(--soft); overflow-wrap: anywhere; }
+  .ray-card .ray { font-size: calc(19px * var(--font-scale)); white-space: normal; color: var(--text); }
+  .ray-card .state { font-size: calc(16px * var(--font-scale)); line-height: 1.35; white-space: normal; display: block; overflow: visible; color: var(--soft); overflow-wrap: anywhere; }
   .ray-card.busy .state { color: var(--busy); }
   .ray-card.needs-attention .state { color: var(--hot); }
   .ray-card .use { padding-top: 3px; }
-  .handoff-summary { display: flex; margin-top: 6px; gap: 12px; font-size: 12px; }
+  .handoff-summary { display: flex; margin-top: 6px; gap: 12px; font-size: calc(12px * var(--font-scale)); }
   .handoff-summary.low { border-left: 2px solid var(--hot); padding-left: 6px; }
   .shelf-light { display: block; margin-top: 7px; padding: 4px 6px; border: 1px solid var(--rule);
-    border-radius: 4px; font-size: 12px; line-height: 1.4; color: var(--mute); overflow-wrap: anywhere; }
-  .shelf-light.red { color: #fff; border-color: var(--hot); background: #6b2425; font-weight: 700; }
-  .shelf-light.amber { color: var(--busy); border-color: #a06e20; }
+    border-radius: 4px; font-size: calc(12px * var(--font-scale)); line-height: 1.4; color: var(--mute); overflow-wrap: anywhere; }
+  .shelf-light.red { color: var(--paper); border-color: var(--hot); background: var(--shelf-danger); font-weight: 700; }
+  .shelf-light.amber { color: var(--busy); border-color: var(--shelf-amber); }
   .shelf-light.green { color: var(--done); }
   .shelf-light.unknown { border-color: var(--hot); color: var(--hot); }
-  .machine-shelf { border: 1px solid var(--rule); border-radius: 4px; padding: 6px 10px; font-size: 15px; }
-  .machine-shelf strong { font-size: 20px; }
+  .machine-shelf { border: 1px solid var(--rule); border-radius: 4px; padding: 6px 10px; font-size: calc(15px * var(--font-scale)); }
+  .machine-shelf strong { font-size: calc(20px * var(--font-scale)); }
   .machine-shelf.red, .machine-shelf.unknown { color: var(--hot); border-color: var(--hot); }
   .machine-shelf.green { color: var(--done); }
   .goal-older { margin: 4px 0 0 16px; }
   .goal-older summary { color: var(--soft); }
   .goal-older .goal-jobs { margin-left: 0; }
   .panel-text { white-space: normal; overflow-wrap: anywhere; line-height: 1.55; }
-  .panel-text pre { font: 12px/1.5 ui-monospace,monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .panel-text code { background: #24364b; padding: 1px 4px; }
+  .panel-text pre { font: calc(12px * var(--font-scale))/1.5 ui-monospace,monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .panel-text code { background: var(--inline-code); padding: 1px 4px; }
   .panel-text h1,.panel-text h2,.panel-text h3 { color: var(--text); }
   .panel-text a { color: var(--done); }
   .panel-collapse { margin: 6px 0; }
-  .panel-collapse summary { color: var(--soft); font-size: 13px; }
-  .panel-files { margin: 4px 0; padding-left: 0; list-style: none; font: 12px/1.6 ui-monospace,monospace; }
+  .panel-collapse summary { color: var(--soft); font-size: calc(13px * var(--font-scale)); }
+  .panel-files { margin: 4px 0; padding-left: 0; list-style: none; font: calc(12px * var(--font-scale))/1.6 ui-monospace,monospace; }
   .panel-files li { overflow-wrap: anywhere; }
   .panel-files small { color: var(--mute); }
   .panel-actions { display: flex; gap: 9px; flex-wrap: wrap; margin: 10px 0; }
@@ -236,18 +233,18 @@
 
   .goals { grid-area: goals; display: grid; gap: 5px; min-width: 0; }
   .goal-row { border-top: 1px solid var(--rule); padding: 7px 0 5px; min-width: 0; }
-  .goal-open { padding: 3px 0; border: 0; background: transparent; color: var(--text); font-weight: 500; font-size: 16px; line-height: 1.3; font-family: inherit; cursor: pointer; display: flex; align-items: baseline; gap: 12px; text-align: left; width: 100%; }
+  .goal-open { padding: 3px 0; border: 0; background: transparent; color: var(--text); font-weight: 500; font-size: calc(16px * var(--font-scale)); line-height: 1.3; font-family: inherit; cursor: pointer; display: flex; align-items: baseline; gap: 12px; text-align: left; width: 100%; }
   .goal-open:hover .goal-title, .handoff-view:hover .job-name { text-decoration: underline; }
   .goal-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .goal-top .goal-open { flex: 1; min-width: 0; }
   .check-run { flex: none; border: 1px solid var(--rule); color: var(--soft); border-radius: 3px;
-    background: transparent; font: inherit; font-size: 12px; cursor: pointer; padding: 2px 7px; }
+    background: transparent; font: inherit; font-size: calc(12px * var(--font-scale)); cursor: pointer; padding: 2px 7px; }
   .check-run:hover:not(:disabled) { color: var(--text); border-color: var(--mute); }
   .check-run:disabled { opacity: .35; cursor: default; }
-  .check-recent { padding: 1px 0 4px 16px; font-size: 12px; color: var(--mute); overflow-wrap: anywhere; }
+  .check-recent { padding: 1px 0 4px 16px; font-size: calc(12px * var(--font-scale)); color: var(--mute); overflow-wrap: anywhere; }
 
   .goal-title { font-weight: 600; }
-  .check-badge { color: var(--mute); font-size: 12px; border: 1px solid var(--rule); padding: 1px 6px; border-radius: 3px; white-space: nowrap; }
+  .check-badge { color: var(--mute); font-size: calc(12px * var(--font-scale)); border: 1px solid var(--rule); padding: 1px 6px; border-radius: 3px; white-space: nowrap; }
   .check-badge.pass { border-color: var(--done); color: var(--done); }
   .check-badge.fail { border-color: var(--hot); color: var(--hot); }
   .check-badge.stale { border-color: var(--busy); color: var(--busy); }
@@ -261,14 +258,14 @@
   .check-badge.manual .check-dot { background: var(--mute); }
   .check-badge.never .check-dot { background: transparent; border: 1px solid var(--dim); }
   .goal-line { display: grid; grid-template-columns: 37px minmax(0,1fr); gap: 7px; padding: 2px 0 2px 16px;
-    color: var(--soft); font-size: 13px; line-height: 1.42; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+    color: var(--soft); font-size: calc(13px * var(--font-scale)); line-height: 1.42; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
   .goal-line b { color: var(--mute); font-weight: 500; }
   .goal-jobs { margin: 4px 0 0 16px; padding: 0; list-style: none; }
-  .job-diff { display: block; margin: 0 0 2px 22px; font-size: 13px; color: var(--done); text-decoration: none; } .job-diff:hover { text-decoration: underline; }
+  .job-diff { display: block; margin: 0 0 2px 22px; font-size: calc(13px * var(--font-scale)); color: var(--done); text-decoration: none; } .job-diff:hover { text-decoration: underline; }
   .goal-job { margin: 2px 0; }
   .handoff-view { display: flex; gap: 8px; width: 100%; align-items: baseline; text-align: left; cursor: pointer;
-    padding: 3px 6px; background: #19283c; border: 1px solid transparent; border-radius: 4px;
-    color: var(--soft); font: inherit; font-size: 13px; }
+    padding: 3px 6px; background: var(--goal-hover); border: 1px solid transparent; border-radius: 4px;
+    color: var(--soft); font: inherit; font-size: calc(13px * var(--font-scale)); }
   .handoff-view:hover { border-color: var(--rule); }
   .handoff-detail { border: 0; padding: 0; color: var(--soft); background: transparent; cursor: pointer; font: inherit; }
   .handoff-view a.job-name { color: var(--soft); text-decoration: underline; }
@@ -282,16 +279,16 @@
   .goal-job.applied .job-dot, .goal-job.done .job-dot { background: var(--done); }
   .goal-job.failed .job-dot, .goal-job.dead .job-dot, .goal-job.done-zip-missing .job-dot { background: var(--hot); }
   .goal-job.superseded { opacity: .58; }
-  .goal-job.stale .job-dot, .goal-job.unapplied-late .job-dot { background: #d5a354; }
+  .goal-job.stale .job-dot, .goal-job.unapplied-late .job-dot { background: var(--job-stale); }
   .job-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .job-state { color: var(--mute); font-size: 12px; white-space: nowrap; }
+  .job-state { color: var(--mute); font-size: calc(12px * var(--font-scale)); white-space: nowrap; }
   .goal-job.failed .job-state, .goal-job.dead .job-state { color: var(--hot); }
   .goal-job.applied .job-state { color: var(--done); }
   .goal-job time { white-space: nowrap; color: var(--mute); min-width: 48px; text-align: right; }
-  .job-reason { color: var(--mute); padding-left: 20px; font-size: 12px; overflow-wrap: anywhere; }
-  .jobs-more { display: block; margin: 4px 0 0 16px; font-size: 12px; color: var(--dim, #8a94a6); text-decoration: none; }
+  .job-reason { color: var(--mute); padding-left: 20px; font-size: calc(12px * var(--font-scale)); overflow-wrap: anywhere; }
+  .jobs-more { display: block; margin: 4px 0 0 16px; font-size: calc(12px * var(--font-scale)); color: var(--dim, var(--secondary-muted)); text-decoration: none; }
   .other-jobs { border-top: 1px solid var(--rule); padding: 7px 0; }
-  .other-title, .tracker-label { color: var(--mute); font-weight: 500; font-size: 13px; }
+  .other-title, .tracker-label { color: var(--mute); font-weight: 500; font-size: calc(13px * var(--font-scale)); }
   .ray-card .next { border-top: 1px solid var(--rule); padding-top: 7px; }
   .ray-card .trk { display: grid; gap: 3px; }
   .ray-card .trk .tt { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
@@ -302,26 +299,26 @@
   .stopped-row > div { display: flex; flex-wrap: wrap; gap: 14px; padding: 8px 0; color: var(--mute); }
   .ray-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 5px 0; }
   .ray-control { border: 1px solid var(--rule); border-radius: 4px; background: transparent;
-    color: var(--soft); padding: 3px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+    color: var(--soft); padding: 3px 9px; font: inherit; font-size: calc(12px * var(--font-scale)); cursor: pointer; }
   .ray-control:hover { background: var(--row); color: var(--text); }
   .ray-control:disabled { opacity: .5; cursor: default; }
   .ray-chat { border: 1px solid var(--rule); border-radius: 4px; background: transparent; color: var(--soft);
-    padding: 2px 8px; font: inherit; font-size: 12px; cursor: pointer; margin: 4px 0; }
+    padding: 2px 8px; font: inherit; font-size: calc(12px * var(--font-scale)); cursor: pointer; margin: 4px 0; }
   .ray-chat:hover { background: var(--row); color: var(--text); }
-  .chat-bar { display: flex; gap: 12px; align-items: center; font-size: 12px; color: var(--mute); margin-bottom: 10px; }
+  .chat-bar { display: flex; gap: 12px; align-items: center; font-size: calc(12px * var(--font-scale)); color: var(--mute); margin-bottom: 10px; }
   .chat-bar label { display: flex; gap: 5px; align-items: center; cursor: pointer; }
-  .chat-older { border: 0; background: none; color: var(--mute); text-decoration: underline; cursor: pointer; font: inherit; font-size: 12px; padding: 0; }
+  .chat-older { border: 0; background: none; color: var(--mute); text-decoration: underline; cursor: pointer; font: inherit; font-size: calc(12px * var(--font-scale)); padding: 0; }
   .turn { margin: 0 0 14px; line-height: 1.5; }
-  .turn .who { font-size: 11px; color: var(--mute); margin-bottom: 3px; }
-  .turn.owner .msg { background: #1B2D45; border-left: 3px solid var(--busy); padding: 8px 12px; border-radius: 4px; }
+  .turn .who { font-size: calc(11px * var(--font-scale)); color: var(--mute); margin-bottom: 3px; }
+  .turn.owner .msg { background: var(--owner-message); border-left: 3px solid var(--busy); padding: 8px 12px; border-radius: 4px; }
   .turn.peer .msg { border-left: 3px solid var(--done); padding: 6px 12px; color: var(--soft); }
   .turn.system { display: none; }
   .show-system .turn.system { display: block; }
-  .turn.system .msg { color: var(--dim); font-size: 12px; white-space: pre-wrap; max-height: 12em; overflow: hidden; }
+  .turn.system .msg { color: var(--dim); font-size: calc(12px * var(--font-scale)); white-space: pre-wrap; max-height: 12em; overflow: hidden; }
   .turn .msg p { margin: 0 0 8px; } .turn .msg p:last-child { margin: 0; }
-  .turn .msg pre { background: #0A111A; padding: 8px 10px; border-radius: 4px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; }
-  .turn .msg code { background: #0A111A; padding: 0 3px; border-radius: 3px; font-size: 12.5px; }
-  .tool { font-size: 12px; color: var(--mute); font-family: ui-monospace, Consolas, monospace; margin: 2px 0; overflow-wrap: anywhere; }
+  .turn .msg pre { background: var(--code-background); padding: 8px 10px; border-radius: 4px; overflow-x: auto; font-size: calc(12px * var(--font-scale)); white-space: pre-wrap; }
+  .turn .msg code { background: var(--code-background); padding: 0 3px; border-radius: 3px; font-size: calc(12.5px * var(--font-scale)); }
+  .tool { font-size: calc(12px * var(--font-scale)); color: var(--mute); font-family: ui-monospace, Consolas, monospace; margin: 2px 0; overflow-wrap: anywhere; }
   .tool b { color: var(--soft); font-weight: 600; } .tool.bad b { color: var(--hot); }
   .tool .res { display: none; color: var(--dim); white-space: pre-wrap; margin: 2px 0 6px 14px; }
   .show-system .tool .res { display: block; }
@@ -331,18 +328,18 @@
   .ledger-error { color: var(--hot); margin: 6px 0; }
   #goal-panel[hidden] { display: none; }
   #goal-panel { position: fixed; right: 0; top: 0; bottom: 0; z-index: 80; width: min(720px, 100vw);
-    background: #101d2e; border-left: 1px solid #33455e; box-shadow: -10px 0 35px #060d17af;
+    background: var(--panel-background); border-left: 1px solid var(--panel-rule); box-shadow: -10px 0 35px var(--panel-shadow);
     display: flex; flex-direction: column; user-select: text; }
   .panel-head { display: flex; align-items: center; gap: 10px; padding: 15px 20px; border-bottom: 1px solid var(--rule); }
-  .panel-head h2 { flex: 1; margin: 0; font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+  .panel-head h2 { flex: 1; margin: 0; font-size: calc(20px * var(--font-scale)); line-height: 1.3; overflow-wrap: anywhere; }
   .panel-head button { cursor: pointer; border: 1px solid var(--rule); border-radius: 5px; background: var(--row);
-    color: var(--text); font: inherit; font-size: 18px; width: 32px; height: 32px; flex: none; }
+    color: var(--text); font: inherit; font-size: calc(18px * var(--font-scale)); width: 32px; height: 32px; flex: none; }
   #panel-body { overflow-y: auto; padding: 18px 22px 40px; user-select: text; }
   .panel-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-bottom: 12px; color: var(--mute); }
   .panel-meta a { color: var(--done); text-decoration: underline; }
   .panel-field { padding: 10px 0; border-bottom: 1px solid var(--rule); }
-  .panel-field h3 { color: var(--mute); font-size: 13px; font-weight: 500; margin: 0 0 6px; }
-  .panel-field pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font-size: 14px; line-height: 1.55; font-family: inherit; user-select: text; }
+  .panel-field h3 { color: var(--mute); font-size: calc(13px * var(--font-scale)); font-weight: 500; margin: 0 0 6px; }
+  .panel-field pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font-size: calc(14px * var(--font-scale)); line-height: 1.55; font-family: inherit; user-select: text; }
   .pop { pointer-events: auto; user-select: text; }
   @media(max-width:900px) {
     section.ray-card { grid-template-columns: minmax(0, 1fr); grid-template-areas: "ray" "state" "use" "goals" "next"; gap: 5px; }
@@ -355,15 +352,15 @@
   /* Decision inbox: same board palette, but images get the available width. */
   #decision-inbox[hidden], #decisions-view[hidden], #top[hidden], #b[hidden] { display: none !important; }
   #decision-inbox { max-width: 1600px; margin: 0 auto; border-bottom: 1px solid var(--busy);
-    background: #1b2a38; padding: 12px 18px; font-size: 17px; }
+    background: var(--decision-inbox); padding: 12px 18px; font-size: calc(17px * var(--font-scale)); }
   #decision-inbox a { color: var(--text); text-decoration: none; display: block; }
   #decision-inbox strong { color: var(--busy); margin-right: 8px; }
   #decision-inbox span { color: var(--soft); }
   #decisions-view { max-width: 1600px; margin: 0 auto; padding: 20px 22px 70px; }
   .decision-bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--rule); padding-bottom: 16px; }
-  .decision-bar a { color: var(--soft); text-decoration: none; font-size: 16px; }
-  .decision-bar h1 { font-size: 23px; font-weight: 600; margin: 0; }
-  .decision-bar .counts { margin-left: auto; color: var(--mute); font-size: 15px; }
+  .decision-bar a { color: var(--soft); text-decoration: none; font-size: calc(16px * var(--font-scale)); }
+  .decision-bar h1 { font-size: calc(23px * var(--font-scale)); font-weight: 600; margin: 0; }
+  .decision-bar .counts { margin-left: auto; color: var(--mute); font-size: calc(15px * var(--font-scale)); }
   .decision-nav { display: flex; gap: 12px; align-items: center; margin-top: 18px; }
   .decision-nav button, .decision-note button, .change-answer { font: inherit; color: var(--text);
     background: var(--row); border: 1px solid var(--rule); border-radius: 6px; padding: 9px 16px; cursor: pointer; }
@@ -372,7 +369,7 @@
   .decision-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--mute); margin-top: 24px; }
   .decision-status { color: var(--busy); }
   .decision-title { font-size: clamp(23px, 3.6vw, 34px); margin: 14px 0 8px; line-height: 1.16; }
-  .decision-question { white-space: pre-wrap; font-size: 19px; color: var(--soft); margin: 0 0 24px; }
+  .decision-question { white-space: pre-wrap; font-size: calc(19px * var(--font-scale)); color: var(--soft); margin: 0 0 24px; }
   .choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px,100%), 1fr)); gap: 12px; align-items: stretch; }
   .choice { min-width: 0; width: 100%; border: 2px solid var(--rule); border-radius: 8px;
     background: var(--row); color: var(--text); padding: 0 0 12px; text-align: left;
@@ -380,24 +377,37 @@
   .choice:hover:enabled, .choice:focus-visible { border-color: var(--busy); }
   .choice:disabled { cursor: default; }
   .choice.selected { border-color: var(--done); }
-  .choice-photos { display: grid; gap: 4px; margin-bottom: 10px; background: #0b111a; }
+  #questionnaire-form { max-width:760px; }
+  #decision-slot:has(#questionnaire-form) { max-width:760px; margin-inline:auto; }
+  .questionnaire-question { margin:28px 0; border:0; border-top:1px solid var(--rule); padding:18px 0 0; min-width:0; }
+  .questionnaire-question legend { font-weight:600; line-height:1.45; padding:0 0 12px; max-width:100%; }
+  .questionnaire-question .question-option { display:flex; align-items:flex-start; gap:10px; padding:11px 12px; margin:4px 0; border-radius:5px; cursor:pointer; line-height:1.45; }
+  .questionnaire-question .question-option:hover { background:var(--row); }
+  .questionnaire-question .question-option:has(input:checked) { background:var(--row); outline:1px solid var(--rule); }
+  .question-option input { flex:none; margin-top:5px; accent-color:var(--busy); }
+  .questionnaire-question textarea { box-sizing:border-box; display:block; width:100%; min-height:75px; padding:10px; font:inherit; color:inherit; background:var(--row); border:1px solid var(--rule); border-radius:5px; }
+  .questionnaire-question details { margin-top:10px; color:var(--soft); }
+  .questionnaire-question summary { cursor:pointer; font-size:.9em; }
+  .questionnaire-question img { display:block; max-width:min(100%,320px); }
+  #questionnaire-form > button { font:inherit; color:var(--text); background:var(--row); border:1px solid var(--rule); border-radius:5px; padding:10px 20px; cursor:pointer; }
+  .choice-photos { display: grid; gap: 4px; margin-bottom: 10px; background: var(--photo-background); }
   .choice-photos img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain; }
-  .choice-label { display: block; padding: 2px 14px; font-size: 19px; font-weight: 600; overflow-wrap: anywhere; }
-  .choice-detail { padding: 4px 14px; color: var(--soft); font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .choice-numbers { color: var(--mute); margin-right: 8px; font-size: 13px; }
+  .choice-label { display: block; padding: 2px 14px; font-size: calc(19px * var(--font-scale)); font-weight: 600; overflow-wrap: anywhere; }
+  .choice-detail { padding: 4px 14px; color: var(--soft); font-size: calc(15px * var(--font-scale)); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .choice-numbers { color: var(--mute); margin-right: 8px; font-size: calc(13px * var(--font-scale)); }
   .choice-picked { margin: auto 14px 0; padding-top: 12px; color: var(--done); }
   .decision-answered .choice:not(.selected) { opacity: .42; }
   .decision-answered .choice.selected { opacity: 1; }
   .decision-answered .decision-status { color: var(--done); }
   .decision-note { margin-top: 20px; max-width: 720px; display: grid; gap: 9px; }
-  .decision-note label { color: var(--soft); font-size: 16px; }
+  .decision-note label { color: var(--soft); font-size: calc(16px * var(--font-scale)); }
   .decision-note textarea { width: 100%; min-height: 65px; border: 1px solid var(--rule); border-radius: 6px;
-    background: var(--row); color: var(--text); font: inherit; font-size: 17px; padding: 10px; resize: vertical; }
+    background: var(--row); color: var(--text); font: inherit; font-size: calc(17px * var(--font-scale)); padding: 10px; resize: vertical; }
   .decision-note button { justify-self: start; }
-  .decision-feedback { min-height: 24px; margin-top: 12px; color: var(--hot); font-size: 16px; }
+  .decision-feedback { min-height: 24px; margin-top: 12px; color: var(--hot); font-size: calc(16px * var(--font-scale)); }
   .decision-error { border: 1px solid var(--hot); background: var(--row); padding: 18px; margin-top: 20px; overflow-wrap: anywhere; }
   .decision-error strong { color: var(--hot); }
-  .decision-saved { padding-top: 12px; color: var(--done); font-size: 17px; white-space: pre-wrap; }
+  .decision-saved { padding-top: 12px; color: var(--done); font-size: calc(17px * var(--font-scale)); white-space: pre-wrap; }
   @media (max-width: 700px) {
     #decisions-view { padding: 15px 12px 50px; }
     .choice-grid { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 12px; }
@@ -457,7 +467,7 @@ function strip(o) {
   return o ? meter("5h", o.fivePct, hhmm(o.fiveReset)) + meter("7d", o.sevenPct, day(o.sevenReset)) +
     fig("$" + Math.round(o.todayUsd), "today") + fig(o.calls.toLocaleString(), "calls") +
     fig(o.errorsHour, "errors last hour", o.errorsHour ? "bad" : "") + fig(o.live, "live", o.live ? "on" : "") +
-    `<nav><a href="/board/docs">docs</a><a href="/board/stats">stats</a><a href="/board/jobs">jobs</a><a href="/board/handoffs">handoffs</a><a href="/stream">stream</a><a href="/chat">chat</a><a href="${proxy}">requests</a></nav>` : "";
+    `<nav><a href="/board/projects">Projects</a><a href="/board/sessions">Sessions</a><a href="/board/docs">docs</a><a href="/board/stats">stats</a><a href="/board/jobs">jobs</a><a href="/board/handoffs">handoffs</a><a href="/stream">stream</a><a href="/chat">chat</a><a href="${proxy}">requests</a></nav>` : "";
 }
 // Stopped keepers in red (heartbeat older than 12 min); nothing when all are alive.
 function keeperStrip(keepers) {
@@ -540,7 +550,7 @@ function goalsMarkup(c) {
   const planOf = (g) => String(g.plan || "").split("\n").filter((l) => /^\s*(?:[-*+]\s*)?\[( |x|X|~)\]/.test(l));
   const strip = (c.goals || []).map((g) => {
     const st = planOf(g), d = st.filter((l) => /\[(x|X)\]/.test(l)).length, pct = st.length ? Math.round(100 * d / st.length) : null;
-    return `<div class="pstrip-row"><span class="pstrip-name" title="${esc(g.result || g.title)}">#${esc(g.id)} ${esc(g.result || g.title)}</span>${pct === null ? `<span class="pstrip-none">no plan yet</span>` : `<span class="rpm-bar"><i style="width:${pct}%"></i></span><span class="pstrip-n">${d}/${st.length}</span>`}</div>`;
+    return `<div class="pstrip-row"><span class="pstrip-name" title="${esc(g.result || g.title)}">Ray #${esc(g.id)} ${esc(g.result || g.title)}</span>${pct === null ? `<span class="pstrip-none">no plan yet</span>` : `<span class="rpm-bar"><i style="width:${pct}%"></i></span><span class="pstrip-n">${d}/${st.length}</span>`}</div>`;
   }).join("");
   const rows = (c.goals || []).map((g) => {
     const runable = ["run", "http", "file"].includes(g.checkResult?.kind);
@@ -549,7 +559,7 @@ function goalsMarkup(c) {
     return `<article class="goal-row">
     <div class="goal-top">
       <button type="button" class="goal-open" data-ray="${esc(c.ray)}" data-goal="${esc(g.id)}">
-        <span class="goal-title">Result #${esc(g.id)}${g.result ? `: ${esc(g.result)}` : `: ${esc(g.title)}`}</span>
+        <span class="goal-title">Ray #${esc(g.id)}${g.result ? `: ${esc(g.result)}` : `: ${esc(g.title)}`}</span>
         <span class="check-badge ${esc(g.checkState)}" title="${esc(checkTip(g))}">
           ${noCheck ? "" : `<i class="check-dot"></i>${esc(String(g.checkState) === "pass" ? "works" : String(g.checkState) === "fail" ? "broken" : String(g.checkState))}`}</span></button>
       <button type="button" class="check-run" data-ray="${esc(c.ray)}" data-goal="${esc(g.id)}"
@@ -650,7 +660,10 @@ const panelTitle = document.getElementById("panel-title");
 const panelBody = document.getElementById("panel-body");
 let lastBoard = null;
 let panelRequest = 0;
+document.addEventListener("board-layer-replaced", () => { panelRequest++; });
 function showPanel(title, content) {
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  document.querySelectorAll('.decision-notifications[open]').forEach(d => { d.open = false; });
   panel.hidden = false;
   panelTitle.textContent = title;
   panelBody.innerHTML = content;
@@ -662,7 +675,7 @@ function openGoal(ray, id) {
   const g = lastBoard?.cells?.find((c) => c.ray === ray)?.goals?.find((x) => x.id === id);
   if (!g) return;
   panelRequest++;
-  showPanel(`Result #${g.id}`, `<div class="panel-meta"><span class="check-badge ${esc(g.checkState)}"><i class="check-dot"></i>${esc(String(g.checkState).toUpperCase())}</span><span>${esc(checkTime(g.checkResult?.at))}</span></div>` +
+  showPanel(`Ray #${g.id}`, `<div class="panel-meta"><span class="check-badge ${esc(g.checkState)}"><i class="check-dot"></i>${esc(String(g.checkState).toUpperCase())}</span><span>${esc(checkTime(g.checkResult?.at))}</span></div>` +
     panelField("Last output line", g.checkResult?.lastLine) + panelField("Output (last 2 KB)", g.checkResult?.output) +
     panelField("Want", g.want) + panelField("Check", g.check) + panelField("Research", g.research) +
     panelField("Now", g.now) + panelField("Next", g.next) +
@@ -882,20 +895,22 @@ function chatMd(text) {
 }
 function chatTime(at) { if (!at) return ""; const d = new Date(at); return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
 function turnHtml(t) {
+  if (t.role === "break") return `<div class="turn break">new session · ${esc(chatTime(t.at))}</div>`;
+  if (t.role === "system") return `<div class="turn system" hidden></div>`;
   const who = t.role === "owner" ? "you" : t.role === "peer" ? (t.from || "another session") : t.role === "system" ? "system" : "session";
-  const tools = (t.tools || []).map((x) => `<div class="tool${x.ok === false ? " bad" : ""}">▸ <b>${esc(x.name)}</b> ${esc(x.description || "")}${x.result ? `<div class="res">${esc(x.result)}</div>` : ""}</div>`).join("");
+  const tools = (t.tools || []).map((x) => `<div class="tool${x.ok === false ? " bad" : ""}">▸ <b>${esc(x.name)}</b> ${esc(x.description || "")}${x.result ? `<div class="res">${esc(x.result)}</div>` : ""}${x.location ? `<button type="button" class="chat-tool-read" data-location="${esc(JSON.stringify(x.location))}">Read</button>` : ""}</div>`).join("");
   const msg = t.text ? `<div class="msg">${t.role === "system" ? esc(t.text) : chatMd(t.text)}</div>` : "";
-  return `<div class="turn ${t.role}"><div class="who">${esc(who)} · ${esc(chatTime(t.at))}</div>${msg}${tools}</div>`;
+  return `<div class="turn ${t.role}"><div class="who">${esc(who)} · ${esc(chatTime(t.at))}</div>${msg}${tools}${t.costLine ? `<div class="tool">${esc(t.costLine)}</div>` : ""}</div>`;
 }
 async function chatFetch(ray, before) {
-  const r = await fetch(`/api/rays/${encodeURIComponent(ray)}/chat?limit=60${before != null ? "&before=" + before : ""}`, { cache: "no-store" });
+  const r = await fetch(`/api/rays/${encodeURIComponent(ray)}/chat?limit=200${before != null ? "&before=" + before : ""}`, { cache: "no-store" });
   if (!r.ok) throw new Error("HTTP " + r.status);
   return r.json();
 }
 async function openChat(ray) {
   const req = ++panelRequest;
   const name = lastBoard?.cells?.find((c) => c.ray === ray)?.name || ray;
-  showPanel(`${name} · chat`, `<div class="chat-bar"><button type="button" class="chat-older" hidden>older</button><label><input type="checkbox" class="chat-system"> show system and tool output</label></div><div class="chat-log">loading…</div>`);
+  showPanel(`${name} · chat`, `<div class="chat-bar"><button type="button" class="chat-older" hidden>older</button><label><input type="checkbox" class="chat-system"> show tool output</label></div><div class="chat-log">loading…</div>`);
   chatState = { ray, req, start: 0, end: 0, before: null };
   panelBody.classList.remove("show-system");
   try {
@@ -910,7 +925,7 @@ async function openChat(ray) {
 }
 async function pollChat() {
   const s = chatState;
-  if (!s || s.req !== panelRequest || panel.hidden) return;
+  if (!s || s.req !== panelRequest || panel.hidden || s.loadingOlder) return;
   try {
     const page = await chatFetch(s.ray, null);
     if (s.req !== panelRequest || page.end === s.end) return;
@@ -930,9 +945,27 @@ setInterval(pollChat, 5000);
 document.addEventListener("click", async (event) => {
   const btn = event.target.closest?.(".ray-chat");
   if (btn) { openChat(btn.dataset.ray); return; }
-  const older = event.target.closest?.(".chat-older");
-  if (older && chatState?.before != null) {
+  const toolBtn = event.target.closest?.(".chat-tool-read");
+  if (toolBtn && chatState) {
     const s = chatState;
+    try {
+      const loc = JSON.parse(toolBtn.dataset.location);
+      const q = new URLSearchParams({toolSession:loc.session,offset:loc.offset,ordinal:loc.ordinal,tool:loc.tool});
+      const r = await fetch(`/api/rays/${encodeURIComponent(s.ray)}/chat?${q}`, {cache:"no-store"});
+      if (!r.ok) throw Error("HTTP " + r.status);
+      const tool = await r.json();
+      if (s.req !== panelRequest || !toolBtn.isConnected) return;
+      const pre = document.createElement("pre");
+      pre.textContent = JSON.stringify(tool.input ?? null,null,2) + "\n\n" + (tool.result ?? "Waiting for output");
+      toolBtn.replaceWith(pre);
+    } catch { toolBtn.textContent = "Retry Read"; }
+    return;
+  }
+  const older = event.target.closest?.(".chat-older");
+  if (older && chatState?.before != null && !chatState.loadingOlder) {
+    const s = chatState;
+    s.loadingOlder = true;
+    try {
     const page = await chatFetch(s.ray, s.before);
     if (s.req !== panelRequest) return;
     const log = panelBody.querySelector(".chat-log");
@@ -941,8 +974,10 @@ document.addEventListener("click", async (event) => {
     panelBody.scrollTop += panelBody.scrollHeight - h;
     s.before = page.before; s.start = page.start;
     older.hidden = page.before == null;
+    } finally { s.loadingOlder = false; }
   }
 });
+panelBody.addEventListener("scroll", () => { if (panelBody.scrollTop < 40 && chatState?.req === panelRequest) panelBody.querySelector(".chat-older")?.click(); });
 document.addEventListener("change", (event) => {
   if (event.target.classList?.contains("chat-system")) panelBody.classList.toggle("show-system", event.target.checked);
 });
@@ -1115,7 +1150,7 @@ document.addEventListener("keydown", (e) => {
   const pos = document.getElementById("decision-pos");
   const prev = document.getElementById("decision-prev"), next = document.getElementById("decision-next");
   const requested = new URLSearchParams(location.search);
-  let items = [], selected = requested.get("ray") && requested.get("id") ? requested.get("ray") + "/pending/" + requested.get("id") : "", changing = false, busy = false, feedback = "", draftNote = "";
+  let items = [], selected = requested.get("ray") && requested.get("id") ? requested.get("ray") + "/pending/" + requested.get("id") : "", changing = false, busy = false, feedback = "", draftNote = "", draftAnswers = null;
   const identity = (d) => `${d.ray}/${d.folder}/${d.id}`;
   function current() { return items.find((x) => identity(x) === selected) || items[0]; }
   // The next decision still waiting for an answer, after the given one (wraps); "" when none is left.
@@ -1127,9 +1162,44 @@ document.addEventListener("keydown", (e) => {
   }
   function move(n) { const i = items.findIndex((x) => identity(x) === selected);
     const nextItem = items[Math.max(0, Math.min(items.length - 1, i + n))];
-    if (nextItem) { selected = identity(nextItem); changing = false; feedback = ""; draftNote = ""; draw(); }
+    if (nextItem) { selected = identity(nextItem); changing = false; feedback = ""; draftNote = ""; draftAnswers = null; draw(); }
   }
   prev.addEventListener("click", () => move(-1)); next.addEventListener("click", () => move(1));
+// Save incomplete questionnaires locally, independently of server-side answer validation.
+function questionnaireDraftKey(ray, id) {
+  return "board-questionnaire-draft-v1:" + JSON.stringify([ray, id]);
+}
+function readQuestionnaireDraft(ray, id) {
+  try { return JSON.parse(localStorage.getItem(questionnaireDraftKey(ray, id)) || "null"); } catch { return null; }
+}
+function saveQuestionnaireDraft(ray, id, d, form) {
+  const data = new FormData(form);
+  const answers = Object.fromEntries(d.questions.map(q => [q.key, {
+    key: data.get("key-" + q.key) || "", note: data.get("note-" + q.key) || ""
+  }]));
+  try { localStorage.setItem(questionnaireDraftKey(ray, id), JSON.stringify(answers)); } catch {}
+  return answers;
+}
+function clearQuestionnaireDraft(ray, id) {
+  try { localStorage.removeItem(questionnaireDraftKey(ray, id)); } catch {}
+}
+function questionnaireHtml(d, answer, ray, disabled, imageBase) {
+  return d.questions.map(q => {
+    const a = answer?.answers?.[q.key] || {};
+    const name = esc(q.key), required = q.required ? ' required' : '';
+    const opts = (q.options || []).map(o => '<label class="question-option"><input type="radio" name="key-' + name + '" value="' + esc(o.key) + '"' + (a.key === o.key ? ' checked' : '') + (q.text ? '' : required) + (disabled ? ' disabled' : '') + '> ' + esc(o.label) + (o.detail ? '<p>' + esc(o.detail) + '</p>' : '') + (o.images || []).map(img => '<img loading="lazy" alt="' + esc(o.label) + '" src="' + imageBase + encodeURIComponent(img) + '">').join('') + '</label>').join('');
+    const clear = q.options?.length && (!q.required || q.text) ? '<label class="question-option"><input type="radio" name="key-' + name + '" value=""' + (!a.key ? ' checked' : '') + (disabled ? ' disabled' : '') + '> No option</label>' : '';
+    return '<fieldset class="questionnaire-question" data-question="' + name + '"' + (disabled ? ' disabled' : '') + '><legend>' + esc(q.question) + '</legend>' + opts + clear + (q.text ? (q.options?.length ? '<details' + (a.note ? ' open' : '') + '><summary>Add a note</summary>' : '') + '<label><textarea aria-label="' + esc(q.question) + '" name="note-' + name + '" maxlength="12000"' + (!q.options?.length ? required : '') + '>' + esc(a.note || '') + '</textarea></label>' + (q.options?.length ? '</details>' : '') : '') + '</fieldset>';
+  }).join('');
+}
+function questionnaireAnswers(d, form) {
+  const data = new FormData(form);
+  return Object.fromEntries(d.questions.flatMap(q => {
+    const key = data.get('key-' + q.key), note = data.get('note-' + q.key);
+    if (q.required && !key && !note?.trim()) throw Error('Answer required: ' + q.question);
+    return key || note?.trim() ? [[q.key, {...(key ? {key} : {}), ...(note?.trim() ? {note} : {})}]] : [];
+  }));
+}
   function draw() {
     const item = current(), i = items.indexOf(item);
     pos.textContent = !item ? "" : `${i + 1} / ${items.length}`;
@@ -1141,6 +1211,15 @@ document.addEventListener("keydown", (e) => {
     }
     const d = item.decision, answered = item.state === "answered" && !changing;
     const expired = d.deadline && Date.parse(d.deadline) < Date.now();
+    if (d.questions) {
+      slot.innerHTML = '<article><div class="decision-meta">' + esc(item.ray) + ' · ' + (answered ? 'Answered' : 'Needs answer') + '</div><h2 class="decision-title">' + esc(d.title) + '</h2><form id="questionnaire-form">' + questionnaireHtml(d, answered ? item.answer : {answers:draftAnswers || readQuestionnaireDraft(item.ray, item.id) || (changing ? item.answer?.answers : {})}, item.ray, answered || busy, '/api/decisions/image?ray=' + encodeURIComponent(item.ray) + '&amp;path=') + (answered ? '' : '<button type="submit">Send answers</button>') + '</form>' + (answered && item.folder === 'pending' ? '<button type="button" class="change-answer">Change answer</button>' : '') + '<div class="decision-feedback" role="status">' + esc(feedback) + '</div></article>';
+      const form = slot.querySelector('form');
+      const saveDraft = () => { draftAnswers = saveQuestionnaireDraft(item.ray, item.id, d, form); };
+      if (!answered) { form.addEventListener('input', saveDraft); form.addEventListener('change', saveDraft); }
+      form.addEventListener('submit', e => { e.preventDefault(); try { draftAnswers = questionnaireAnswers(d, form); send('', false, draftAnswers); } catch (err) { slot.querySelector('.decision-feedback').textContent = err.message; } });
+      slot.querySelector('.change-answer')?.addEventListener('click', () => { changing = true; draftAnswers = readQuestionnaireDraft(item.ray, item.id) || item.answer.answers; feedback = ''; draw(); });
+      return;
+    }
     const noteOnly = d.options.length === 1 && d.allowNote && /note|reply/i.test(d.options[0].key + " " + d.options[0].label); // owner 26 Nov: no fake choice
     slot.innerHTML = `<article class="${answered ? "decision-answered" : ""}">
       <div class="decision-meta"><span>${esc(item.ray)}</span><span>${esc(new Date(d.createdAt).toLocaleString())}</span>
@@ -1169,19 +1248,20 @@ document.addEventListener("keydown", (e) => {
     slot.querySelector("#decision-send-note")?.addEventListener("click", () => send(""));
     slot.querySelector("#decision-dismiss")?.addEventListener("click", () => send("dismissed", true));
   }
-  async function send(key, dismiss = false) {
+  async function send(key, dismiss = false, answers = null) {
     const item = current(); if (!item || busy || item.error || item.folder !== "pending") return;
     const note = dismiss ? "" : slot.querySelector("#decision-text")?.value || "";
-    if (!key && !note.trim()) { feedback = "Select an option or enter a note."; draw(); return; }
+    if (!answers && !key && !note.trim()) { feedback = "Select an option or enter a note."; draw(); return; }
     busy = true; feedback = "";
     slot.querySelectorAll("button").forEach((b) => b.disabled = true);
     try {
       const response = await fetch("/api/decisions/answer", { method: "POST", headers: {
         "content-type": "application/json", "x-decision-token": DECISION_TOKEN,
-      }, body: JSON.stringify({ ray: item.ray, id: item.id, key, note, change: changing }) });
+      }, body: JSON.stringify({ ray: item.ray, id: item.id, ...(answers ? {answers} : {key, note}), change: changing }) });
       const result = await response.json();
       if (!response.ok) throw Error(result.error || `HTTP ${response.status}`);
-      changing = false; draftNote = "";
+      if (answers) clearQuestionnaireDraft(item.ray, item.id);
+      changing = false; draftNote = ""; draftAnswers = null;
       document.dispatchEvent(new Event("decision-answered"));
       // Move on to the next open decision (picked before the reload: the answered one moves folder and order).
       const next = nextOpen(identity(item));
@@ -1200,7 +1280,7 @@ document.addEventListener("keydown", (e) => {
       items = data.items || [];
       if (!items.some((item) => identity(item) === old)) {
         const open = items.find(x => x.ray === requested.get("ray") && x.id === requested.get("id")) || items.find(isOpen);
-        selected = open ? identity(open) : items.length ? identity(items[0]) : ""; draftNote = ""; changing = false;
+        selected = open ? identity(open) : items.length ? identity(items[0]) : ""; draftNote = ""; draftAnswers = null; changing = false;
       }
       document.getElementById("decision-tally").textContent =
         `${data.summary.pending} pending${data.summary.errors ? ` · ${data.summary.errors} invalid` : ""}`;
@@ -1214,7 +1294,7 @@ document.addEventListener("keydown", (e) => {
       if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
     }
   });
-  refresh(); setInterval(() => { if (!busy && !changing && document.activeElement?.id !== "decision-text") refresh(); }, 5000);
+  refresh(); setInterval(() => { if (!busy && !changing && !slot.querySelector("#questionnaire-form:not(:has(fieldset:disabled))") && document.activeElement?.id !== "decision-text") refresh(); }, 5000);
 })();
 </script>
 </body>

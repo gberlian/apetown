@@ -18,7 +18,7 @@ try {
   $terms = @([IO.File]::ReadAllLines($denyFile) | ForEach-Object { $_.TrimEnd([char]13) } |
     Where-Object { $_.Trim().Length -gt 0 -and -not $_.TrimStart().StartsWith('#') })
 
-  # Directory recursion is explicit to avoid traversing .git and junction loops.
+  # Directory recursion is explicit to avoid traversing .git, node_modules (git-ignored third-party code) and junction loops.
   $files = [System.Collections.Generic.List[string]]::new()
   $pending = [System.Collections.Generic.Stack[string]]::new()
   $pending.Push($Repo)
@@ -26,7 +26,7 @@ try {
     $directory = $pending.Pop()
     foreach ($item in (Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop)) {
       if ($item.PSIsContainer) {
-        if ($item.Name -ne '.git' -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        if ($item.Name -notin @('.git','node_modules') -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
           $pending.Push($item.FullName)
         }
       } elseif (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {

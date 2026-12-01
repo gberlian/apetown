@@ -111,9 +111,9 @@ export function projectDocTree(root: string, ray: string): DocTree[] {
     {label:"Docs", children:walk("docs",new Set(["changes","books"]))},
     {label:"Books", children:books}].filter((x): x is DocTree => x !== null);
 }
-const STYLE = `:root { --ink:#0E1621; --row:#132033; --rule:#22344A; --text:#E3EAF2; --soft:#B6C3D1; --mute:#7C8FA4; --dim:#4A5D73; --busy:#F3B64C; --done:#4CC2B4; --hot:#F07A5A; }
+const STYLE = `
 * { box-sizing: border-box; }
-html, body { margin:0; background:var(--ink); color:var(--text); font:400 16px/1.55 "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif; }
+html, body { margin:0; background:var(--ink); color:var(--text); font:400 calc(16px * var(--font-scale))/1.55 var(--font); }
 nav { display:flex; gap:16px; padding:12px 18px; border-bottom:1px solid var(--rule); background:var(--row); flex-wrap:wrap; } nav a { color:var(--soft); text-decoration:none; } nav a.on { color:var(--text); font-weight:600; }
 a { color:var(--done); }`;
 const HEAD = (title: string) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
@@ -130,8 +130,8 @@ ${d.books.length ? `<h3>Books</h3><ul>${list(d.books)}</ul>` : ""}
 ${d.goals.length ? `<h3>Goal research</h3><ul>${list(d.goals)}</ul>` : ""}
 ${d.decisions.length ? `<h3>Decisions</h3><ul>${list(d.decisions)}</ul>` : ""}
 ${d.changes.length ? `<h3>Newest notes</h3><ul>${list(d.changes)}</ul>` : ""}</section>`).join("");
-  return `${HEAD("Docs")}<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:#2c3446;border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:#3d4862;background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:#2c3446 transparent}${STYLE}
-main { padding:8px 18px 40px; max-width:1100px; } h2 { font-size:21px; margin:22px 0 4px; } h3 { font-size:15px; color:var(--mute); font-weight:500; margin:10px 0 2px; }
+  return `${HEAD("Docs")}<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${STYLE}
+main { padding:8px 18px 40px; max-width:1100px; } h2 { font-size:calc(21px * var(--font-scale)); margin:22px 0 4px; } h3 { font-size:calc(15px * var(--font-scale)); color:var(--mute); font-weight:500; margin:10px 0 2px; }
 ul { margin:0; padding-left:18px; columns: 2 420px; } li { break-inside: avoid; } li a { color:var(--text); text-decoration:none; } li a:hover { color:var(--done); }
 .manifesto { margin-top:14px; padding:12px 16px; border:1px solid var(--busy); border-radius:6px; background:var(--row); }
 .manifesto h2 { margin-top:0; } .manifesto p { color:var(--soft); margin:2px 0 8px; }</style>
@@ -165,7 +165,7 @@ export function renderDoc(root: string, rel: string, fragment = false, projectRa
   const content = `<article class="board-document" id="doc"></article>
 <script type="application/json" id="doc-data">${data}</script>`;
   if (fragment) return new Response(content, {headers: {"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
-  return new Response(`${HEAD(title)}<style>${STYLE}${DOC_STYLE}@media print { html, body { background:#fff !important; color:#111 !important; } nav, header.top { display:none !important; } .board-document, .board-document p, .board-document li, .board-document strong, a { color:#111 !important; } .board-document code, .board-document pre { background:#eee !important; } }</style>
+  return new Response(`${HEAD(title)}<style>${STYLE}${DOC_STYLE}@media print { html, body { background:var(--paper) !important; color:var(--print-ink) !important; } nav, header.top { display:none !important; } .board-document, .board-document p, .board-document li, .board-document strong, a { color:var(--print-ink) !important; } .board-document code, .board-document pre { background:var(--print-code) !important; } }</style>
 ${projectRay ? `<nav><a href="/board/p/${encodeURIComponent(projectRay)}">${esc(projectRay)}</a></nav>` : `<nav><a href="/board">board</a><a href="/board/docs">all docs</a><a href="/board/docs?ray=${encodeURIComponent(up)}">${esc(up)}</a></nav>`}
 ${content}
 <script type="module">${DOC_RENDER_JS}
@@ -173,12 +173,12 @@ renderBoardDocument(document.getElementById("doc"), JSON.parse(document.getEleme
 </script>${projectRay ? "" : NOTIFICATION_TAG}</html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
-export const DOC_STYLE = `.board-document { max-width: 76ch; margin: 0 auto; padding: 24px 20px 80px; font: 400 18px/1.65 "Source Serif 4", Georgia, serif; color: var(--text); }
-.board-document h1, .board-document h2, .board-document h3 { font-family: "Barlow Semi Condensed", sans-serif; line-height: 1.25; } .board-document h1 { font-size: 32px; } .board-document h2 { font-size: 24px; margin-top: 36px; }
-.board-document p, .board-document li { color: #d5dde7; } .board-document strong { color: var(--text); } .board-document img { max-width: 100%; border-radius: 4px; }
+export const DOC_STYLE = `.board-document { max-width: 76ch; margin: 0 auto; padding: 24px 20px 80px; font: 400 calc(18px * var(--font-scale))/1.65 var(--document-font); color: var(--text); }
+.board-document h1, .board-document h2, .board-document h3 { font-family: var(--font); line-height: 1.25; } .board-document h1 { font-size: calc(32px * var(--font-scale)); } .board-document h2 { font-size: calc(24px * var(--font-scale)); margin-top: 36px; }
+.board-document p, .board-document li { color: var(--document-text); } .board-document strong { color: var(--text); } .board-document img { max-width: 100%; border-radius: 4px; }
 .board-document blockquote { margin: 12px 0; padding: 4px 14px; border-left: 3px solid var(--rule); color: var(--soft); }
-.board-document code { font-size: 15px; background: var(--row); padding: 1px 4px; border-radius: 3px; } .board-document pre { background: var(--row); padding: 10px; overflow: auto; } .board-document pre code { background: none; }
-.board-document table { border-collapse: collapse; font: 15px/1.4 "Barlow Semi Condensed", sans-serif; } .board-document td, .board-document th { border: 1px solid var(--rule); padding: 4px 8px; }
+.board-document code { font-size: calc(15px * var(--font-scale)); background: var(--row); padding: 1px 4px; border-radius: 3px; } .board-document pre { background: var(--row); padding: 10px; overflow: auto; } .board-document pre code { background: none; }
+.board-document table { border-collapse: collapse; font: calc(15px * var(--font-scale))/1.4 var(--font); } .board-document td, .board-document th { border: 1px solid var(--rule); padding: 4px 8px; }
 .part + .part { border-top: 1px solid var(--rule); margin-top: 40px; padding-top: 8px; }
 .raw { white-space: pre-wrap; }`;
 export const DOC_RENDER_JS = `async function renderBoardDocument(doc, parts, ray) {

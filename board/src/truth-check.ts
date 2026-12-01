@@ -49,7 +49,9 @@ export function normaliseNow(s: string): string {
 }
 export function firstResumeNow(markdown: string): string | null {
   const section = /^##\s+Now\b[^\n]*\r?\n([\s\S]*?)(?=^##\s|$(?![\s\S]))/m.exec(markdown)?.[1];
-  const first = section?.split(/\r?\n/).find((l) => /^\s*[-*+]\s+\S/.test(l));
+  // A Now written as a paragraph (no bullets) counts by its first line, as the board shows it (30 Nov: webstack).
+  const first = section?.split(/\r?\n/).filter((l) => l.trim())
+    .find((l, i, all) => /^\s*[-*+]\s+\S/.test(l) || (i === 0 && !all.some((x) => /^\s*[-*+]\s+\S/.test(x))));
   return first ? normaliseNow(first.replace(/^\s*[-*+]\s+/, "")) : null;
 }
 function latestResume(root: string, ray: string): string | null {
@@ -302,7 +304,7 @@ export async function runTruthCli(options: CliOptions): Promise<TruthReport> {
       try {
         const url = new URL(options.board ?? `http://${config.host}:${config.port}/api/board`);
         if (url.pathname === "/board") url.pathname = "/api/board";
-        const response = await fetch(url, { signal: AbortSignal.timeout(10_000), cache: "no-store" });
+        const response = await fetch(url, { signal: AbortSignal.timeout(30_000), cache: "no-store" }); // a cold board rebuild took >10 s under low memory (28 Nov)
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         snapshot = await response.json() as BoardSnapshot;
         if (!Array.isArray(snapshot.cells)) throw new Error("invalid API cells");

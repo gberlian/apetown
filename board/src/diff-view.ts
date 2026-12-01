@@ -68,32 +68,31 @@ export function renderDiffHtml(o: { title: string; meta: string[]; message?: str
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(o.title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root { --ink:#0E1621; --row:#132033; --rule:#22344A; --text:#E3EAF2; --soft:#B6C3D1; --mute:#7C8FA4; --dim:#4A5D73; --busy:#F3B64C; --done:#4CC2B4; --hot:#F07A5A;
-  --add:#123a2f; --addnum:#0f2f27; --del:#3d1d21; --delnum:#321a1d; }
+
 * { box-sizing: border-box; }
-html, body { margin:0; background:var(--ink); color:var(--text); font:400 15px/1.45 "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif; }
+html, body { margin:0; background:var(--ink); color:var(--text); font:400 calc(15px * var(--font-scale))/1.45 var(--font); }
 nav { display:flex; gap:16px; padding:12px 18px; border-bottom:1px solid var(--rule); background:var(--row); } nav a { color:var(--soft); text-decoration:none; }
-header { padding:14px 18px 6px; } h1 { margin:0; font-size:21px; font-weight:600; }
+header { padding:14px 18px 6px; } h1 { margin:0; font-size:calc(21px * var(--font-scale)); font-weight:600; }
 .meta { color:var(--mute); margin-top:2px; } .msg { white-space:pre-wrap; color:var(--soft); margin:8px 0 0; max-width:100ch; }
 .sum { margin-top:8px; } .p { color:var(--done); } .m { color:var(--hot); }
-.toc { padding:6px 18px 10px; columns: 2 360px; } .toc a { display:block; color:var(--soft); text-decoration:none; font-size:14px; } .toc a:hover { color:var(--text); }
+.toc { padding:6px 18px 10px; columns: 2 360px; } .toc a { display:block; color:var(--soft); text-decoration:none; font-size:calc(14px * var(--font-scale)); } .toc a:hover { color:var(--text); }
 .file { margin:12px 18px; border:1px solid var(--rule); border-radius:6px; overflow:hidden; }
 .fh { display:flex; gap:12px; align-items:baseline; padding:8px 12px; background:var(--row); border-bottom:1px solid var(--rule); position:sticky; top:0; z-index:1; flex-wrap:wrap; }
-.fh .path { font-weight:600; overflow-wrap:anywhere; } .fh .st { color:var(--mute); font-size:13px; } .fh button { margin-left:auto; font:inherit; font-size:13px; color:var(--soft); background:transparent; border:1px solid var(--rule); border-radius:4px; padding:1px 8px; cursor:pointer; }
-table { border-collapse:collapse; width:100%; font:12.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.fh .path { font-weight:600; overflow-wrap:anywhere; } .fh .st { color:var(--mute); font-size:calc(13px * var(--font-scale)); } .fh button { margin-left:auto; font:inherit; font-size:calc(13px * var(--font-scale)); color:var(--soft); background:transparent; border:1px solid var(--rule); border-radius:4px; padding:1px 8px; cursor:pointer; }
+table { border-collapse:collapse; width:100%; font:calc(12.5px * var(--font-scale))/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
 td { padding:0 8px; vertical-align:top; } td.num { width:1%; color:var(--dim); text-align:right; user-select:none; white-space:nowrap; }
 td.code { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); }
-tr.a td.code { background:var(--add); } tr.a td.num { background:var(--addnum); color:#4f8f7f; }
-tr.d td.code { background:var(--del); } tr.d td.num { background:var(--delnum); color:#9a5a5f; }
+tr.a td.code { background:var(--add); } tr.a td.num { background:var(--addnum); color:var(--diff-add-number); }
+tr.d td.code { background:var(--del); } tr.d td.num { background:var(--delnum); color:var(--diff-del-number); }
 td.sign { width:1%; user-select:none; color:var(--dim); padding:0 2px; } tr.a td.sign { color:var(--done); } tr.d td.sign { color:var(--hot); }
-tr.gap td { background:#101b2b; color:var(--mute); font-family:"Barlow Semi Condensed", sans-serif; font-size:13px; padding:3px 12px; }
+tr.gap td { background:var(--diff-gap); color:var(--mute); font-family:var(--font); font-size:calc(13px * var(--font-scale)); padding:3px 12px; }
 .md { padding:6px 14px; } .md .blk { padding:2px 10px; border-left:3px solid transparent; } .md .blk.a { border-left-color:var(--done); background:var(--add); }
-.md .blk.d { border-left-color:var(--hot); background:var(--del); opacity:.75; text-decoration:line-through; text-decoration-color:rgba(240,122,90,.5); }
-.md .gapmd { color:var(--mute); font-size:13px; padding:4px 10px; } .md a { color:var(--done); } .md code { font-size:13px; } .md pre { background:var(--row); padding:8px; overflow:auto; }
+.md .blk.d { border-left-color:var(--hot); background:var(--del); opacity:.75; text-decoration:line-through; text-decoration-color:var(--diff-strike); }
+.md .gapmd { color:var(--mute); font-size:calc(13px * var(--font-scale)); padding:4px 10px; } .md a { color:var(--done); } .md code { font-size:calc(13px * var(--font-scale)); } .md pre { background:var(--row); padding:8px; overflow:auto; }
 .md table { font:inherit; } .md td, .md th { border:1px solid var(--rule); padding:2px 6px; }
 .bin { padding:10px 14px; color:var(--mute); }
-.hljs-keyword,.hljs-built_in,.hljs-selector-tag { color:#c99bf0; } .hljs-string,.hljs-attr,.hljs-template-tag { color:#9fd58a; } .hljs-number,.hljs-literal { color:#f0b072; }
-.hljs-comment { color:#6c819a; font-style:italic; } .hljs-title,.hljs-function .hljs-title,.hljs-title.function_ { color:#7cc3f5; } .hljs-type,.hljs-class .hljs-title { color:#f3d36b; }
+.hljs-keyword,.hljs-built_in,.hljs-selector-tag { color:var(--syntax-keyword); } .hljs-string,.hljs-attr,.hljs-template-tag { color:var(--syntax-string); } .hljs-number,.hljs-literal { color:var(--syntax-number); }
+.hljs-comment { color:var(--diff-comment); font-style:italic; } .hljs-title,.hljs-function .hljs-title,.hljs-title.function_ { color:var(--syntax-title); } .hljs-type,.hljs-class .hljs-title { color:var(--syntax-type); }
 .imgs { padding:0 18px; } .pair { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .pair img { max-width:100%; border:1px solid var(--rule); } figure { margin:12px 0; } figcaption { color:var(--mute); }
 .note { padding:8px 18px; color:var(--busy); }
 </style>

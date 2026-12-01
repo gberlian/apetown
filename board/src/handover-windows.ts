@@ -1,6 +1,6 @@
 /** Windows operations keyed by one persisted, never-reused successor UUID. */
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateRay } from "./ray-launcher.ts";
@@ -26,6 +26,15 @@ function run(executable: string, args: string[], timeout = 60_000): Result & { o
   const r = spawnSync(executable, args, { encoding: "utf8", windowsHide: true, timeout });
   const output = String(r.stdout ?? "").trim();
   return { ok: !r.error && r.status === 0, output, error: r.error || r.status !== 0 ? String(r.error ?? (r.stderr || output || `exit ${r.status}`)).slice(0, 300) : undefined };
+}
+/** The ray's window title: the first line of its GOALS.md ("# Coordinator"), else the folder name (as open-ray.ps1). */
+export function rayName(root: string, ray: string) {
+  try {
+    const first = readFileSync(path.join(root, ray, "GOALS.md"), "utf8").replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0] ?? "";
+    const name = first.replace(/^#\s*/, "").trim();
+    if (name && !/["\r\n]/.test(name)) return name;
+  } catch {}
+  return ray;
 }
 export function windowsHandover(root: string): HandoverWindows {
   const primary = (ray: string) => path.join(root, ".windows", `${ray}.hwnd`);
@@ -86,10 +95,15 @@ export function windowsHandover(root: string): HandoverWindows {
       if (!h || h === a.window.hwnd) return { ok: false, error: "invalid successor handle" };
       const current = hwnd(primary(ray));
       if (current && current !== a.window.hwnd && current !== h) return { ok: false, error: "primary window registration changed" };
-      const r = invoke("place", ray, h, String(pid), a.successorId, ...a.window.rect.map(String));
+      const r = invoke("place", ray, h, String(pid), a.successorId, ...a.window.rect.map(String), rayName(root, ray));
       if (!r.ok) return r;
       const target = primary(ray), temp = `${target}.${a.successorId}.tmp`;
       writeFileSync(temp, h); renameSync(temp, target);
+      // Same last step as a normal open: put the ray's window on its own workspace (owner layout).
+      const layout = path.join(root, "ray-layout.ps1");
+      if (existsSync(layout)) try {
+        spawn("pwsh", ["-NoProfile", "-WindowStyle", "Hidden", "-File", layout, ray], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+      } catch {}
       return { ok: true };
     },
   };

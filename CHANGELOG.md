@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Switch the agent harness to jsx-ai. A project with `.board/harness.json` (`{"provider":"claude"|"codex","auth":"oauth"|"apikey","model":"..."}`) is worked by the board itself: each turn starts from the board state (README, GOALS.md, newest resume note, open decisions, recent turns), combines every queued message, answered decision and hourly wake tick into one message, and runs file, edit and command tools inside the project folder. Turns are recorded in `.board/harness/turns.jsonl`; the chat shows them with tools, timings and cost. Pause stops wake ticks; the model picker writes the project's harness model. Requires Bun.
+- New projects from the board's **+ project** dialog pick Claude (Claude Code login or API key) or Codex (Codex CLI login), test the connection, then start with a seeded GOALS.md, a git repository and the first harness turn. Projects without `harness.json` keep note-based chat.
+- jsx-ai `^0.22.0` comes from npm as the board's one dependency (`board/package.json`); the installer runs `bun install --production` (or `npm install`) in the installed board folder.
+- Port the owner's board since the last sync: Notes, Plans, Insights and Decisions tabs from one summary function, Repos and Services tabs, worker tasks (`plan_task`/`apply_task`) with Input/Validation/Output/Diff card tabs, themes (colours, fonts and size, Dark and Light presets, saved custom themes) and a notification list for decisions, finished tasks, insights and replies.
+
 - Rewrite the README entry point with the illustrated board, recorded walkthrough and first-project commands. Publish the illustrated ARPE, simply reader’s path and chapters; add Show HN and X drafts for owner approval.
 
 - Port the owner’s project list, RPM project page, file-chip cards, card output tabs and Check service to the managed kit. Automatically check all local projects at ten-minute intervals, including inactive ones.

@@ -10,13 +10,13 @@ import os from "node:os";
 import path from "node:path";
 import { listProjects, projectDetail, projectRays, writeGoals, jobTexts, validRayName, validName, projectSlug, syncProject, type SessionInfo } from "./projects.ts";
 import { makeRayCard } from "./ray-goals-api.ts";
-import { EditError, newProjectFiles, setHeader, setResultField, setStepText, setStepMark, addStep, addResult, reorderResults, type Mark, parseRpm } from "./rpm.ts";
+import { EditError, newProjectFiles, setHeader, setResultField, setStepText, setStepMark, addStep, addResult, reorderResults, type Mark, parseRpm, newestResults } from "./rpm.ts";
 import { artifactResponse, returnedArtifacts, localJobGuard, rescueJob, readFleetLimit, setFleetLimit, writeFloor, validLimit, validFleetLimit, safeArtifact, artifactHref, queueAttachments } from "./project-arpe.ts";
 import { overlayDiff } from "./diff-page.ts";
 import { parseUnifiedDiff, renderDiffHtml } from "./diff-view.ts";
 import { readShelf } from "./shelf-reader.ts";
 import { loadHandoffDetail } from "./handoff-detail.ts";
-import { DecisionService, safeImage } from "./decisions.ts";
+import { DecisionService, safeImage, authorizeDecisionPost } from "./decisions.ts";
 import { renderDoc, safeUnder, serveDocAsset, DOC_STYLE } from "./docs-page.ts";
 import { builtPdf } from "./library.ts";
 import { projectsPage, projectPage } from "./projects-page.ts";
@@ -116,13 +116,22 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     if (!job) return json({ error: led.error || "job not found" }, led.error ? 503 : 404);
     return rescueJob(req, config, remoteAddress, ray!, job);
   }
-  if (p === "/board/projects" && req.method === "GET") return html(projectsPage());
+  if (p === "/board/projects" && req.method === "GET") return html(projectsPage(decisions.issueToken()));
   const page = /^\/board\/p\/([^/]+)$/.exec(p);
   if (page && req.method === "GET") {
     let ray: string;
     try { ray = decodeURIComponent(page[1]!); } catch { return new Response("invalid encoding", {status:400}); }
     if (!validRayName(ray) || !projectRays(config.raysRoot).includes(ray)) return new Response("not found", { status: 404 });
     return html(projectPage(ray, decisions.issueToken()));
+  }
+  if (p === "/api/projects/test-connection" || p === "/api/projects/create") {
+    const denied = localJobGuard(req, config, remoteAddress); if (denied) return denied;
+    if (!authorizeDecisionPost(req, url, decisions, config.host)) return json({error:"Invalid origin or page token; reload the page."},403);
+    const body = await req.json().catch(() => null);
+    try {
+      const {testNewProject, createNewProject} = await import("./new-project.ts");
+      return json(p.endsWith("test-connection") ? await testNewProject(config.raysRoot, body) : await createNewProject(config.raysRoot, body));
+    } catch(e) { return json({error: e instanceof Error ? e.message : String(e)},400); }
   }
   if (p === "/api/board/projects") {
     if (req.method === "GET")
@@ -208,9 +217,12 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     const d = item.decision;
     const esc = (v: string) => v.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
     const imageUrl = (img: string) => `/api/board/project/${encodeURIComponent(ray)}/decision-image?path=${encodeURIComponent(img)}`;
+    const questionnaire = d.questions?.map(q => {
+      const a = item.answer?.answers?.[q.key];
+      return `<section><h2>${esc(q.question)}</h2>${(q.options ?? []).map(o => `<p>${esc(o.label)}${o.detail ? ` · ${esc(o.detail)}` : ""}${(o.images ?? []).map(img => `<img alt="${esc(o.label)}" src="${esc(imageUrl(img))}">`).join("")}</p>`).join("")}${a ? `<p><strong>Answered:</strong> ${esc(q.options?.find(o => o.key === a.key)?.label ?? a.key ?? "")} ${esc(a.note ?? "")}</p>` : ""}</section>`;
+    }).join("");
     const answer = item.answer && !d.questions ? `<p><strong>Answered:</strong> ${esc(d.options.find(o => o.key === item.answer!.key)?.label ?? item.answer.key ?? "")} ${esc(item.answer.note ?? "")}</p>` : "";
-    const questionnaire = d.questions ? `<p><a href="/board/p/${encodeURIComponent(ray)}?decision=${encodeURIComponent(item.id)}">Open questionnaire in project</a></p>${d.questions.map(q => { const a = item.answer?.answers?.[q.key]; return `<h2>${esc(q.question)}</h2>${a ? `<p>${esc(q.options?.find(o=>o.key===a.key)?.label ?? "")}</p><p style="white-space:pre-wrap">${esc(a.note ?? "")}</p>` : `<p>${q.options?.map(o=>esc(o.label)).join(" · ") ?? ""}</p>`}`; }).join("")}` : "";
-    return html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d.title)}</title><style>:root{--ink:#0E1621;--row:#132033;--rule:#22344A;--text:#E3EAF2;--soft:#B6C3D1}body{background:var(--ink);color:var(--text)}${DOC_STYLE}@media print{body{background:white;color:black}.board-document,.board-document p,.board-document li,.board-document strong{color:black}}</style></head><body><article class="board-document"><h1>${esc(d.title)}</h1><p>${esc(d.question)}</p>${answer}${questionnaire}<ul>${d.options.map(o => `<li><strong>${esc(o.label)}</strong>${o.detail ? `<p>${esc(o.detail)}</p>` : ""}${(o.images ?? []).map(img => `<img alt="${esc(o.label)}" src="${esc(imageUrl(img))}">`).join("")}</li>`).join("")}</ul></article>${url.searchParams.get("print") === "1" ? `<script>addEventListener("load",()=>print())</script>` : ""}</body></html>`);
+    return html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d.title)}</title><style>body{background:var(--ink);color:var(--text)}${DOC_STYLE}@media print{body{background:var(--paper);color:var(--print-ink)}.board-document,.board-document p,.board-document li,.board-document strong{color:var(--print-ink)}}</style></head><body><article class="board-document"><h1>${esc(d.title)}</h1><p>${esc(d.question)}</p>${questionnaire ?? ""}${answer}<ul>${d.options.map(o => `<li><strong>${esc(o.label)}</strong>${o.detail ? `<p>${esc(o.detail)}</p>` : ""}${(o.images ?? []).map(img => `<img alt="${esc(o.label)}" src="${esc(imageUrl(img))}">`).join("")}</li>`).join("")}</ul></article>${url.searchParams.get("print") === "1" ? `<script>addEventListener("load",()=>print())</script>` : ""}</body></html>`);
   }
   if (api[2] === "floor") {
     const denied = localJobGuard(req, config, remoteAddress); if (denied) return denied;
@@ -302,7 +314,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   const checks = checkService ?? new CheckService(config.raysRoot, config.dataDir ?? path.join(config.raysRoot, ".checks-data"), Date.now,
     process.env.RAY_BOARD_DEMO === "1" || process.env.RAY_BOARD_DEMO === "true");
   const goals = readRayGoals(config.raysRoot, ray).goals;
-  return json({ ...detail, usageEnabled:config.integrations.usageProxy.enabled, results: detail.results.map(r => {
+  return json({ ...detail, usageEnabled:config.integrations.usageProxy.enabled, resultOrder: newestResults(detail.results).map(r => r.id), results: detail.results.map(r => {
     const goal = goals.find(g => g.id === r.id);
     const checkResult = goal ? checks.light(ray, goal) : null;
     const checkState = checkResult?.state === "pass" || checkResult?.state === "fail" ? checkResult.state : "stale";
@@ -325,8 +337,12 @@ export function startCardSync(config: BoardConfig, running: () => string[], ever
       if (led.error || !led.jobs.length) return;
       for (const ray of running()) {
         if (!validRayName(ray) || !projectRays(config.raysRoot).includes(ray)) continue;
+        // Owner 1 Dec "why its not instant": all rays in one go blocked the board for up to 13 s; let requests in between rays.
+        await new Promise((r) => setTimeout(r, 50));
         try {
-          for (const c of syncProject(config.raysRoot, ray, led.jobs)) {
+          const t0 = Date.now(); const changes = syncProject(config.raysRoot, ray, led.jobs); const ms = Date.now() - t0; if (ms > 500) process.stdout.write(`slow timer card-sync ${ray} ${ms} ms
+`);
+          for (const c of changes) {
             const line = `${new Date().toISOString()} card-sync ${c.ray} #${c.result} step ${c.index + 1} [${c.from}] -> [${c.to}] ${c.why} :: ${c.step.slice(0, 80)}`;
             process.stdout.write(line + "\n");
             try { appendFileSync(path.join(config.dataDir, "card-sync.log"), line + "\n"); } catch {}

@@ -9,8 +9,10 @@ import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { BoardConfig } from './config.ts';
-import { editingEnabled, writeGuard } from './goal-write.ts';
+import { sameOrigin, editingEnabled, writeGuard } from './goal-write.ts';
 import { validRay } from './session-chat.ts';
+import { answer, classify, leanEnabled, record, type LeanOptions } from './lean-reply.ts';
+import { projectProvider, savedModel } from './session-model.ts';
 
 export type ChatSession = { pid: number; sessionId: string; cwd: string; messagingSocketPath: string; procStart?: string; pidDomain?: string; peerProtocol?: number; kind?: string };
 const normalize = (s: string) => s.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -82,7 +84,7 @@ function saveFallback(root: string, text: string, now: Date) {
   appendFileSync(file, `\n\n## Board chat — ${now.toISOString()}\n\n${text}\n`, { encoding: 'utf8', flag: 'a' });
   return `plans/${path.basename(file)}`;
 }
-export type ChatSendOptions = { sessionsDir?: string; inboxDir?: string; isAlive?: (pid: number) => boolean; transport?: typeof writePipe; now?: () => Date };
+export type ChatSendOptions = { lean?: LeanOptions | false; sessionsDir?: string; inboxDir?: string; isAlive?: (pid: number) => boolean; transport?: typeof writePipe; now?: () => Date; sessionPageToken?: (token: string) => boolean };
 /** Best-effort direct message to a ray's live session (no fallback file). Owner 26 Nov: a board decision
  * answer should reach the session at once, not at its next wake. */
 export async function notifySession(raysRoot: string, ray: string, text: string): Promise<boolean> {
@@ -116,7 +118,7 @@ export async function handleChatSend(req: Request, config: BoardConfig, remoteAd
   if (! [[127,0,0,1].join("."), '::1', ("::ffff:" + [127,0,0,1].join("."))].includes(remoteAddress ?? '') || !editingEnabled(config) ||
       process.env.RAY_BOARD_DEMO === '1' || process.env.RAY_BOARD_DEMO === 'true') return json({ error: 'local only or disabled' }, 403);
   const denied = writeGuard(req, config, true); if (denied) return denied;
-  if (req.headers.get('origin') !== new URL(req.url).origin) return json({ error: 'same origin required' }, 403);
+  if (!sameOrigin(req)) return json({ error: 'same origin required' }, 403);
   const ray = /^\/api\/rays\/([a-z0-9_-]+)\/chat$/i.exec(new URL(req.url).pathname)?.[1] ?? '';
   if (!validRay(ray)) return json({ error: 'bad ray' }, 400);
   const body = await req.json().catch(() => null);
@@ -126,12 +128,52 @@ export async function handleChatSend(req: Request, config: BoardConfig, remoteAd
   const cwd = path.join(config.raysRoot, ray);
   try { root = realpathSync(cwd); if (!contained(realpathSync(config.raysRoot), root) || !statSync(root).isDirectory()) throw Error(); }
   catch { return json({ error: 'unknown or unsafe ray' }, 404); }
+  // The Sessions page explicitly targets a live registry entry. Use the board's
+  // existing page token and write guards; never redirect it to a lean reply,
+  // another session or a project-level fallback plan.
+  const selected = body.session !== undefined;
+  if (selected) {
+    if (!options.sessionPageToken?.(req.headers.get('x-decision-token') ?? ''))
+      return json({ error: 'invalid page token; reload Sessions' }, 403);
+    if (typeof body.session !== 'string' || !/^[a-z0-9-]{8,80}$/i.test(body.session))
+      return json({ error: 'invalid Claude Code session' }, 409);
+  }
+  // Owner 30 Nov: a project on our own harness (.board/harness.json) gets the message in its inbox; the harness
+  // combines everything that arrived into its next turn. No Claude Code session is involved.
+  if (!selected && existsSync(path.join(root, ".board", "harness.json"))) {
+    const { enqueue, pending } = await import("./harness/inbox.ts");
+    const { runTurn, isRunning } = await import("./harness/runner.tsx");
+    enqueue(config.raysRoot, ray, { at: new Date().toISOString(), kind: "owner", text });
+    const busy = isRunning(ray);
+    if (!busy) void runTurn(config.raysRoot, ray);
+    const queued = pending(config.raysRoot, ray).length;
+    return json({ ok: true, mode: "harness", message: busy ? `Queued · joins the next turn (${queued} waiting)` : "Sent · the harness is working on it" }, 202);
+  }
+  // Only use a model that was already saved by the provider-filtered model endpoint.
+  const provider = projectProvider(root), saved = savedModel(root, provider);
+  const model = typeof body?.model === 'string' && body.model !== 'default' && body.model === saved ? saved : undefined;
   // Owner 27 Nov: the gate is written when a handover is asked for, long before a successor exists; the old
   // session keeps working and must keep getting the owner's messages. Block only while sessions are switching.
   if (existsSync(path.join(root, ".restart-gate.json")) && switching(ray)) return json({ error: "the session is switching to its successor; try again in a minute" }, 409);
+  // Owner 29 Nov 15:10: a question is answered by a short session carrying only the board context; orders and any
+  // failure go to the working session as before, so a message is never lost.
+  if (!selected && options.lean !== false && leanEnabled(root) && classify(text) === 'question') {
+    const at = (options.now ?? (() => new Date()))().toISOString();
+    try {
+      const a = await answer(root, text, { ...(options.lean || {}), ...(provider === "claude" && model ? { model } : {}) });
+      try { record(root, { at, message: text, kind: 'question', reply: a.text, inputTokens: a.inputTokens, cacheReadTokens: a.cacheReadTokens, cacheWriteTokens: a.cacheWriteTokens, costUsd: a.costUsd, contextTokens: a.contextTokens }); } catch {}
+      return json({ ok: true, mode: 'lean', reply: a.text, costUsd: a.costUsd, message: a.text }, 200);
+    } catch (e) { try { record(root, { at, message: text, kind: 'question', error: String(e).slice(0, 200) }); } catch {} }
+  }
   const dir = options.sessionsDir ?? sessionRegistryDir();
-  const sessions = findSessions(dir, cwd, options.isAlive);
-  if (sessions.length > 1) return json({ error: 'multiple live sessions for this ray; close the extra session first' }, 409);
+  let sessions = findSessions(dir, cwd, options.isAlive);
+  if (selected) {
+    sessions = sessions.filter(s => {
+      try { return s.sessionId === body.session && path.relative(root, realpathSync(s.cwd)) === ''; }
+      catch { return false; }
+    });
+    if (sessions.length !== 1) return json({ error: 'selected session ended or is ambiguous' }, 409);
+  } else if (sessions.length > 1) return json({ error: 'multiple live sessions for this ray; close the extra session first' }, 409);
   const s = sessions[0];
   let reason = 'no live compatible session';
   // Owner 27 Nov: pipe messages are held for approval in the terminal. The owner's own words from the local board
@@ -140,8 +182,8 @@ export async function handleChatSend(req: Request, config: BoardConfig, remoteAd
     try {
       const inbox = options.inboxDir ?? process.env.PHONE_INBOX_DIR ?? path.join(homedir(), '.claude', 'phone-inbox');
       mkdirSync(inbox, { recursive: true });
-      appendFileSync(path.join(inbox, s.sessionId + '.jsonl'), JSON.stringify({ text, at: new Date().toISOString(), from: 'board' }) + String.fromCharCode(10));
-      return json({ ok: true, mode: 'inbox', session: s.sessionId, message: 'Delivered to the session when its current step ends.' }, 202);
+      appendFileSync(path.join(inbox, s.sessionId + '.jsonl'), JSON.stringify({ text, at: new Date().toISOString(), from: 'board', ...(model ? { model } : {}) }) + String.fromCharCode(10));
+      return json({ ok: true, mode: 'inbox', session: s.sessionId, message: 'Sent · the session gets it after the command it is running.' }, 202);
     } catch { reason = 'inbox write failed'; }
   }
   if (s && (s.peerProtocol === undefined || s.peerProtocol === 1)) {
@@ -154,6 +196,7 @@ export async function handleChatSend(req: Request, config: BoardConfig, remoteAd
       reason = 'pipe unavailable';
     } else reason = 'missing compatible local pipe or peer key';
   }
+  if (selected) return json({ error: 'Not sent: ' + reason }, 503);
   try { return json({ ok: true, mode: 'fallback', file: saveFallback(root, text, (options.now ?? (() => new Date()))()), reason }, 202); }
   catch { return json({ error: 'could not save fallback plan' }, 500); }
 }

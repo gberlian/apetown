@@ -87,30 +87,30 @@ async function build(root: string): Promise<string> {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Handoffs</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root { --ink:#0E1621; --row:#132033; --rule:#22344A; --text:#E3EAF2; --soft:#B6C3D1; --mute:#7C8FA4; --dim:#4A5D73; --busy:#F3B64C; --done:#4CC2B4; --hot:#F07A5A; }
+
 * { box-sizing: border-box; }
-html, body { margin:0; background:var(--ink); color:var(--text); font:400 15px/1.4 "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+html, body { margin:0; background:var(--ink); color:var(--text); font:400 calc(15px * var(--font-scale))/1.4 var(--font); font-variant-numeric: tabular-nums; }
 nav { display:flex; gap:16px; align-items:center; padding:12px 18px; border-bottom:1px solid var(--rule); background:var(--row); }
 nav a { color:var(--soft); text-decoration:none; } nav a:hover { color:var(--text); }
 .bar { display:flex; gap:10px; flex-wrap:wrap; margin-left:auto; }
 select, input { font:inherit; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:4px; padding:3px 8px; }
 #c { color:var(--mute); align-self:center; }
 .ray { padding:12px 18px 4px; border-bottom:1px solid var(--rule); }
-h2 { margin:0 0 6px; font-size:19px; font-weight:600; display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
-.count { font-size:14px; font-weight:500; } .count.wait { color:var(--busy); } .count.busy { color:var(--soft); } .count.old { color:var(--dim); }
+h2 { margin:0 0 6px; font-size:calc(19px * var(--font-scale)); font-weight:600; display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
+.count { font-size:calc(14px * var(--font-scale)); font-weight:500; } .count.wait { color:var(--busy); } .count.busy { color:var(--soft); } .count.old { color:var(--dim); }
 ul { list-style:none; margin:0; padding:0; }
 .job { padding:6px 0 6px 10px; border-left:3px solid transparent; border-top:1px solid var(--rule); }
-.job.wait { border-left-color:var(--busy); background:#1a2433; } .job.hot { border-left-color:var(--hot); }
+.job.wait { border-left-color:var(--busy); background:var(--job-wait); } .job.hot { border-left-color:var(--hot); }
 .line { display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
 .name { color:var(--text); text-decoration:none; font-weight:500; } a.name:hover { text-decoration:underline; }
-.chip { font-size:13px; padding:0 7px; border-radius:3px; border:1px solid var(--rule); color:var(--mute); white-space:nowrap; }
+.chip { font-size:calc(13px * var(--font-scale)); padding:0 7px; border-radius:3px; border:1px solid var(--rule); color:var(--mute); white-space:nowrap; }
 .chip.wait { color:var(--busy); border-color:var(--busy); font-weight:600; } .chip.busy { color:var(--busy); border-color:var(--busy); }
 .chip.done { color:var(--done); border-color:var(--done); } .chip.old { color:var(--mute); }
 .job.old .name { color:var(--soft); font-weight:400; } .chip.hot { color:var(--hot); border-color:var(--hot); } .chip.dim { color:var(--dim); }
-.mins, .when { color:var(--mute); font-size:13px; } .commit { color:var(--done); font-size:13px; }
-.why { color:var(--soft); font-size:13px; margin-top:2px; }
-details { margin-top:2px; } summary { color:var(--dim); font-size:13px; cursor:pointer; }
-pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--row); color:var(--soft); padding:8px; border-radius:4px; font-size:13px; margin:4px 0; max-width:110ch; user-select:text; }
+.mins, .when { color:var(--mute); font-size:calc(13px * var(--font-scale)); } .commit { color:var(--done); font-size:calc(13px * var(--font-scale)); }
+.why { color:var(--soft); font-size:calc(13px * var(--font-scale)); margin-top:2px; }
+details { margin-top:2px; } summary { color:var(--dim); font-size:calc(13px * var(--font-scale)); cursor:pointer; }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--row); color:var(--soft); padding:8px; border-radius:4px; font-size:calc(13px * var(--font-scale)); margin:4px 0; max-width:110ch; user-select:text; }
 pre.reply { border-left:2px solid var(--done); }
 @media (max-width:600px) { nav { flex-wrap:wrap; } .bar { margin-left:0; } }
 </style>

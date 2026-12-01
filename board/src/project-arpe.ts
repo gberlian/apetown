@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import type { BoardConfig } from "./config.ts";
 import type { LedgerJob } from "./goals.ts";
-import { writeGuard, editingEnabled } from "./goal-write.ts";
+import { sameOrigin, writeGuard, editingEnabled } from "./goal-write.ts";
 import { verifiedQueue, clearHandoffDetailCache } from "./handoff-detail.ts";
 import { invalidateLedgerCache } from "./ledger-reader.ts";
 const execute = promisify(execFile);
@@ -208,7 +208,7 @@ export function localJobGuard(req: Request, config: BoardConfig, remoteAddress?:
       ["1","true"].includes(process.env.RAY_BOARD_DEMO ?? "")) return json({ error: "local only or disabled" }, 403);
   const denied = writeGuard(req, config, true);
   if (denied) return denied;
-  if (req.headers.get("origin") !== new URL(req.url).origin) return json({ error: "same origin required" }, 403);
+  if (!sameOrigin(req)) return json({ error: "same origin required" }, 403);
   return null;
 }
 type Runner = (program: string, args: string[]) => Promise<unknown>;

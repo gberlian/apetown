@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, cpSync, readFileSync, writeFileSync, rmSync, readdirSync, lstatSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { home, installDir, settings, url, type Settings } from './config.ts';
 import { validName } from './projects.ts';
@@ -47,7 +48,11 @@ async function install(args:string[]){const previous=existsSync(file)?settings()
   const runtime=process.execPath,runtimeArgs=process.versions.bun?[]:['--experimental-strip-types','--disable-warning=ExperimentalWarning'];
   const s:Settings={root,port,agent,runtime,runtimeArgs,token:old?.token||randomUUID(),sharePort:old?.sharePort,shareOrigin:old?.shareOrigin,claudeProjectsDir:old?.claudeProjectsDir,usageProxyDb:old?.usageProxyDb,usageProxyPrices:old?.usageProxyPrices,integrations:old?.integrations??{handoffQueues:{enabled:false},usageProxy:{enabled:false},restarter:{enabled:false},diskStatus:{enabled:false},codexGate:{enabled:false},ledger:{enabled:false},chatAsk:{enabled:false},openWith:"off"},codeRoot:old?.codeRoot,ownsRoot:old?.ownsRoot??!existsSync(root)};
   mkdirSync(dir,{recursive:true});mkdirSync(path.join(dir,'bin'),{recursive:true});
-  for(const name of ['board']){const dest=path.join(dir,name);if(path.resolve(source,name)!==dest){rmSync(dest,{recursive:true,force:true});cpSync(path.join(source,name),dest,{recursive:true});}}
+  for(const name of ['board']){const dest=path.join(dir,name);if(path.resolve(source,name)!==dest){rmSync(dest,{recursive:true,force:true});cpSync(path.join(source,name),dest,{recursive:true,filter:(f)=>path.basename(f)!=='node_modules'});}}
+  // The built-in agent needs jsx-ai (board/package.json); install it next to the copied board.
+  { const b=path.join(dir,'board'); const bun=process.versions.bun?process.execPath:'bun';
+    const r=spawnSync(bun,['install','--production','--no-save'],{cwd:b,stdio:'inherit',windowsHide:true});
+    if(r.status!==0){const n=spawnSync(process.platform==='win32'?'npm.cmd':'npm',['install','--omit=dev','--no-audit','--no-fund'],{cwd:b,stdio:'inherit',windowsHide:true,shell:process.platform==='win32'});if(n.status!==0)throw new Error('Could not install the agent library (jsx-ai): run bun install in '+b);} }
   mkdirSync(path.join(dir,'tools'),{recursive:true});cpSync(path.join(source,'tools','rpm-check.ts'),path.join(dir,'tools','rpm-check.ts'));
   writeFileSync(file,JSON.stringify(s,null,2)+'\n',{mode:0o600});mkdirSync(root,{recursive:true});
   copyMissing(path.join(source,'templates'),path.join(root,'templates'));mkdirSync(path.join(root,'tools'),{recursive:true});

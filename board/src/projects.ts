@@ -3,6 +3,8 @@ import { safeUnder } from "./docs-page.ts";
 import { cardTabs, type CardTab } from "./card-modal.ts";
 /** Projects view (owner 25 Nov, coordinator docs/goals/rpm-board/SPEC-project-page.md): every ray as a
  * project with its RPM, plan steps as kanban cards, and for each card the handoff jobs behind it. */
+import { projectRepos, type RepoRow } from "./repos-tab.ts";
+import { projectServices, type ServiceRow } from "./services-tab.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { parseRpm, setStepMark, setStepProof, type Rpm, type Step } from "./rpm.ts";
@@ -22,7 +24,7 @@ const isFile = (p: string) => { try { return statSync(p).isFile(); } catch { ret
 
 export type SessionInfo = { session: "running" | "idle" | "stopped"; ago: number | null };
 export type ProjectRow = { ray: string; name: string; vision: string; running: boolean; session: SessionInfo["session"];
-  lastActivity: number; results: { id: string; title: string; done: number; total: number; now: boolean }[] };
+  lastActivity: number; created: number; results: { id: string; title: string; done: number; total: number; now: boolean }[] };
 
 export function projectRays(root: string): string[] { return projectNames(root); }
 
@@ -48,11 +50,12 @@ export function listProjects(root: string, running: string[], sessions: Record<s
     const resume = newestResume(ray, root);
     const files = Math.max(mtime(path.join(root, ray, "GOALS.md")), mtime(path.join(root, ray, "README.md")), resume ? mtime(resume) : 0);
     const lastActivity = Math.max(files, s?.ago != null ? now - s.ago : 0);
-    return { ray, name: rpm.name, vision: rpm.vision, running: live.has(ray.toLowerCase()), session: s?.session ?? "stopped", lastActivity,
+    let created = 0; try { const st = statSync(path.join(root, ray)); created = st.birthtimeMs || st.ctimeMs; } catch {}
+    return { ray, name: rpm.name, vision: rpm.vision, running: live.has(ray.toLowerCase()), session: s?.session ?? "stopped", lastActivity, created,
       results: rpm.results.map((r) => ({ id: r.id, title: r.title, done: r.steps.filter((x) => x.mark === "x").length, total: r.steps.length, now: r.steps.some((x) => x.mark === "~") })) };
   });
-  const rank = (r: ProjectRow) => (r.session === "running" ? 0 : r.running ? 1 : 2);
-  return rows.sort((a, b) => rank(a) - rank(b) || b.lastActivity - a.lastActivity);
+  // Owner 28 Nov: newest on top; 29 Nov: the row shows its last activity, so the project that moved last is on top.
+  return rows.sort((a, b) => (b.lastActivity ?? 0) - (a.lastActivity ?? 0) || b.created - a.created || a.ray.localeCompare(b.ray));
 }
 
 const ACTIVE = new Set(["sending", "running", "waiting", "queued", "stale"]);
@@ -86,7 +89,7 @@ export const outcomeStep = (text: string) =>
 export type StepCard = Step & { column: Column; cause: CardCause; jobs: JobCard[]; proofLinks?: ReturnType<typeof proofLinks>; modalTabs?: CardTab[]; missingProof?: boolean; decisionItem?: InboxItem; pickedUpAt?: string };
 export type ProjectResult = Rpm["results"][number] & { cards: StepCard[] };
 export type ProjectDetail = Omit<Rpm, "results"> & { ray: string; running: boolean; session: SessionInfo;
-  results: ProjectResult[]; docs: { label: string; href: string }[]; docTree: DocTree[]; library: Library; decisionInbox: InboxItem[]; editEnabled: boolean; ledgerError: string | null; floor?: number | null; activeJobs?: number; queuedJobs?: number; nextCard: Card | null; pickupStatus: string | null };
+  results: ProjectResult[]; docs: { label: string; href: string }[]; docTree: DocTree[]; library: Library; decisionInbox: InboxItem[]; repos: RepoRow[]; services: ServiceRow[]; editEnabled: boolean; ledgerError: string | null; floor?: number | null; activeJobs?: number; queuedJobs?: number; nextCard: Card | null; pickupStatus: string | null };
 
 /** Score how well a job matches a step: distinctive words of its name weigh most (the ray's own name
  * never counts), then words from the first lines of its request. 100 = the step names the job. */
@@ -259,7 +262,7 @@ export function projectDetail(root: string, ray: string, running: string[], sess
       finishedAt: j.finishedAt ?? null, failureReason: j.failureReason ?? null,
       applied: j.appliedCommit ?? appliedMarker(root, ray, j.name) ?? null, supersede: j.supersedeReason ?? null }))
     .sort((x, y) => String(y.finishedAt ?? y.startedAt ?? "").localeCompare(String(x.finishedAt ?? x.startedAt ?? ""))).slice(0, 150);
-  return { ...rpm, ray, handoffs, running: live, session: session ?? { session: "stopped", ago: null }, results, docs, docTree: projectDocTree(root, ray), library: projectLibrary(root, ray), decisionInbox: decisions.filter(d => d.ray === ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
+  return { ...rpm, ray, handoffs, running: live, session: session ?? { session: "stopped", ago: null }, results, docs, docTree: projectDocTree(root, ray), library: projectLibrary(root, ray), decisionInbox: decisions.filter(d => d.ray === ray), repos: projectRepos(root, ray), services: projectServices(root, ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
 }
 
 /** Full request and reply for the card panel (bounded). */

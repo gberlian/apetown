@@ -76,6 +76,44 @@ export function parsePickupCards(md: string): Card[] {
   return cards;
 }
 
+// Keep this self-contained: the external pickup hook runs without the board checkout.
+// Match questionnaire validation before releasing a linked card, even for hand-written files.
+function questionnaireAnswered(d: any, a: any): boolean {
+  const object = (x: any) => x !== null && typeof x === "object" && !Array.isArray(x);
+  const key = (x: any) => typeof x === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(x);
+  const text = (x: any, limit: number) => typeof x === "string" && !!x.trim() && x.length <= limit && !x.includes("\0");
+  const timestamp = (x: any) => typeof x === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(x) && Number.isFinite(Date.parse(x)) && new Date(x).toISOString().slice(0, 19) === x.slice(0, 19);
+  if (!object(d) || !text(d.title, 200) || !timestamp(d.createdAt) || (d.deadline !== undefined && !timestamp(d.deadline)) ||
+      !Array.isArray(d.questions) || !d.questions.length || d.questions.length > 30 ||
+      (d.options !== undefined && (!Array.isArray(d.options) || d.options.length)) ||
+      (d.question !== undefined && d.question !== "" && !text(d.question, 2000)) ||
+      (d.allowNote !== undefined && typeof d.allowNote !== "boolean") ||
+      !object(a) || !object(a.answers) || !timestamp(a.at) || a.key !== undefined || a.note !== undefined) return false;
+  const seen = new Set<string>();
+  for (const q of d.questions) {
+    if (!object(q) || !key(q.key) || seen.has(q.key) || !text(q.question, 2000) ||
+        (q.text !== undefined && typeof q.text !== "boolean") || (q.required !== undefined && typeof q.required !== "boolean")) return false;
+    seen.add(q.key);
+    const options = new Set<string>();
+    if (q.options !== undefined) {
+      if (!Array.isArray(q.options) || !q.options.length || q.options.length > 9) return false;
+      for (const o of q.options) {
+        if (!object(o) || !key(o.key) || options.has(o.key) || !text(o.label, 140)) return false;
+        if (o.detail !== undefined && !text(o.detail, 2500)) return false;
+        if (o.images !== undefined && (!Array.isArray(o.images) || o.images.length > 12 || o.images.some((p: any) =>
+          typeof p !== "string" || !p || p.length > 500 || p.includes("\0") || p.includes(":") || p.split(/[\\/]/).some((part: string) => !part || part === "." || part === "..")))) return false;
+        options.add(o.key);
+      }
+    }
+    if (!options.size && q.text !== true) return false;
+    if (!Object.hasOwn(a.answers, q.key)) { if (q.required) return false; continue; }
+    const v = a.answers[q.key];
+    if (!object(v) || (v.key !== undefined && !options.has(v.key)) ||
+        (v.note !== undefined && (!q.text || typeof v.note !== "string" || v.note.length > 12000 || v.note.includes("\0")))) return false;
+    if (q.required && v.key === undefined && !v.note?.trim()) return false;
+  }
+  return Object.keys(a.answers).every(k => seen.has(k));
+}
 /** Fail closed for missing, malformed or unanswered decision links. The board can answer in pending/
  * without moving the request; archived decisions use answered/. A pending request takes precedence. */
 export function decisionAnswered(dir: string, id: string): boolean {
@@ -86,6 +124,7 @@ export function decisionAnswered(dir: string, id: string): boolean {
     if (!existsSync(file)) continue;
     try {
       const d = readJson(file), a = readJson(join(base, `${id}.answer.json`));
+      if (d?.id === id && d.questions !== undefined) return questionnaireAnswered(d, a);
       return d?.id === id && Array.isArray(d.options) && typeof a?.key === "string" &&
         typeof a.note === "string" && a.note.length <= 500 && typeof a.at === "string" &&
         Number.isFinite(Date.parse(a.at)) && (d.allowNote === true || !a.note.trim()) &&

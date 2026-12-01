@@ -128,7 +128,9 @@ export async function cell(ray: string, now = Date.now(), config: BoardConfig = 
   const tracker = trackerRows(trackerMd, ray).map((t) => ({ ...t, ageMs: ages.get(t.id) }));
   const transcript = await transcriptSource.read(config, ray, now);
   const note = resume ? readFileSync(resume, "utf8") : "";
-  const nowLine = /^##\s+Now\b[^\n]*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/m.exec(note)?.[1]?.split(/\r?\n/).find(l => /^\s*[-*+]\s+\S/.test(l));
+  const nowLine = /^##\s+Now\b[^\n]*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/m.exec(note)?.[1]?.split(/\r?\n/).filter(l => l.trim())
+    // A Now written as a paragraph (no bullets) shows its first line (30 Nov: webstack).
+    .find((l, i, all) => /^\s*[-*+]\s+\S/.test(l) || (i === 0 && !all.some(x => /^\s*[-*+]\s+\S/.test(x))));
   const firstNow = nowLine ? clean(nowLine.replace(/^\s*[-*+]\s+/, "")).slice(0, 80) : null;
   const session = transcript?.activity.busy ? "running" : transcript?.activity.ago != null ? "idle" : "stopped";
   return { ray, next, now: firstNow, session, tracker, handoffs: handoffs(ray, now, config),

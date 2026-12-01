@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { safeUnder } from "./docs-page.ts";
+import { summarizeDoc } from "./doc-summary.ts";
 
 export type LibraryItem = { title: string; text?: string; date: string; path: string; pdf?: string; bytes?: number; size?: number; mtime?: number };
 export type Library = { insights: LibraryItem[]; decisions: LibraryItem[]; documents: LibraryItem[]; notes?: LibraryItem[]; plans?: LibraryItem[]; changes?: LibraryItem[] };
@@ -13,10 +14,6 @@ function read(abs: string) { try { return readFileSync(abs, "utf8"); } catch { r
 function titleOf(text: string, fallback: string) {
   const h = /^#\s+(.+)$/m.exec(text)?.[1]?.trim();
   return (h || fallback.replace(/\.md$/i, "").replace(DATE, "").replace(/^[-_]+/, "").replace(/[-_]+/g, " ")).slice(0, 160);
-}
-function firstParagraph(text: string) {
-  const body = text.replace(/^---[\s\S]*?---\s*/, "").replace(/^#.*$/gm, "").trim();
-  return (body.split(/\r?\n\s*\r?\n/)[0] ?? "").replace(/\s+/g, " ").trim().slice(0, 900);
 }
 function mdIn(abs: string): string[] {
   try { return readdirSync(abs, { withFileTypes: true }).filter(e => e.isFile() && /\.md$/i.test(e.name)).map(e => e.name); }
@@ -64,12 +61,21 @@ function sizeOf(abs: string): number {
 export function projectLibrary(root: string, ray: string): Library {
   const base = safeUnder(root, ray);
   if (!base || !/^[A-Za-z0-9][\w.-]*$/.test(ray)) return { insights: [], decisions: [], documents: [] };
-  const dated = (folder: string, withText: boolean): LibraryItem[] =>
-    mdIn(path.join(base, folder)).sort().reverse().map((name) => {
-      const text = read(path.join(base, folder, name));
-      return { title: titleOf(text, name), ...(withText ? { text: firstParagraph(text) } : {}),
-        date: DATE.exec(name)?.[1] ?? "", path: `${ray}/${folder}/${name}` };
-    });
+  // Prefer a date (and optional HHMM) in the filename; undated documents use mtime.
+  const summaries = (folders: string[]): LibraryItem[] => folders.flatMap(folder =>
+    mdIn(path.join(base, folder)).flatMap(name => {
+      const relative = `${folder}/${name}`, abs = safeUnder(base, relative);
+      if (!abs) return [];
+      let mtime: number;
+      try { mtime = statSync(abs).mtimeMs; } catch { return []; }
+      const stamp = /^(\d{4}-\d{2}-\d{2})(?:-(\d{2})(\d{2})(?=-|\.md$))?/.exec(name);
+      const datedAt = stamp ? Date.parse(`${stamp[1]}T${stamp[2] ?? "00"}:${stamp[3] ?? "00"}:00Z`) : NaN;
+      const at = Number.isFinite(datedAt) ? datedAt : mtime;
+      return [{ ...summarizeDoc(read(abs), name), date: new Date(at).toISOString().slice(0, 10),
+        path: `${ray}/${relative}`, at }];
+    })
+  ).sort((a, b) => b.at - a.at || b.path.localeCompare(a.path))
+    .map(({ at, ...item }) => item);
   const docs: { rel: string; mtime: number }[] = [];
   walk(path.join(base, "docs"), "docs", new Set(["docs/changes", "docs/reference", "docs/internal"]), docs);
   // A book's chapters show as one document: its chapters folder.
@@ -87,18 +93,9 @@ export function projectLibrary(root: string, ray: string): Library {
       return { title: d.title, date: new Date(d.mtime).toISOString().slice(0, 10), path: `${ray}/${d.rel}`, mtime: d.mtime,
         bytes: size, size, ...(pdf ? { pdf } : {}) };
     });
-  // Notes other rays (or the owner) left in plans/: YYYY-MM-DD[-HHMM]-from-<who>-<what>.md, newest first.
-  const notes = mdIn(path.join(base, "plans")).filter((n) => /^\d{4}-\d{2}-\d{2}-(?:\d{4}-)?from-/.test(n)).sort().reverse().map((name) => {
-    const who = /from-([a-z0-9]+)/.exec(name)?.[1] ?? "";
-    return { title: `${who}: ${titleOf(read(path.join(base, "plans", name)), name).replace(/^from [a-z0-9-]+,?\s*/i, "").replace(/^owner,?\s*/i, "").replace(/^\(?(?:\d{1,2} [A-Za-z]{3,9},? )?~?\d{1,2}:\d{2}\)?:?\s*/, "").replace(/^\d{1,2} [A-Za-z]{3,9}:\s*/, "").replace(/^:\s*/, "")}`,
-      date: DATE.exec(name)?.[1] ?? "", path: `${ray}/plans/${name}` };
-  });
-  // Owner 27 Nov: plans, change notes and long chat replies were invisible on the board.
-  const plans = mdIn(path.join(base, "plans")).filter((n) => !/-from-/.test(n)).sort().reverse()
-    .map((name) => ({ title: titleOf(read(path.join(base, "plans", name)), name), date: DATE.exec(name)?.[1] ?? "", path: `${ray}/plans/${name}` }));
-  const changes = [...mdIn(path.join(base, "docs", "changes")).filter((n) => !/-full\.md$/.test(n)).map((n) => ["docs/changes", n, ""]),
-    ...mdIn(path.join(base, "docs", "changes", "chat")).map((n) => ["docs/changes/chat", n, "chat · "])]
-    .sort((x, y) => y[1]!.localeCompare(x[1]!))
-    .map(([dir, name, tag]) => ({ title: tag + titleOf(read(path.join(base, dir!, name!)), name!), date: DATE.exec(name!)?.[1] ?? "", path: `${ray}/${dir}/${name}` }));
-  return { insights: dated("insights", true), decisions: dated("decisions", false), documents, notes, plans, changes };
+  // Owner-facing change notes are Notes; all resume notes and incoming orders are Plans.
+  // Retain exported chat notes and the changes API alias for existing consumers.
+  const notes = summaries(["docs/changes", "docs/changes/chat"]);
+  return { insights: summaries(["insights"]), decisions: summaries(["decisions"]), documents,
+    notes, plans: summaries(["plans"]), changes: notes };
 }

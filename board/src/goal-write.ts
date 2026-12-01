@@ -10,6 +10,8 @@ export const editingEnabled = (config: BoardConfig) =>
   (config.actions && !isDemo()) || Boolean(process.env.RAY_BOARD_DEMO && process.env.RAY_BOARD_CLICK_FIXTURE_ROOT);
 /** A request that reached the board directly on this machine (the shared proxy forwards GETs only). */
 export const loopback = (req: Request) => [[127,0,0,1].join("."), "localhost", "[::1]", "::1"].includes(new URL(req.url).hostname);
+/** A write from a page this board served (same scheme, host and port). */
+export const sameOrigin = (req: Request) => req.headers.get("origin") === new URL(req.url).origin;
 /** Shared checks for every file-writing route: same origin, JSON body, editing enabled. */
 export function writeGuard(req: Request, config: BoardConfig, requireLoopback = false): Response | null {
   const reply = (error: string, status: number) => Response.json({ error }, { status });
