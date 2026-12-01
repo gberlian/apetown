@@ -55,10 +55,11 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     // Exactly what the project's model reads on its next turn, section by section.
     if (req.method !== "GET") return json({ error: "GET required" }, 405);
     if (!harness) return json({ error: "not a harness project" }, 404);
-    const { INSTRUCTION } = await import("./harness/runner.tsx");
+    const { instructionFor } = await import("./harness/runner.tsx");
+    const { servedRoles } = await import("./harness/tasks.ts");
     const { boardContext } = await import("./harness/context.ts");
     const { pending, combine } = await import("./harness/inbox.ts");
-    const sections = [{ title: "Instructions", text: INSTRUCTION }];
+    const sections = [{ title: "Instructions", text: instructionFor(servedRoles(root, ray).length > 0) }];
     for (const part of boardContext(root, ray).split(/^## (?=README\.md$|GOALS\.md$|Newest resume note|Resume note$|Decisions waiting|Worker tasks$|Task planning$|Status )/m)) {
       if (!part.trim()) continue;
       const nl = part.indexOf("\n");

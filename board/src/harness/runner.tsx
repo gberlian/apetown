@@ -10,7 +10,7 @@ import { combine, drain, enqueue, harnessDir, pending, recoverInflight, settle }
 import { callOptions, CLAUDE_CODE_LINE, readConfig, type HarnessConfig } from "./provider.ts";
 import { Confined, executeTool, HarnessTools } from "./tools.tsx";
 
-import { handoffText, listTasks } from "./tasks.ts";
+import { handoffText, listTasks, orphanTasks, servedRoles, workersHome } from "./tasks.ts";
 
 const running = new Set<string>();
 export const isRunning = (ray: string) => running.has(ray);
@@ -19,7 +19,7 @@ export const runningStarted = (ray: string) => runningSince.get(ray) ?? null;
 /** Owner 1 Dec: Pause on a harness project stops its wake ticks (Claude Code's .no-wake is separate). */
 export const pausedFile = (raysRoot: string, ray: string) => path.join(raysRoot, ray, ".board", "harness-paused");
 
-export const INSTRUCTION = `
+const INSTRUCTION_HEAD = `
 You are the working session of one project on the owner's board. Every turn you get the board state (README, GOALS.md,
 the newest resume note, decisions waiting, your last turns) and one message: the owner's words and/or what happened
 since your last turn (a handoff landed, a decision was answered, a wake tick).
@@ -41,13 +41,19 @@ How you work:
 - Commit in small steps with git, staging files by path, with a message that says what changed.
 - Keep the newest plans/YYYY-MM-DD-resume.md current (Now, In flight, Next) when something meaningful changed.
 - Write for the owner in plain words: no file paths, hashes or tool names in what you tell them.
-- Hard work goes to role workers with plan_task, never done inline and never left undone: research, a chapter or
+`;
+const DELEGATE_LINE = `- Hard work goes to role workers with plan_task, never done inline and never left undone: research, a chapter or
   document, code beyond a small fix, a computation or test run that takes long, and the retry of a failed handoff.
   Give the worker everything it needs (the full brief, the files as attachments) and a validate.ts that exits 0
   only for a correct result; when the task is done, check it and apply it with apply_task. While the project has
   open cards that do not wait on the owner, keep at least two tasks running. Never say you cannot send work out:
   plan_task is how work is sent.
-- Your memory between turns is the Status document (.board/status.md) and the project files; nothing else from
+`;
+const SELF_LINE = `- Do the work yourself with your tools, in this turn and the next: code, pages, tests, documents and research
+  (web_fetch). No task worker runs on this machine, so there is no one to send work to; split a big card into
+  steps, finish and verify one step per turn, and never leave a card waiting for someone else.
+`;
+const INSTRUCTION_TAIL = `- Your memory between turns is the Status document (.board/status.md) and the project files; nothing else from
   earlier turns is shown to you. At the end of every turn rewrite it with status_write (under 40 lines): "## Now" (what
   is going on, 3-6 lines), "## Open with the owner" (each thing the owner asked that is not finished, with what you
   answered), "## Next" (the next 3 steps). The board keeps a "## Last exchange" section at its end for you.
@@ -57,13 +63,16 @@ How you work:
 - A wake tick with nothing new: work the next open card. If every card waits on the owner or someone else, answer in
   one line; never repeat a status you already gave.
 End every turn with a short answer to the owner (at most 5 lines, in short paragraphs, no bullet lists; name a decision by its id so the board links it), then a line "Cards:" (started, done, added) and
-a line "Decisions for you:" (or "none").`.trim();
+a line "Decisions for you:" (or "none").`;
+/** 1 Dec: in the kit nothing runs worker tasks; without a live worker the model gets no plan_task and does the work. */
+export const instructionFor = (delegate: boolean) => (INSTRUCTION_HEAD + (delegate ? DELEGATE_LINE : SELF_LINE) + INSTRUCTION_TAIL).trim();
+export const INSTRUCTION = instructionFor(true);
 
-function prompt(cfg: HarnessConfig, board: string, history: readonly ExtractedMessage[]) {
+export function prompt(cfg: HarnessConfig, board: string, history: readonly ExtractedMessage[], work: { delegate: boolean; apply: boolean } = { delegate: true, apply: true }) {
   return (
     <prompt>
-      <system>{`${cfg.provider === "claude" ? CLAUDE_CODE_LINE + "\n\n" : ""}${INSTRUCTION}\n\n${board}`}</system>
-      <HarnessTools />
+      <system>{`${cfg.provider === "claude" ? CLAUDE_CODE_LINE + "\n\n" : ""}${instructionFor(work.delegate)}\n\n${board}`}</system>
+      <HarnessTools delegate={work.delegate} apply={work.apply} />
       {history.map((m) => (
         <message role={m.role} toolCalls={m.toolCalls} toolCallId={m.toolCallId} toolName={m.toolName} isError={m.isError} attachments={m.attachments}>
           {m.content}
@@ -124,12 +133,14 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
     steps: [], usage: { inputTokens: 0, outputTokens: 0, thinkingTokens: 0 } };
   try {
     const opts = callOptions(cfg); rec.model = String(opts.model);
-    const board = boardContext(raysRoot, ray);   // fixed for the whole turn, so every step hits the cache
+    const roles = servedRoles(raysRoot, ray);   // live workers or a built-in role: only then can a planned task be picked up
+    const work = { delegate: roles.length > 0, apply: roles.length > 0 || listTasks(raysRoot, ray).some((t) => t.status === "done") };
+    const board = boardContext(raysRoot, ray, roles);   // fixed for the whole turn, so every step hits the cache
     const confined = new Confined(raysRoot, ray);
     const toolMs = new Map<string, number>(), toolOut = new Map<string, string>();
     const result = await runAgent({
       history: [{ role: "user", content: message }],
-      buildPrompt: (h) => prompt(cfg, board, h),
+      buildPrompt: (h) => prompt(cfg, board, h, work),
       executeTool: async (call: CanonicalToolCall) => {
         const t = Date.now(); const r = await executeTool(confined, call); toolMs.set(call.id, Date.now() - t);
         try { toolOut.set(call.id, (typeof r.content === "string" ? r.content : JSON.stringify(r.content)).slice(0, 8000)); } catch {}
@@ -179,7 +190,7 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
 export function startHarness(raysRoot: string, ray: string): Promise<TurnRecord | null> { return runTurn(raysRoot, ray); }
 
 /** Inbox sources the board itself owns: answered decisions and wake ticks (landed handoffs come from the keeper). */
-export function collectEvents(raysRoot: string, ray: string, now = Date.now()): void {
+export function collectEvents(raysRoot: string, ray: string, now = Date.now(), home = workersHome()): void {
   const cfg = readConfig(raysRoot, ray); if (!cfg) return;
   const seenFile = path.join(harnessDir(raysRoot, ray), "seen.json");
   let seen: { answers: string[]; lastWake: number; tasks?: Record<string, string> } = { answers: [], lastWake: now };
@@ -201,13 +212,19 @@ export function collectEvents(raysRoot: string, ray: string, now = Date.now()): 
   if (JSON.stringify(seen.tasks) !== JSON.stringify(tasks)) { seen.tasks = tasks; changed = true; }
   const wakeMs = (cfg.wakeMinutes ?? 60) * 60_000;
   if (wakeMs > 0 && (finished || now - seen.lastWake >= wakeMs) && !existsSync(pausedFile(raysRoot, ray))) {
-    if (!pending(raysRoot, ray).length && !running.has(ray)) enqueue(raysRoot, ray, { at: new Date(now).toISOString(), kind: "wake", text: wakeText(raysRoot, ray, tasks) });
+    if (!pending(raysRoot, ray).length && !running.has(ray)) enqueue(raysRoot, ray, { at: new Date(now).toISOString(), kind: "wake", text: wakeText(raysRoot, ray, tasks, servedRoles(raysRoot, ray, home, now), now) });
     seen.lastWake = now; changed = true;
   }
   if (changed) writeFileSync(seenFile, JSON.stringify(seen));
 }
 /** 1 Dec: the owner saw 0 worker tasks fleet-wide; the wake says how many run and, under two, to plan more now. */
-export function wakeText(raysRoot: string, ray: string, tasks: Record<string, string>): string {
+export function wakeText(raysRoot: string, ray: string, tasks: Record<string, string>, roles: readonly string[] = servedRoles(raysRoot, ray), now = Date.now()): string {
+  if (!roles.length) {
+    // 1 Dec: no worker runs here, so no task would ever start: the session does the cards itself.
+    const orphans = orphanTasks(raysRoot, ray, roles, now).length;
+    return "Wake tick: continue the [~] card or the top open card and do it yourself with your tools." +
+      (orphans ? ` ${orphans} planned task${orphans === 1 ? " has" : "s have"} waited over 10 minutes with no worker; do ${orphans === 1 ? "its card" : "their cards"} yourself.` : "");
+  }
   const active = Object.values(tasks).filter((s) => ["planned", "running", "validating", "fixing"].includes(s)).length;
   let open = 0;
   try {

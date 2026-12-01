@@ -51,4 +51,14 @@ export async function applyTask(root:string,ray:string,id:string):Promise<Task> 
  await git(scratch,['add','-A']);const diff=await git(scratch,['diff','--cached','--binary','HEAD']);atomicWrite(path.join(dir,'diff.patch'),diff);return updateTask(root,ray,id,{status:'applied'});
  }catch(e){for(const [rel,before] of saved){const dest=safeTarget(target,rel);if(before===null)fs.rmSync(dest,{force:true});else fs.writeFileSync(dest,before)}throw e}finally{fs.rmSync(scratch,{recursive:true,force:true})}
 }
-export function listWorkers(home=homedir(),now=Date.now()){const dir=path.join(home,'.board-workers');try{return fs.readdirSync(dir).filter(f=>f.endsWith('.json')).sort().flatMap(f=>{try{const w=JSON.parse(read(path.join(dir,f)));if(typeof w.worker!=='string'||!Array.isArray(w.roles)||!Number.isFinite(Date.parse(w.at)))return [];return [{worker:w.worker,roles:w.roles,task:w.task,status:w.status,at:w.at,done:w.done,failed:w.failed,ageMs:Math.max(0,now-Date.parse(w.at))}]}catch{return []}})}catch{return []}}
+export function listWorkers(home=workersHome(),now=Date.now()){const dir=path.join(home,'.board-workers');try{return fs.readdirSync(dir).filter(f=>f.endsWith('.json')).sort().flatMap(f=>{try{const w=JSON.parse(read(path.join(dir,f)));if(typeof w.worker!=='string'||!Array.isArray(w.roles)||!Number.isFinite(Date.parse(w.at)))return [];return [{worker:w.worker,roles:w.roles,task:w.task,status:w.status,at:w.at,done:w.done,failed:w.failed,ageMs:Math.max(0,now-Date.parse(w.at))}]}catch{return []}})}catch{return []}}
+/** 1 Dec: in the kit nothing runs worker tasks, so a planned task waited forever and the user's app was never built.
+ * Delegation is offered only while a worker heartbeats (~/.board-workers/<worker>.json, the Workers tab's source). */
+export const WORKER_FRESH_MS=10*60_000;
+export const workersHome=()=>path.resolve(process.env.HOME||process.env.USERPROFILE||homedir());
+export function liveRoles(home=workersHome(),now=Date.now()):string[]{return [...new Set(listWorkers(home,now).filter(w=>w.ageMs<=WORKER_FRESH_MS).flatMap(w=>w.roles.filter((r:unknown):r is string=>typeof r==='string')))].sort()}
+/** Planned tasks no live worker serves, waiting over 10 minutes: the project's own session must do their cards. */
+export function orphanTasks(root:string,ray:string,roles:readonly string[]=servedRoles(root,ray),now=Date.now()):Task[]{return listTasks(root,ray).filter(t=>t.status==='planned'&&!roles.includes(t.role)&&now-Date.parse(t.createdAt)>WORKER_FRESH_MS)}
+/** Roles a planned task can be served by: live heartbeating workers, plus roles that .board/roles.json gives to a
+ * built-in local worker (any assignee other than the external "chatgpt" bridge, which needs a live worker). */
+export function servedRoles(root:string,ray:string,home=workersHome(),now=Date.now()):string[]{let builtin:string[]=[];try{const r=JSON.parse(read(path.join(rootFor(root,ray),'.board','roles.json')));builtin=Object.keys(r).filter(k=>Array.isArray(r[k])&&r[k].some((w:unknown)=>typeof w==='string'&&w.trim()&&w!=='chatgpt'))}catch{}return [...new Set([...liveRoles(home,now),...builtin])].sort()}

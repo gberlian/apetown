@@ -1,8 +1,10 @@
 // @jsxImportSource jsx-ai
 export { Confined, executeTool } from "./tool-execution.ts";
-export function HarnessTools() {
+/** plan_task and apply_task appear only when a live worker can take a task (apply also while a done task waits). */
+export function HarnessTools({ delegate = true, apply = true }: { delegate?: boolean; apply?: boolean } = {}) {
   return (
     <>
+      {delegate && (
       <tool name="plan_task" description="Plan a worker task linked to a GOALS.md card. Validation must exit zero only for correct output.">
         <param name="title" type="string" required>Task title</param>
         <param name="role" type="string" required>Configured worker role</param>
@@ -11,9 +13,12 @@ export function HarnessTools() {
         <param name="files" type="string" required>JSON array of relative paths or repo/ref objects</param>
         <param name="validate" type="string" required>Full validate.ts script. It runs as `bun validate.ts OUTPUT` with the task folder as working directory; the worker's returned files are under path.join(process.argv[2], "files") at their relative paths, so read and test them there, never relative to the working directory</param>
       </tool>
+      )}
+      {apply && (
       <tool name="apply_task" description="Apply a done task's passing output, run known project tests and record diff.">
         <param name="id" type="string" required>Task id</param>
       </tool>
+      )}
       <tool name="card_add" description="Add a card to a result's Plan in GOALS.md (validated, line endings kept, RPM rules checked afterwards). Use this, never a hand edit, for cards.">
         <param name="result" type="number" required>Result number (the N in "## N. Title")</param>
         <param name="text" type="string" required>Card text, one line, without [ ] or * markers</param>
