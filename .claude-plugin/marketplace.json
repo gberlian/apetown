@@ -1,0 +1,14 @@
+{
+  "name": "arpe-local",
+  "description": "Local arpe plugins",
+  "owner": {
+    "name": "arpe contributors"
+  },
+  "plugins": [
+    {
+      "name": "diamond",
+      "source": "./plugins/diamond",
+      "description": "Review pending agent replies"
+    }
+  ]
+}
