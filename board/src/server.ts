@@ -18,6 +18,7 @@ import { renderDocsIndex, renderDoc, serveDocAsset, safeUnder } from './docs-pag
 import { handleHarnessRoutes, startHarness, isHarnessProject } from './harness-routes.ts';
 import { handleTasksApi } from './harness/tasks-api.ts';
 import { handleThemes, readThemes, injectTheme } from './themes.ts';
+import { injectLocale } from './locale.ts';
 const s=settings();
 const config=loadConfig();
 const decisions=new DecisionService(s.root);
@@ -98,8 +99,8 @@ const server=createServer(async(req,res)=>{
     else if(p==='/board/doc') r=renderDoc(s.root,u.searchParams.get('path')||'');
     else if(p==='/board/doc-asset') r=serveDocAsset(s.root,u.searchParams.get('path')||'');
     else r=new Response('not found',{status:404});
-    // Every board page carries the board's theme (colours, fonts, size) and its settings dialog.
-    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectTheme(await r.text(),readThemes(config.dataDir),true),{status:r.status,headers});}
+    // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
+    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true)),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});res.end(Buffer.from(await r.arrayBuffer()));
   } catch(e){console.error(e);if(!res.headersSent)res.writeHead((e as {status?:number})?.status===413?413:500);res.end((e as {status?:number})?.status===413?'Request too large':'board error');}
 });

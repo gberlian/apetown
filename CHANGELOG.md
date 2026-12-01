@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Designer layout with Russian localization, built into the board instead of a separate proxy. The **Apetown** theme (the designer's dense dark look: sun and back/forward arrows in the top bar, Claude-like chat column, round status markers on plan columns) is the default; **Dark** and **Light** stay in Settings. Every page has an **EN · RU** switch in the top bar; Russian covers the interface from the designer's dictionary and phrase rules, while project text and chat stay as written. Narrow screens get one column.
+- README opens with the logo, promise, badges and a quick start, and describes the built-in agent.
+
 - Switch the agent harness to jsx-ai. A project with `.board/harness.json` (`{"provider":"claude"|"codex","auth":"oauth"|"apikey","model":"..."}`) is worked by the board itself: each turn starts from the board state (README, GOALS.md, newest resume note, open decisions, recent turns), combines every queued message, answered decision and hourly wake tick into one message, and runs file, edit and command tools inside the project folder. Turns are recorded in `.board/harness/turns.jsonl`; the chat shows them with tools, timings and cost. Pause stops wake ticks; the model picker writes the project's harness model. Requires Bun.
 - New projects from the board's **+ project** dialog pick Claude (Claude Code login or API key) or Codex (Codex CLI login), test the connection, then start with a seeded GOALS.md, a git repository and the first harness turn. Projects without `harness.json` keep note-based chat.
 - jsx-ai `^0.22.0` comes from npm as the board's one dependency (`board/package.json`); the installer runs `bun install --production` (or `npm install`) in the installed board folder.

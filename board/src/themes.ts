@@ -140,8 +140,15 @@ export const LIGHT = {
   "syntax-title": "#205d95",
   "syntax-type": "#805b14"
 };
-export const FONTS = [DARK.font, DARK["document-font"], "system-ui, sans-serif", "Georgia, serif", "monospace"];
-export const builtins: Theme[] = [{name:"Dark",tokens:DARK},{name:"Light",tokens:LIGHT}];
+/** The designer's Apetown look (dense and dark, warm accent): its colours here, its layout in apetown-theme.css. */
+export const APETOWN = { ...DARK,
+  "ink": "#191919", "row": "#1f1f1f", "card": "#252525", "rule": "#2c2c2c", "text": "#efefef", "soft": "#cfcfcf",
+  "mute": "#9c9c9c", "dim": "#838383", "busy": "#d97757", "done": "#7dbe8a", "hot": "#e5604d", "hover": "#2a2a2a",
+  "drop": "#303030", "scrollbar": "#3e3e3e", "scrollbar-hover": "#5e5e5e",
+  "font": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, sans-serif" };
+export const FONTS = [DARK.font, DARK["document-font"], APETOWN.font, "system-ui, sans-serif", "Georgia, serif", "monospace"];
+export const DEFAULT_THEME = "Apetown";
+export const builtins: Theme[] = [{name:"Apetown",tokens:APETOWN},{name:"Dark",tokens:DARK},{name:"Light",tokens:LIGHT}];
 export function validateTheme(value: unknown): Theme {
   const t = value as Theme;
   if (!t || typeof t.name !== "string" || !t.name.trim() || t.name !== t.name.trim() || t.name.length > 60 || /[\x00-\x1f]/.test(t.name) || !t.tokens || typeof t.tokens !== "object" || Array.isArray(t.tokens)) throw Error("Invalid theme");
@@ -157,11 +164,11 @@ export function validateTheme(value: unknown): Theme {
 }
 export function readThemes(dir: string): ThemeState {
   try { const raw=JSON.parse(readFileSync(path.join(dir,"themes.json"),"utf8")); return validateState(raw); }
-  catch { return {active:"Dark",themes:[]}; }
+  catch { return {active:DEFAULT_THEME,themes:[]}; }
 }
 function validateState(raw: ThemeState): ThemeState {
   if (!raw || !Array.isArray(raw.themes) || raw.themes.length>100) throw Error("Invalid themes");
-  const themes=raw.themes.map(validateTheme); const names=new Set(["Dark","Light"]);
+  const themes=raw.themes.map(validateTheme); const names=new Set(builtins.map(t=>t.name));
   for (const t of themes) { if(names.has(t.name)) throw Error("Duplicate name"); names.add(t.name); }
   if (!names.has(raw.active)) throw Error("Unknown active theme");
   return {active:raw.active,themes};
@@ -180,11 +187,16 @@ export async function handleThemes(req: Request, config: BoardConfig): Promise<R
 }
 
 const client = readFileSync(new URL('./theme-client.js', import.meta.url), 'utf8');
+const layout = readFileSync(new URL('./apetown-theme.css', import.meta.url), 'utf8').replace(/<\/style/gi, '<\\/style');
+const chrome = readFileSync(new URL('./apetown-chrome.js', import.meta.url), 'utf8').replace(/<\/script/gi, '<\\/script');
 export function injectTheme(html: string, state: ThemeState, writable: boolean): string {
   const data=JSON.stringify({state,builtins,fonts:FONTS,writable}).replace(/</g,'\\u003c');
   const css=`<style>dialog#theme-settings,dialog#settings {background:var(--row);color:var(--text);border:1px solid var(--rule);max-width:calc(100vw - 24px);max-height:85vh;overflow:auto;min-width:0} .theme-controls {display:flex;flex-direction:column;gap:6px;padding:8px 0;background:var(--row);color:var(--text)} .theme-controls label {display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0;min-width:0} .theme-controls select,.theme-controls input,.theme-controls button,#theme-settings button {font:inherit;color:var(--text);background:var(--ink);border:1px solid var(--rule);border-radius:999px;padding:4px 10px;max-width:60%;min-width:0} .theme-controls input[type=color] {width:64px;height:28px;padding:2px} .theme-controls button {align-self:start} .theme-controls h3 {margin:4px 0} #theme-settings {width:360px} @media(max-width:480px){dialog#settings {min-width:0!important;width:calc(100vw - 24px)} .theme-controls select {max-width:55%}}</style>`;
-  const tag = `<script>window.__boardTheme=${data};${client}</script>`+css;
-  if (/<head(?:\s[^>]*)?>/i.test(html)) return html.replace(/<head(?:\s[^>]*)?>/i, m=>m+tag);
+  const tag = `<script>window.__boardTheme=${data};${client}</script>`+css+`<style>html:not([data-board-theme="Apetown"]) .arpe-lead{display:none}</style>`;
+  // The designer layout comes after the page's own styles so it wins; the theme picker switches it on and off.
+  const tail = `<style id="apetown-theme" media="${state.active === "Apetown" ? "all" : "not all"}">${layout}</style><script>${chrome}</script>`;
+  const withTail = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => tail + "</body>") : html + tail;
+  if (/<head(?:\s[^>]*)?>/i.test(withTail)) return withTail.replace(/<head(?:\s[^>]*)?>/i, m=>m+tag);
   // Some legacy renderers omit the explicit head. Insert only in full HTML documents, not fragments.
-  return html.replace(/<html(?:\s[^>]*)?>/i, m=>m+tag);
+  return withTail.replace(/<html(?:\s[^>]*)?>/i, m=>m+tag);
 }

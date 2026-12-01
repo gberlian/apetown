@@ -6,8 +6,11 @@
   const active = () => all().find(t => t.name === state.active) || boot.builtins[0];
   function apply() {
     for (const [k,v] of Object.entries(active().tokens)) document.documentElement.style.setProperty('--'+k,v);
+    document.documentElement.dataset.boardTheme = active().name;
+    const layout = document.getElementById('apetown-theme'); if (layout) layout.media = active().name === 'Apetown' ? 'all' : 'not all';
   }
   apply();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);
   window.addEventListener('storage', e => {
     if (e.key !== key || !e.newValue) return;
     try { state = JSON.parse(e.newValue); apply(); if (panel) render(); } catch (_) {}
@@ -50,7 +53,7 @@
     if(custom()) {
       button(editing?'Done editing':'Edit theme',()=>{editing=!editing;render();});
       button('Rename',()=>nameField('Name',state.active,v=>{custom().name=v;state.active=v;persist();render();}));
-      button('Delete',()=>{const name=state.active;state.themes=state.themes.filter(t=>t.name!==name);state.active='Dark';editing=false;persist('DELETE',{name});render();});
+      button('Delete',()=>{const name=state.active;state.themes=state.themes.filter(t=>t.name!==name);state.active=boot.builtins[0].name;editing=false;persist('DELETE',{name});render();});
     }
     if(editing && custom()) for(const [k,v] of Object.entries(custom().tokens)) {
       if(k==='font'||k==='document-font') {

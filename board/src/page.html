@@ -467,7 +467,7 @@ function strip(o) {
   return o ? meter("5h", o.fivePct, hhmm(o.fiveReset)) + meter("7d", o.sevenPct, day(o.sevenReset)) +
     fig("$" + Math.round(o.todayUsd), "today") + fig(o.calls.toLocaleString(), "calls") +
     fig(o.errorsHour, "errors last hour", o.errorsHour ? "bad" : "") + fig(o.live, "live", o.live ? "on" : "") +
-    `<nav><a href="/board/projects">Projects</a><a href="/board/sessions">Sessions</a><a href="/board/docs">docs</a><a href="/board/stats">stats</a><a href="/board/jobs">jobs</a><a href="/board/handoffs">handoffs</a><a href="/stream">stream</a><a href="/chat">chat</a><a href="${proxy}">requests</a></nav>` : "";
+    `<nav><a href="/board/projects">Projects</a><a href="/board/docs">docs</a><a href="/board/stats">stats</a><a href="/board/jobs">jobs</a><a href="/board/handoffs">handoffs</a><a href="/stream">stream</a><a href="/chat">chat</a><a href="${proxy}">requests</a></nav>` : "";
 }
 // Stopped keepers in red (heartbeat older than 12 min); nothing when all are alive.
 function keeperStrip(keepers) {
