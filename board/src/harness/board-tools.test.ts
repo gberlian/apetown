@@ -121,3 +121,19 @@ test("scratch is git-ignored; background jobs log and report their exit code; vi
   assert.ok(existsSync(v.attachments![0]!.path));
   assert.equal((await p.call("view_image", { path: "README.md" })).isError, true);
 });
+
+test("result_add writes a whole result that passes the RPM rules on an empty board", async () => {
+  const p = project();
+  writeFileSync(path.join(p.ray, "GOALS.md"), "# alpha\n\n**Ultimate Vision:** A clock.\n**Ultimate Purpose:** see the time.\n**Roles:** Builder.\n**Week of 2026-11-30:** done: none; crossed off: none; carried over: none.\n");
+  const r = await p.call("result_add", { title: "The clock page", result: "A page on this machine shows the current time and updates every second.", purpose: "see the time",
+    cards: JSON.stringify([{ text: "Serve the page", who: "session", duration: "30m" }, { text: "Tick every second", duration: "20m" }, { text: "Look at it on a phone", duration: "10m" }]),
+    check: "The page answers", checkLine: "http GET http://localhost:4123/ 200", now: "Nothing is built yet." });
+  assert.equal(r.isError, undefined, String(r.content));
+  const g = p.goals();
+  assert.match(g, /## 1\. The clock page\n- \*\*Result:\*\*/);
+  assert.match(g, /- \*\*Purpose:\*\* so that see the time/);
+  assert.match(g, /  - \[~\] \* Serve the page \(session, 30m\)\n  - \[ \] Tick every second \(session, 20m\)/);
+  assert.match(g, /  check: http GET http:\/\/localhost:4123\/ 200\n- \*\*Now:\*\* Nothing is built yet\.\n$/);
+  assert.match(String(r.content), /RPM check: all hard rules pass/);
+  assert.equal((await p.call("result_add", { title: "x", result: "y", purpose: "z", cards: "[]", check: "c", checkLine: "run bun test", now: "n" })).isError, true);
+});

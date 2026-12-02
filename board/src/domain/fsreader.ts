@@ -92,7 +92,7 @@ function readSlice(file: string, limit: number, prefixBytes = 0): Slice | null {
   } catch { return null; }
   finally { if (fd !== null) closeSync(fd); }
 }
-export function clearLogCache(): void { sliceCache.clear(); cachedBytes = 0; jobsMemo.clear(); }
+export function clearLogCache(): void { sliceCache.clear(); cachedBytes = 0; jobsMemo.clear(); signedCache.clear(); }
 /** Each listing stats and reads ~4 small files per job; on NTFS 1,350 jobs cost ~150 ms even with warm slices.
  * The board polls every 5 s, so one ray's job list is reused for JOBS_MEMO_MS (default 2 s; 0 turns it off). */
 // 1 Dec: 15 s on the live board (the board snapshot and project pages are rebuilt every 30 s at most); 2 s in tests.
@@ -178,8 +178,73 @@ export function readJobsForRay(ctx: DomainContext, ray: string): Job[] {
   if (JOBS_MEMO_MS <= 0) return scanJobsForRay(ctx, ray);
   const key = `${ctx.root}|${ray}`, hit = jobsMemo.get(key), now = Date.now();
   if (hit && now - hit.at < JOBS_MEMO_MS) return hit.jobs;
-  const jobs = scanJobsForRay(ctx, ray);
+  const jobs = SIGNED_SCAN ? signedScan(ctx, ray) : scanJobsForRay(ctx, ray);
   jobsMemo.set(key, { at: now, jobs });
+  return jobs;
+}
+// 2 Dec: rescanning every job of every legacy queue (10,000+ jobs, more than the 4,000-file slice cache holds, so
+// every log was re-read) blocked the board for seconds per build. A ray's queue is rescanned only when its
+// signature changes: the job files listed in its queue folders (a job added, moved or removed; folder mtimes are
+// useless, the keeper rewrites a heartbeat and state files every few seconds) and the files of its queued and
+// running jobs (written in place). Finished jobs never change in place; a full rescan still runs every hour. The
+// keeper log only supplies failure reasons, which are refreshed on their own. Ages come from stored times.
+const SIGNED_SCAN = process.env.NODE_ENV !== "test" && process.env.RAY_BOARD_SIGNED_SCAN !== "0";
+const FULL_RESCAN_MS = 60 * 60_000;
+type Timed = { job: Job; start: number | null; last: number | null };
+const signedCache = new Map<string, { sig: string; at: number; jobs: Timed[]; klog?: string }>();
+const statSig = (file: string): string => { try { const s = statSync(file); return `${s.mtimeMs}:${s.size}`; } catch { return "-"; } };
+function queueSignature(root: string, ray: string, live: Job[]): string {
+  const base = queueDir(root, ray), q = path.join(base, "queue");
+  const parts = [entries(base).filter((f) => /^(?:log-|reply-|zip-)/.test(f)).join("/"),
+    entries(q).filter((f) => /\.(?:txt|tries|prio|attach|zip)$/.test(f)).join("/"),
+    ...["running", "done", "failed", "cancelled"].map((s) => entries(path.join(q, s)).filter((f) => /\.(?:txt|zip)$/.test(f)).join("/"))];
+  for (const j of live) for (const f of [j.promptPath, path.join(base, `log-${j.name}.txt`), path.join(base, `reply-${j.name}.md`),
+    path.join(q, `${j.name}.tries`), path.join(q, `${j.name}.prio`), path.join(q, `${j.name}.attach`)]) parts.push(statSig(f));
+  return parts.join("|");
+}
+/** Failure reasons of failed jobs from the current keeper log (it changes far more often than the jobs). */
+function refreshReasons(root: string, ray: string, entry: { jobs: Timed[]; klog?: string }): void {
+  const file = path.join(queueDir(root, ray), "keeper.log"), sig = statSig(file);
+  if (entry.klog === sig) return;
+  entry.klog = sig;
+  const failure = keeperFailures(keeperLog(file)?.text ?? null);
+  for (const t of entry.jobs) if (t.job.state === "failed") {
+    const lastLogLine = t.job.lastLogLine;
+    t.job = { ...t.job, failureReason: failure.get(t.job.name) ?? (/^failed:\s*(.+)$/i.exec(lastLogLine ?? "")?.[1] ?? lastLogLine) };
+  }
+}
+/** The signed scans, to keep across a restart (the caller stores them; this module never writes). */
+export function exportJobScans(): Record<string, { sig: string; jobs: Timed[] }> {
+  return Object.fromEntries([...signedCache].map(([k, v]) => [k, { sig: v.sig, jobs: v.jobs }]));
+}
+/** Scans kept from the previous run; each is used only while its queue signature still matches. */
+export function importJobScans(saved: unknown): number {
+  if (!saved || typeof saved !== "object") return 0;
+  let n = 0;
+  for (const [k, v] of Object.entries(saved as Record<string, any>)) {
+    if (signedCache.has(k) || typeof v?.sig !== "string" || !Array.isArray(v?.jobs)) continue;
+    signedCache.set(k, { sig: v.sig, at: Date.now(), jobs: v.jobs }); n++;
+  }
+  return n;
+}
+function signedScan(ctx: DomainContext, ray: string): Job[] {
+  const key = `${ctx.root}|${ray}`, old = signedCache.get(key), wall = Date.now();
+  if (old && wall - old.at < FULL_RESCAN_MS) {
+    const live = old.jobs.filter((t) => t.job.state === "queued" || t.job.state === "running" || t.job.state === "dead").map((t) => t.job);
+    if (queueSignature(ctx.root, ray, live) === old.sig) {
+      refreshReasons(ctx.root, ray, old);
+      return old.jobs.map((t) => ({ ...t.job, ageMs: age(ctx.now, t.start), idleMs: age(ctx.now, Math.max(t.start ?? 0, t.last ?? 0) || null) }));
+    }
+  }
+  const jobs = scanJobsForRay(ctx, ray);
+  const base = queueDir(ctx.root, ray);
+  const timed = jobs.map((job) => {
+    const start = job.ageMs === null ? null : ctx.now - job.ageMs;
+    const last = job.logPath ? mtime(path.join(base, `log-${job.name}.txt`)) : null;
+    return { job, start, last };
+  });
+  const live = jobs.filter((j) => j.state === "queued" || j.state === "running" || j.state === "dead");
+  signedCache.set(key, { sig: queueSignature(ctx.root, ray, live), at: wall, jobs: timed, klog: statSig(path.join(base, "keeper.log")) });
   return jobs;
 }
 function scanJobsForRay(ctx: DomainContext, ray: string): Job[] {

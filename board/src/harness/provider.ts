@@ -23,15 +23,18 @@ export function readConfig(raysRoot: string, ray: string): HarnessConfig | null 
   try { const c = JSON.parse(readFileSync(f, "utf8")); return c.provider === "claude" || c.provider === "codex" ? c : null; } catch { return null; }
 }
 
+/** Demo fleet 2 Dec: jsx-ai sends max_tokens 4000 by default; a worker writing a report in one write_file call was cut
+ * off, the tool arrived with no arguments and the attempt wrote nothing. */
+const MAX_OUT = 32_000;
 /** Sets the process-wide jsx-ai settings for a Claude call and returns the call options. */
 export function callOptions(cfg: HarnessConfig): Record<string, unknown> {
   if (cfg.provider === "codex") return { runtime: "codex", provider: "openai", model: cfg.model || CODEX_DEFAULT };
   process.env.JSX_AI_PROMPT_CACHE = "1";
   if (cfg.auth === "apikey") { delete process.env.JSX_AI_ANTHROPIC_AUTH; delete process.env.JSX_AI_ANTHROPIC_BASE_URL;
-    return { model: cfg.model || CLAUDE_DEFAULT, apiKey: process.env.ANTHROPIC_API_KEY ?? "" }; }
+    return { model: cfg.model || CLAUDE_DEFAULT, apiKey: process.env.ANTHROPIC_API_KEY ?? "", maxTokens: MAX_OUT }; }
   process.env.JSX_AI_ANTHROPIC_AUTH = "claude-code";
   if (cfg.auth === "relay" && RELAY) process.env.JSX_AI_ANTHROPIC_BASE_URL = RELAY; else delete process.env.JSX_AI_ANTHROPIC_BASE_URL;
-  return { model: cfg.model || CLAUDE_DEFAULT, apiKey: "claude-code-login" };
+  return { model: cfg.model || CLAUDE_DEFAULT, apiKey: "claude-code-login", maxTokens: MAX_OUT };
 }
 
 export async function testConnection(cfg: HarnessConfig): Promise<Connection> {

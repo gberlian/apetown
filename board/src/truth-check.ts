@@ -2,18 +2,18 @@
 /** Independently corroborate board claims with the ray filesystem, keeper, and OS processes.
  * No imports are executed on CLI import; fixtures can exercise the exact comparison code.
  */
-import { execFile } from "node:child_process";
+import { execOff } from "./off-thread.ts";
 import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { loadConfig, demoRoot, type BoardConfig } from "./config.ts";
 import { parseCheckDeclaration } from "./checks.ts";
 import { parseGoals } from "./goals.ts";
 import { parseShelf, type ShelfSnapshot } from "./shelf-reader.ts";
 import type { Overview } from "./board.ts";
 
-const exec = promisify(execFile);
+// 2 Dec: started on a worker thread; a process start blocked the board's event loop up to 1.4 s.
+const exec = execOff;
 const VALID_RAY = /^[a-zA-Z0-9][\w.-]*$/;
 const AUTOMATIC_AGE = 30 * 60_000;
 const MANUAL_AGE = 24 * 60 * 60_000;

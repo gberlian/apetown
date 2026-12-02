@@ -900,7 +900,8 @@ function turnHtml(t) {
   const who = t.role === "owner" ? "you" : t.role === "peer" ? (t.from || "another session") : t.role === "system" ? "system" : "session";
   const tools = (t.tools || []).map((x) => `<div class="tool${x.ok === false ? " bad" : ""}">▸ <b>${esc(x.name)}</b> ${esc(x.description || "")}${x.result ? `<div class="res">${esc(x.result)}</div>` : ""}${x.location ? `<button type="button" class="chat-tool-read" data-location="${esc(JSON.stringify(x.location))}">Read</button>` : ""}</div>`).join("");
   const msg = t.text ? `<div class="msg">${t.role === "system" ? esc(t.text) : chatMd(t.text)}</div>` : "";
-  return `<div class="turn ${t.role}"><div class="who">${esc(who)} · ${esc(chatTime(t.at))}</div>${msg}${tools}${t.costLine ? `<div class="tool">${esc(t.costLine)}</div>` : ""}</div>`;
+  const stepTokens = (t.steps || []).filter((s) => s.usage).map((s) => `<div class="tool">step ${(s.index ?? 0) + 1} · ${s.usage.input} input · ${s.usage.cached} cached · ${s.usage.output} output</div>`).join("");
+  return `<div class="turn ${t.role}"><div class="who">${esc(who)} · ${esc(chatTime(t.at))}</div>${msg}${tools}${stepTokens}${t.costLine ? `<div class="tool">${esc(t.costLine)}</div>` : ""}</div>`;
 }
 async function chatFetch(ray, before) {
   const r = await fetch(`/api/rays/${encodeURIComponent(ray)}/chat?limit=200${before != null ? "&before=" + before : ""}`, { cache: "no-store" });

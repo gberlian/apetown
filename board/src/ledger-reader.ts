@@ -1,10 +1,10 @@
 /** Read-only view of the bridge's authoritative `ledger --json` output. */
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { execOff } from "./off-thread.ts";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { LedgerJob, LedgerState } from "./goals.ts";
-const execute = promisify(execFile);
+// 2 Dec: started on a worker thread; a process start blocked the board's event loop up to 1.4 s.
+const execute = execOff;
 const TTL_MS = 30_000;
 const STATES = new Set<LedgerState>(["failed", "done-zip-missing", "applied", "superseded", "unapplied-late", "done", "waiting", "queued", "dead", "stale", "sending", "running"]);
 export type LedgerSnapshot = { jobs: LedgerJob[]; error: string | null };

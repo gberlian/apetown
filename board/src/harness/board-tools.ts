@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { ask, readDecision, wait, type DecisionOption, type DecisionQuestion } from "../decisions.ts";
 import { sendNote } from "../ray-note.ts";
 import { enqueue } from "./inbox.ts";
+import { LOOPBACK } from "../project-port.ts";
 
 const fail = (m: string): never => { throw new Error(m); };
 const MARK: Record<string, string> = { open: " ", running: "~", done: "x", " ": " ", "~": "~", x: "x", "[ ]": " ", "[~]": "~", "[x]": "x" };
@@ -141,6 +142,36 @@ export async function cardAdd(root: string, a: { result: unknown; text: unknown;
   });
 }
 
+/** Demo fleet 2 Dec: a fresh planner spent 13 of 18 steps hand-writing result 1 in GOALS.md and fighting the RPM rules
+ * (field order, check line, plan shape). result_add writes a whole valid result in one call. */
+export async function resultAdd(root: string, a: { title: unknown; result: unknown; purpose: unknown; check: unknown; checkLine: unknown; now: unknown; cards: unknown }): Promise<string> {
+  const title = single(a.title, "title"), result = single(a.result, "result"), now = single(a.now, "now"), check = single(a.check, "check");
+  let purpose = single(a.purpose, "purpose");
+  if (!/^(because|so that)\b/i.test(purpose)) purpose = "so that " + purpose.replace(/^to\s+/i, "");
+  const checkLine = single(a.checkLine, "checkLine").replace(/^check:\s*/i, "");
+  if (!/^(run |http |file )/.test(checkLine)) fail(`checkLine must start with "run ", "http " or "file " (e.g. run bun test, http GET http://${LOOPBACK}:4123/ 200)`);
+  let cards: any[]; try { cards = typeof a.cards === "string" ? JSON.parse(a.cards) : a.cards as any[]; } catch { return fail("cards must be a JSON array"); }
+  if (!Array.isArray(cards) || cards.length < 3 || cards.length > 9) fail("cards: 3 to 9 cards, the first is the one running now");
+  const rows = cards.map((c, i) => {
+    const text = single(c?.text ?? c, `card ${i + 1} text`).replace(/^\[[ ~x]\]\s*/, "").replace(/^\* /, "");
+    const who = String(c?.who ?? "session"), dur = String(c?.duration ?? "30m");
+    if (!WHO.test(who)) fail(`card ${i + 1}: who must be session, sub-agent, handoff or owner`);
+    if (!DURATION.test(dur)) fail(`card ${i + 1}: duration must look like 20m, 2h, 1d`);
+    const must = c?.must === true || c?.must === "true" || (c?.must === undefined && i === 0);
+    return `  - [${i === 0 ? "~" : " "}] ${must ? "* " : ""}${/\([^()]*\)\s*$/.test(text) ? text : `${text} (${who}, ${dur})`}`;
+  });
+  const musts = rows.filter((r) => /\] \* /.test(r)).length;
+  if (musts > Math.floor(rows.length / 2)) fail(`at most half the cards may be musts (${musts} of ${rows.length})`);
+  return editGoals(root, (lines, goals, eol) => {
+    const n = Math.max(0, ...goals.map((g) => g.number)) + 1;
+    const block = ["", `## ${n}. ${title}`, `- **Result:** ${result}`, `- **Purpose:** ${purpose}`, "- **Plan:**", ...rows, `- **Check:** ${check}`, `  check: ${checkLine}`, `- **Now:** ${now}`];
+    while (lines.length && !lines.at(-1)!.text.trim()) lines.pop();
+    insert(lines, lines.length, block, eol);
+    if (lines.at(-1)) lines.at(-1)!.end = eol;
+    return `added result ${n}: ${title} with ${rows.length} cards (first running)`;
+  });
+}
+
 export async function cardMark(root: string, a: { result: unknown; card: unknown; mark: unknown; proof?: unknown }): Promise<string> {
   const mark = MARK[String(a.mark ?? "")] ?? fail("mark must be open, running or done");
   const proof = a.proof === undefined ? "" : String(a.proof).trim();
@@ -257,3 +288,15 @@ export const scratchDir = (root: string) => {
   return d;
 };
 export const isFile = (f: string) => { try { return statSync(f).isFile(); } catch { return false; } };
+
+/** Moves the card a task is linked to (its text starts with the task's card prefix), in whichever result holds it. */
+export async function markTaskCard(root: string, prefix: string, mark: "running" | "done" | "open", proof?: string): Promise<string> {
+  const file = goalsFile(root);
+  if (!existsSync(file)) fail("GOALS.md not found in the project folder");
+  const lines = linesOf(readFileSync(file, "utf8")), p = String(prefix).replace(/^\* /, "");
+  const hits = goalsOf(lines).filter((g) => { try { return planOf(lines, g).cards.some((c) => c.text.startsWith(p)); } catch { return false; } });
+  if (hits.length !== 1) fail(`card ${JSON.stringify(p)}: ${hits.length ? "in several results" : "not found"}`);
+  const card = planOf(lines, hits[0]!).cards.find((c) => c.text.startsWith(p))!;
+  if (card.mark === MARK[mark] && !proof) return `result ${hits[0]!.number}: card already [${card.mark}]`;
+  return cardMark(root, { result: hits[0]!.number, card: p, mark, proof });
+}

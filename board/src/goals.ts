@@ -19,6 +19,8 @@ export type Goal = {
   plan?: string;
   proofIssues?: string[];
   checkState: CheckState;
+  /** Owner 1 Dec: '- **Off:** yes' switches this result (a ray of attention) off: hidden on the board, no checks, no pickup. */
+  off?: boolean;
 };
 export type RayGoals = { ray: string; name: string; goals: Goal[] };
 export type LedgerState = "failed" | "done-zip-missing" | "applied" | "superseded" |
@@ -77,6 +79,7 @@ export function parseGoals(markdown: string, ray: string): RayGoals {
     }
     if (/^\s*#{1,3}\s/.test(line) || (!goal && line.trim())) { field = null; continue; }
     if (!goal) continue;
+    if (/^\s*[-*+]\s+\*\*Off:\*\*\s*(?:yes|true|on)\s*$/i.test(line)) { goal.off = true; field = null; continue; }
     // A machine-readable declaration is a Check continuation, not another Check label.
     if (field === "check" && /^\s+(?:[-*]\s+)?check:\s+\S/i.test(line)) {
       goal.checkDeclarations ??= [];

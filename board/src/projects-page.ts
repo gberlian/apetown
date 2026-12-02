@@ -54,6 +54,27 @@ dialog#dlg { width:min(560px, calc(100vw - 32px)); } dialog#dlg textarea { resiz
 dialog button:disabled { opacity:.45; cursor:default; }
 dialog .row { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; align-items:center; }
 .err { color:var(--hot); font-size:calc(13px * var(--font-scale)); flex:1; }
+/* Owner 2 Dec: one screen to start a project: what to build, why, which model answers, Create. */
+.onb { max-width:560px; margin:12vh auto 0; padding:0 16px; }
+dialog#dlg { width:min(560px, calc(100vw - 32px)); padding:20px 22px; } dialog#dlg .onb { margin:0; padding:0; max-width:none; }
+.onb h1 { font-size:calc(24px * var(--font-scale)); font-weight:600; margin:0 0 14px; }
+.onb textarea, .onb input { display:block; width:100%; box-sizing:border-box; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:6px; padding:9px 12px; font:inherit; }
+.onb textarea { font-size:calc(17px * var(--font-scale)); resize:vertical; min-height:3.2em; }
+.onb input[name=purpose] { margin-top:8px; }
+.onb-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-top:12px; color:var(--mute); font-size:calc(13px * var(--font-scale)); }
+.onb .onb-name { display:flex; align-items:center; gap:6px; margin:0; color:var(--mute); }
+.onb .onb-name input { width:200px; padding:3px 8px; font-size:calc(13px * var(--font-scale)); }
+.onb-prov { display:flex; gap:14px; flex:1; } .onb-prov span { white-space:nowrap; cursor:default; color:var(--mute); } .onb-prov i { font-style:normal; margin-left:4px; }
+.onb-prov .ok i { color:var(--done); } .onb-prov .no { color:var(--dim); } .onb-prov .no i { color:var(--hot); }
+.onb-prov span[data-pick] { cursor:pointer; } .onb-prov span[data-pick]:hover { color:var(--soft); } .onb-prov span.sel { color:var(--text); font-weight:600; }
+.onb-fix { color:var(--hot); }
+.onb .row { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; align-items:center; }
+.onb #create { background:var(--done); color:var(--ink); border:0; border-radius:6px; padding:7px 20px; font-weight:600; display:inline-flex; align-items:center; gap:8px; }
+.onb #create:disabled { opacity:.45; }
+.onb .spin { display:none; width:12px; height:12px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:onbspin .8s linear infinite; }
+.onb.busy .spin { display:inline-block; }
+@keyframes onbspin { to { transform:rotate(360deg); } }
+.onb:not(.in-dlg) #cancel { display:none; }
 /* project */
 .tabs { display:flex; gap:2px; overflow-x:auto; padding:0 12px; border-bottom:1px solid var(--rule); background:var(--row); scrollbar-width:thin; }
 .tabs a { padding:8px 10px; color:var(--mute); text-decoration:none; white-space:nowrap; border-bottom:2px solid transparent; }
@@ -73,6 +94,31 @@ html, body { overflow-x:hidden; }
 .chat header label { white-space:nowrap; } .chat.lib-on header label, .chat.lib-on #older { display:none; }
 .doc-sort { display:flex; gap:4px; margin:0 0 8px; } .doc-sort button[aria-pressed="true"] { color:var(--text); border-color:var(--done); }
 .side-lib { overflow-y:auto; padding:8px 12px; flex:1; min-height:0; }
+/* Owner 2 Dec: the shared places (Settings, Skills, Workers, Code, Services) sit top left, styled like the side tabs. */
+.proj[hidden], main.shared[hidden] { display:none !important; }
+nav.top .places { position:relative; display:flex; align-items:center; }
+nav.top .places-btn { display:none; background:transparent; border:0; color:var(--mute); font-size:calc(17px * var(--font-scale)); cursor:pointer; padding:2px 6px; } nav.top .places-btn:hover { color:var(--text); }
+nav.top .places-btn span { font-size:calc(14px * var(--font-scale)); color:var(--text); margin-left:8px; } nav.top .places-btn span:empty { display:none; }
+nav.top .places-list { display:flex; gap:2px; align-items:center; }
+nav.top .places-list a, nav.top .places-list button { white-space:nowrap; background:none; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--mute); font:inherit; font-size:calc(13px * var(--font-scale)); padding:4px 8px; cursor:pointer; text-decoration:none; }
+nav.top .places-list a:hover, nav.top .places-list button:hover { color:var(--text); } nav.top .places-list a[aria-current] { color:var(--text); border-bottom-color:var(--done); }
+nav.top .places-list i { font-style:normal; color:var(--hot); }
+main.shared { height:calc(100vh - 48px); }
+.shared-list { max-width:880px; margin:0 auto; padding:10px 18px 48px; height:100%; overflow-y:auto; box-sizing:border-box; }
+.shared-list h3.ray-h { margin:22px 0 4px; font-size:calc(14px * var(--font-scale)); font-weight:600; } .shared-list h3.ray-h:first-child { margin-top:6px; } .shared-list h3.ray-h a { color:var(--text); text-decoration:none; } .shared-list h3.ray-h a:hover { text-decoration:underline; }
+.shared-list .lrow .t small.used { color:var(--mute); } .shared-list .lrow .t small.used:empty { display:none; }
+.shared-list select { background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; max-width:60%; }
+.skills-for { display:block; margin:6px 0 10px; } .skills-for select { max-width:100%; }
+.role-add { display:flex; gap:6px; margin-top:22px; } .role-add input { flex:1; min-width:0; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; }
+.shared-list .repo { margin:8px 0 12px; } .shared-list .repo > b { color:var(--soft); font-weight:500; } .shared-list .srow { cursor:pointer; } .shared-list .more { margin-top:8px; }
+@media (max-width:600px) {
+  nav.top .places-btn { display:inline-block; }
+  nav.top .places-list { display:none; position:absolute; top:calc(100% + 6px); left:0; z-index:20; min-width:200px; flex-direction:column; align-items:stretch; background:var(--card); border:1px solid var(--rule); border-radius:6px; padding:4px; box-shadow:0 10px 30px var(--shadow); }
+  nav.top .places-list.open { display:flex; }
+  nav.top .places-list a, nav.top .places-list button { text-align:left; padding:8px 10px; border-bottom:0; border-radius:4px; font-size:calc(15px * var(--font-scale)); }
+  nav.top .places-list a[aria-current] { background:var(--row); }
+  main.shared { height:auto; } .shared-list { height:auto; padding:8px 16px 40px; }
+}
 .chat-log { overflow-y:auto; padding:8px 12px; flex:1; min-height:0; }
 .lean-reply { padding:8px 12px; border-top:1px solid var(--rule); max-height:30%; overflow-y:auto; }
 .lean-reply p { margin:0 0 6px; white-space:pre-wrap; }
@@ -105,7 +151,41 @@ html, body { overflow-x:hidden; }
 .turn .tool { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:pre-wrap; overflow-wrap:anywhere; }
 .turn .tool[data-read-tool] { cursor:pointer; border-radius:4px; } .turn .tool[data-read-tool]:hover { color:var(--text); } .turn .tool[data-read-tool]:focus-visible { outline:2px solid var(--done); outline-offset:1px; }
 .turn .tool.bad { color:var(--fail, #e5484d); } .turn .res { display:none; }
-.chat-log:not(.sys) .turn:not(.break):not(:has(.msg)):not(:has(.ev)) { display:none; }
+.turn .tree { margin-top:4px; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
+.turn .tree summary, .turn .tstep summary { cursor:pointer; list-style:none; width:fit-content; } .turn .tree summary::-webkit-details-marker, .turn .tstep summary::-webkit-details-marker { display:none; }
+.turn .tree summary::before, .turn .tstep summary::before { content:"▸"; display:inline-block; width:12px; color:var(--dim); } .turn .tree[open] > summary::before, .turn .tstep[open] > summary::before { content:"▾"; }
+.turn .tree summary:hover, .turn .tstep summary:hover { color:var(--text); } .turn .tree .bad { color:var(--fail, #e5484d); }
+.turn .tsteps { margin:2px 0 0 5px; padding-left:10px; border-left:1px solid var(--rule); } .turn .tstep .trow { margin-left:12px; }
+.turn .trow { display:flex; gap:10px; padding:1px 0 1px 12px; white-space:nowrap; } .turn .tstep { padding:1px 0; }
+.turn .trow .tt { overflow:hidden; text-overflow:ellipsis; color:var(--text); flex:0 1 auto; } .turn .trow.bad .tt { color:var(--fail, #e5484d); }
+.turn .trow .tg { overflow:hidden; text-overflow:ellipsis; color:var(--dim); flex:1 1 0; min-width:0; }
+@media (max-width: 600px) { .turn .trow { flex-wrap:wrap; row-gap:0; } .turn .trow .tt { flex:1 1 auto; max-width:calc(100% - 56px); } .turn .trow .tg { order:3; flex-basis:100%; } } .turn .trow .tm2 { margin-left:auto; color:var(--dim); font-variant-numeric:tabular-nums; flex:none; }
+.turn .facts { display:flex; flex-wrap:wrap; gap:2px 14px; margin-top:4px; font-size:calc(12px * var(--font-scale)); color:var(--soft); }
+.turn .facts i { font-style:normal; color:var(--dim); } .turn .facts a { color:var(--soft); text-decoration:none; } .turn .facts a:hover { color:var(--text); text-decoration:underline; } .turn .facts .ok { color:var(--done); }
+.chat-log:not(.sys) .turn:not(.break):not(:has(.msg)):not(:has(.ev)):not(:has(.tree)):not(:has(.dq)) { display:none; }
+/* Owner 2 Dec: a decision the session asks sits right under its answer, answerable there. */
+.dq { margin:8px 0 2px; padding:10px 12px; border:1px solid var(--rule); border-radius:8px; background:var(--ink); font-size:calc(13px * var(--font-scale)); }
+.dq b { display:block; font-weight:600; color:var(--text); }
+.dq p { margin:3px 0 0; color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; }
+.dq .dq-opts { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.dq .dq-opts button { border:1px solid var(--rule); border-radius:6px; background:transparent; color:var(--text); padding:5px 12px; font:inherit; cursor:pointer; text-align:left; }
+.dq .dq-opts button:hover:not(:disabled) { border-color:var(--done); }
+.dq .dq-opts button small { display:block; color:var(--mute); font-size:calc(11px * var(--font-scale)); }
+.dq .dq-opts button:disabled { cursor:default; color:var(--dim); }
+.dq .dq-opts button.on { border-color:var(--done); color:var(--text); background:color-mix(in srgb, var(--done) 12%, transparent); }
+.dq textarea { display:block; width:100%; box-sizing:border-box; margin-top:8px; resize:vertical; background:var(--row); color:var(--text); border:1px solid var(--rule); border-radius:6px; padding:6px 10px; font:inherit; }
+.dq .dq-bar { display:flex; align-items:center; gap:10px; margin-top:8px; } .dq .dq-bar output { flex:1; color:var(--hot); } .dq .dq-bar output:empty { display:none; }
+.dq .dq-bar button { border:0; border-radius:6px; padding:5px 14px; background:var(--done); color:var(--ink); font-weight:600; cursor:pointer; margin-left:auto; }
+.dq .dq-bar button:disabled { opacity:.5; }
+.dq fieldset { border:0; padding:0; margin:8px 0 0; min-width:0; } .dq legend { padding:0; color:var(--text); }
+.dq .question-option { display:flex; gap:8px; align-items:flex-start; padding:5px 10px; margin:4px 0; border:1px solid var(--rule); border-radius:6px; color:var(--soft); cursor:pointer; }
+.dq .question-option:has(input:checked) { border-color:var(--done); color:var(--text); }
+.dq .question-option input { accent-color:var(--done); margin:3px 0 0; } .dq .question-option small { display:block; color:var(--mute); }
+.dq.answered { padding:6px 12px; } .dq.answered > p:not(.dq-chose) { display:none; } .dq .dq-chose { color:var(--busy); }
+.ex:not(.open) .dq.answered { display:none; }
+.dq.flash { border-color:var(--busy); }
+.chat-opts #dq-wait { display:block; width:100%; margin:6px 0 2px; padding:6px; color:var(--busy); border:1px solid var(--rule); border-radius:4px; background:transparent; cursor:pointer; font:inherit; }
+.chat-opts #dq-wait:hover { color:var(--text); } .chat-opts #dq-wait[hidden] { display:none; }
 .turn.break { display:flex; align-items:center; gap:10px; color:var(--dim); font-size:calc(12px * var(--font-scale)); margin:14px 0; border:0; }
 .turn.break::before, .turn.break::after { content:""; flex:1; border-top:1px solid var(--rule); }
 .chat-log:not(.sys) .turn.system, .chat-log:not(.sys) .turn .tool { display:none; }
@@ -117,8 +197,8 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 .docs { display:flex; flex-wrap:wrap; gap:4px 28px; margin:10px 0 4px; padding-left:22px; font-size:calc(13px * var(--font-scale)); }
 .docs a { color:var(--done); text-decoration:none; } .docs a:hover { text-decoration:underline; }
 .result { margin-top:18px; padding:12px 14px 14px; background:var(--row); border:1px solid var(--rule); border-radius:6px; }
-.hide-item { font-size:calc(12px * var(--font-scale)); padding:0 5px; }
-.hidden-items { margin:8px 0; color:var(--soft); } .hidden-items div { margin:4px 0; }
+
+.hidden-items { margin:8px 0; color:var(--soft); } .hidden-items div { margin:4px 0; } .rhead .ray-sw { margin-left:8px; } .ray-off { padding:8px 0; color:var(--soft); } .ray-off .num { color:var(--mute); margin-right:6px; }
 .result.dragging { opacity:.4; } .result.drop { border-color:var(--busy); }
 .rhead { display:flex; gap:10px; align-items:baseline; }
 .rhead .num { color:var(--busy); font-weight:600; white-space:nowrap;  }
@@ -137,7 +217,6 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 
 .col.done .card .t { color:var(--soft); }
 .card .t { display:block; }
-.card .hs { display:block; margin-top:3px; color:var(--mute); font-size:calc(12px * var(--font-scale)); font-weight:400; }
 @media (max-width:600px) { .rhead { flex-wrap:wrap; row-gap:2px; } .rhead .title { flex-basis:100%; order:9; } .rhead .count { margin-left:auto; } }
 .card .m { display:flex; gap:6px; color:var(--mute); font-size:calc(12px * var(--font-scale)); margin-top:2px; }
 .card .must { color:var(--busy); margin-right:4px; }
@@ -159,6 +238,8 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 .chat-compose:focus-within { border-color:var(--mute); }
 .chat-compose textarea { display:block; width:100%; box-sizing:border-box; resize:none; font:inherit; font-size:calc(15px * var(--font-scale)); background:transparent; color:var(--text); border:0; outline:0; padding:10px 12px 4px; min-height:56px; max-height:40vh; }
 .compose-bar { display:flex; align-items:center; gap:4px; padding:4px 8px 8px; }
+.compose-bar output#chat-status { flex:1; min-width:0; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:right; padding:0 6px; }
+.compose-bar output#chat-status.err { color:var(--warn, #e0a050); }
 .compose-bar output { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:calc(12px * var(--font-scale)); color:var(--mute); padding:0 6px; }
 .compose-bar button#chat-send { border:0; border-radius:6px; padding:5px 14px; background:var(--done); color:var(--ink); font:inherit; font-weight:600; cursor:pointer; }
 .compose-bar button#chat-send:disabled { opacity:.5; }
@@ -178,9 +259,8 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 .pick-menu { position:absolute; top:calc(100% + 6px); left:0; z-index:20; min-width:220px; max-height:70vh; overflow:auto; background:var(--card); border:1px solid var(--rule); border-radius:6px; padding:4px; box-shadow:0 10px 30px var(--shadow); }
 .pick-menu a { display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:4px; color:var(--soft); text-decoration:none; }
 .pick-menu a:hover, .pick-menu a.on { background:var(--row); color:var(--text); } .pick-menu hr { border:0; border-top:1px solid var(--rule); margin:4px 0; }
-nav.top .navbtn { background:transparent; border:1px solid var(--rule); color:var(--soft); font:inherit; font-size:calc(13px * var(--font-scale)); border-radius:4px; padding:2px 9px; cursor:pointer; } nav.top .navbtn:hover { color:var(--text); }
+nav.top .navbtn, .quiet { display:inline-block; text-decoration:none; background:transparent; border:1px solid var(--rule); color:var(--soft); font:inherit; font-size:calc(13px * var(--font-scale)); border-radius:4px; padding:2px 9px; cursor:pointer; } nav.top .navbtn:hover, .quiet:hover { color:var(--text); }
 .usage table { border-collapse:collapse; width:100%; font-size:calc(13px * var(--font-scale)); } .usage td, .usage th { text-align:left; padding:3px 8px 3px 0; border-bottom:1px solid var(--rule); white-space:nowrap; } .usage th { color:var(--mute); font-weight:500; } .usage .big { font-size:calc(26px * var(--font-scale)); font-weight:600; } .usage .ctxbar { display:flex; width:100%; height:14px; border-radius:3px; overflow:hidden; margin:6px 0 2px; background:var(--rule); } .usage .ctxbar i { display:block; height:100%; } .usage .miss { color:var(--hot); } .usage p { color:var(--soft); }
-nav.top .gear { background:transparent; border:0; color:var(--mute); font-size:calc(17px * var(--font-scale)); cursor:pointer; padding:2px 6px; } nav.top .gear:hover { color:var(--text); }
 dialog#settings { min-width:320px; } dialog#settings label { display:flex; justify-content:space-between; align-items:center; gap:16px; margin:10px 0; color:var(--soft); }
 dialog#settings input { width:72px; } dialog#settings input[type=text] { width:180px; } dialog#settings .counts { color:var(--mute); font-size:calc(13px * var(--font-scale)); }
 details.result > summary, details.lib > summary { list-style:none; cursor:pointer; } details.result > summary::-webkit-details-marker, details.lib > summary::-webkit-details-marker { display:none; }
@@ -194,12 +274,20 @@ details.lib > summary span { color:var(--mute); font-weight:400; font-size:calc(
 .pcard h2 { font-size:calc(19px * var(--font-scale)); line-height:1.3; margin:0 0 4px; } .pcard .ctx { color:var(--mute); font-size:calc(13px * var(--font-scale)); margin-bottom:14px; }
 .pcard .plinks { list-style:none; padding:0; margin:6px 0 14px; } .pcard .plinks li { padding:4px 0; border-bottom:1px solid var(--rule); } .pcard .plinks a { color:var(--done); text-decoration:none; }
 .pcard .flist { list-style:none; padding:0; margin:4px 0 12px; font-size:calc(13px * var(--font-scale)); } .pcard .flist li { padding:4px 0; border-bottom:1px solid var(--rule); overflow-wrap:anywhere; } .pcard .flist a { color:var(--done); text-decoration:none; } .pcard .flist .thumb { display:block; margin-top:6px; } .pcard .flist .thumb img { max-width:100%; max-height:220px; border:1px solid var(--rule); border-radius:4px; }
-.pcard .pview.data { background:transparent; border:1px solid var(--rule); padding:10px 12px; color:var(--text); } .dvh { margin:0 0 8px; color:var(--soft); font-size:calc(13px * var(--font-scale)); } .dvc { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px 20px; margin-bottom:10px; } .dvf { margin:0; } .dvf figcaption { font-size:calc(12px * var(--font-scale)); color:var(--soft); margin-bottom:4px; } .dvf svg { display:block; overflow:visible; } .dvb { fill:var(--done); opacity:.75; } .dvl, .dvn { font-size:calc(10px * var(--font-scale)); fill:var(--soft); } .dvt { overflow-x:auto; } .dvt table { border-collapse:collapse; font-size:calc(12px * var(--font-scale)); width:100%; } .dvt th, .dvt td { text-align:left; padding:3px 8px 3px 0; border-bottom:1px solid var(--rule); white-space:nowrap; } .dvt th { color:var(--soft); font-weight:500; }
 .turn .msg.clamp { display:-webkit-box; -webkit-line-clamp:5; -webkit-box-orient:vertical; overflow:hidden; } .turn .more { display:inline-block; margin-top:2px; font-size:calc(12px * var(--font-scale)); color:var(--done); } .turn .msg.clamp + .tool { } .turn:has(.msg.clamp) .more { }
 .pcard .pview { display:block; width:100%; margin:8px 0 14px; border:1px solid var(--rule); border-radius:4px; background:var(--paper); } .pcard img.pview, .pcard a.pview img { max-width:100%; display:block; } .pcard a.pview { border:0; background:none; } .pcard iframe.pview.pdf { height:70vh; } .pcard iframe.pview.doc { height:55vh; }
 .pcard h3 { font-size:calc(13px * var(--font-scale)); color:var(--mute); font-weight:500; margin:16px 0 4px; }
 .card.failed { border-color:var(--hot); }
 .card .fail { color:var(--hot); font-size:calc(12px * var(--font-scale)); margin-top:3px; display:block; }
+.pg { font-size:calc(13px * var(--font-scale)); line-height:1.5; max-height:62vh; overflow:auto; }
+.pg p { margin:6px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.pg .tool { color:var(--busy); font-family:ui-monospace,monospace; font-size:calc(12px * var(--font-scale)); overflow-wrap:anywhere; margin:4px 0 0; }
+.pg .out { color:var(--mute); font-family:ui-monospace,monospace; font-size:calc(11px * var(--font-scale)); white-space:pre-wrap; overflow-wrap:anywhere; max-height:5.5em; overflow:hidden; margin:0 0 4px 12px; }
+.pg .st { color:var(--soft); font-size:calc(12px * var(--font-scale)); margin:8px 0 2px; }
+.pg pre { white-space:pre-wrap; overflow-wrap:anywhere; border-left:2px solid var(--rule); padding-left:8px; }
+.pg pre.pass { border-color:var(--done); } .pg pre.fail, .pg .err { border-color:var(--hot); color:var(--hot); }
+.roles .lrow select { background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; max-width:60%; }
+.roles form { display:flex; gap:6px; margin-top:10px; } .roles form input { flex:1; min-width:0; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; }
 .card .fail b { font-weight:500; background:var(--hot); color:var(--ink); border-radius:3px; padding:0 4px; margin-right:4px; }
 .job .fr { color:var(--hot); font-size:calc(13px * var(--font-scale)); }
 .card .j.live::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--busy); margin-right:4px; vertical-align:1px; }
@@ -214,30 +302,33 @@ aside.panel.card-modal { width:min(1040px, calc(100vw - 32px)); }
 .panel.card-modal .close { position:sticky; top:0; z-index:3; background:var(--row); }
 .card-files { display:flex; flex-wrap:wrap; gap:6px 14px; margin:10px 0; } .card-files a, .card-files span { color:var(--soft); }
 /* Focus follows the selected tab, whose underline already shows it; the ring boxed the first tab on every open. */
-.card-tabs button:focus-visible { outline:none; color:var(--text); } .card-tab-pane pre { font-weight:400; }
-.card-tab-pane[hidden] { display:none; } .card-tab-pane { min-width:0; overflow-wrap:anywhere; }
-.card-frame { width:100%; height:65vh; border:1px solid var(--rule); background:var(--ink); }
-.pcard .pview.mdoc { background:var(--ink); color:var(--text); }
-.tab-path { margin:4px 0 8px; color:var(--done); overflow-wrap:anywhere; }
+.card-tabs button:focus-visible { outline:none; color:var(--text); }
 .card-proof,.check-output { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--ink); padding:8px; margin:4px 0 12px; font-size:calc(12px * var(--font-scale)); }
-.card-code { overflow:auto; background:var(--ink); border:1px solid var(--rule); padding:6px 0; font:calc(12px * var(--font-scale))/1.55 monospace; max-height:65vh; }
-.code-line { display:flex; white-space:pre; min-width:max-content; } .line-no { color:var(--mute); text-align:right; min-width:4ch; margin-right:12px; user-select:none; } .code-line code { padding-right:12px; }
-.syntax-keyword { color:var(--syntax-keyword); } .syntax-string { color:var(--syntax-string); } .syntax-number { color:var(--syntax-number); } .syntax-comment { color:var(--syntax-comment); }
-.check-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; } .check-row time { color:var(--mute); } .check-row button { margin-left:auto; } .check-state.running { color:var(--busy); } .check-state.pass, .check-state.fail { text-transform:uppercase; } .check-state.pass { color:var(--done); } .check-state.fail { color:var(--hot); } .check-state.stale { color:var(--busy); } .check-message { color:var(--soft); margin:6px 0; } .check-acceptance { white-space:pre-wrap; }
-@media(max-width:480px) { aside.panel.card-modal { top:2vh; width:calc(100vw - 12px); max-height:96vh; padding:10px; } .card-tabs button { max-width:180px; padding:7px 8px; } .card-frame { height:68vh; } }
+.check-state.pass { color:var(--done); } .check-state.fail { color:var(--hot); } .card-proof-text { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--soft); margin:4px 0 8px; }
+.pcard details.fold > summary { cursor:pointer; color:var(--soft); overflow-wrap:anywhere; } .pcard details.fold[open] > summary { color:var(--mute); }
+@media(max-width:480px) { aside.panel.card-modal { top:2vh; width:calc(100vw - 12px); max-height:96vh; padding:10px; } .card-tabs button { max-width:180px; padding:7px 8px; } }
 aside.panel.wide { width:min(1040px, calc(100vw - 32px)); }
 aside.panel { position:fixed; top:5vh; left:50%; transform:translateX(-50%); width:min(760px, calc(100vw - 32px)); max-height:90vh; background:var(--row); border:1px solid var(--rule);
   overflow-y:auto; padding:12px 16px 24px; z-index:30; box-shadow:0 20px 60px var(--panel-heavy-shadow); }
 aside.panel[hidden], #pveil[hidden] { display:none; }
 #pveil { position:fixed; inset:0; background:var(--panel-veil); z-index:29; }
 .flag { display:inline-block; min-width:16px; padding:0 4px; margin-left:6px; font-size:calc(12px * var(--font-scale)); font-weight:700; line-height:16px; text-align:center; cursor:help; }
-.card .outs { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; margin-top:6px; } .card .outs i { font-style:normal; font-size:calc(11px * var(--font-scale)); color:var(--done); border:1px solid var(--rule); border-radius:3px; padding:0 5px; }
-.card .outs i { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.card .outs .who, .card .outs .duration { color:var(--soft); } .card .outs .shared { color:var(--busy); }
 .pcard .mdoc { background:transparent; border:1px solid var(--rule); padding:12px 18px; max-height:60vh; overflow:auto; } .flag.decision-wait { color:var(--busy); }
 .card .flag { float:right; margin:1px 0 0 6px; }
 .side-tabs button, .tabs a { border-radius:0; }
 .chat-opts { padding:0 12px; }
+.side-lib h3 { margin:14px 0 4px; font-size:calc(12px * var(--font-scale)); font-weight:600; color:var(--mute); } .side-lib h3:first-child, .side-lib .roles h3:first-child { margin-top:4px; }
+.lrow .t small { display:block; color:var(--dim); font-size:calc(12px * var(--font-scale)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .lrow .t { flex:1; min-width:0; overflow:hidden; } .lrow time { white-space:nowrap; }
+.roles .lrow .t small, .trow .t small, .hrow .t small { display:inline; }
+.srow .hs { font-size:calc(12px * var(--font-scale)); white-space:nowrap; } .srow.up .hs { color:var(--done); } .srow.bad .hs { color:var(--hot); } .srow a.addr { color:var(--mute); font-size:calc(12px * var(--font-scale)); text-decoration:none; } .srow a.addr:hover { color:var(--text); }
+.fold { display:grid; grid-template-columns:1fr auto; column-gap:12px; padding:7px 0; border-bottom:1px solid var(--rule); color:var(--soft); text-decoration:none; } .fold:hover .ft { color:var(--text); }
+.fold .ft { color:var(--text); font-weight:500; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .fold .ft i { font-style:normal; color:var(--dim); font-weight:400; font-size:calc(12px * var(--font-scale)); margin-left:8px; }
+.fold time { color:var(--dim); font-size:calc(12px * var(--font-scale)); white-space:nowrap; } .fold p { grid-column:1 / -1; margin:2px 0 0; color:var(--mute); font-size:calc(13px * var(--font-scale)); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+.side-lib .more { margin-top:10px; } #settings-board label[hidden] { display:none; } #settings-provider .hs.ok { color:var(--done); } #settings-provider .hs.no { color:var(--hot); } #settings-provider .row { justify-content:flex-start; margin-top:8px; } #settings-board .theme-controls > h3 { display:none; } p.err:empty { display:none; }
+.trow { cursor:pointer; } .trow .hs { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:nowrap; } .trow.bad .hs, .lrow.bad .hs { color:var(--hot); } .trow.live .hs { color:var(--done); }
+.sk { cursor:pointer; align-items:center; } .sk input { appearance:none; flex:none; width:30px; height:16px; border-radius:8px; background:var(--rule); position:relative; cursor:pointer; margin:0; } .sk input::after { content:""; position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:50%; background:var(--soft); transition:left .15s; } .sk input:checked { background:var(--done); } .sk input:checked::after { left:16px; background:var(--ink); } .sk input:disabled { opacity:.5; cursor:default; }
+dialog#settings { max-height:88vh; overflow-y:auto; } dialog#settings h3 { margin:18px 0 4px; } dialog#settings h4 { margin:10px 0 2px; color:var(--mute); font-weight:600; font-size:calc(12px * var(--font-scale)); } dialog#settings .set-list label.lrow { margin:0; }
+dialog#settings .set-list select { background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; max-width:60%; } dialog#settings .set-list input:not([type=checkbox]) { width:auto; } dialog#settings .sk input { width:30px; }
 .hrow { cursor:pointer; } .hrow .hs { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:nowrap; } .hrow.bad .hs { color:var(--hot); } .hrow.ok .hs { color:var(--done); }
 .chat-opts #older { display:block; width:100%; margin:6px 0 2px; padding:6px; color:var(--soft); border:1px solid var(--rule); border-radius:4px; background:transparent; }
 .chat-opts #older:hover { background:var(--row); color:var(--text); }
@@ -272,6 +363,7 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
 .pdoc .board-document { overflow-wrap:anywhere; padding:12px 4px 40px; } .msgdoc .board-document { font-size:calc(15px * var(--font-scale)); line-height:1.55; }
 .card .decision-wait { color:var(--busy); }
 .card .decision-answer, .card-decision .decision-answer { color:var(--done); overflow-wrap:anywhere; }
+.decision-chosen { margin:8px 0 0; } .decision-chosen dt { color:var(--mute); font-size:calc(13px * var(--font-scale)); margin-top:10px; overflow-wrap:anywhere; } .decision-chosen dd { margin:2px 0 0; color:var(--text); overflow-wrap:anywhere; }
 /* Owner 1 Dec "looks terrible": the decision reads like a short form; no nested boxes, one question after another. */
 .card-decision { margin:4px 0 0; overflow-wrap:anywhere; color:var(--text); }
 .card-decision h3 { font-size:calc(19px * var(--font-scale)); font-weight:600; color:var(--text); margin:0 40px 6px 0; line-height:1.3; }
@@ -322,25 +414,27 @@ async function post(url, body) {
 
 export function projectsPage(token = ""): string {
   return `${HEAD("Projects")}<body>
-<nav class="top"><a href="/board/projects">Projects</a><a href="/board/all">all</a><a href="/board/docs">docs</a><a href="/board/decisions">decisions</a><a href="/board/sharing">sharing</a><a href="/board/stats">stats</a><span class="grow"></span><span class="tabs" id="fleet" hidden title="ChatGPT chats the whole machine runs at once"><button type="button" data-d="-1" aria-label="fewer">−</button><b id="fleet-n">–</b> chats<button type="button" data-d="1" aria-label="more">+</button><i id="fleet-status"></i></span><button id="new" hidden>New project</button></nav>
+<nav class="top"><a href="/board/projects">Projects</a><a href="/board/all">all</a><a href="/board/docs">docs</a><a href="/board/decisions">decisions</a><a href="/board/sharing">sharing</a><a href="/board/stats">stats</a><span class="grow"></span><button id="new" hidden>New project</button></nav>
 <main class="list" id="list"></main>
-<section style="padding:12px 18px"><a href="/board/sharing">Share / connect a company</a><div id="connected-companies"></div></section>
-<dialog id="dlg"><form id="form" method="dialog">
-<label>1. Name</label><input name="name" required pattern="[a-z0-9][a-z0-9\\-]*" maxlength="64" autocomplete="off">
-<label>2. Vision</label><textarea name="vision" required maxlength="8000" rows="6" placeholder="What you want to build, in your own words"></textarea>
-<label>3. Purpose</label><textarea name="purpose" maxlength="4000" rows="3" placeholder="Why it matters"></textarea>
-<label>4. Agent</label><div class="seg" role="radiogroup"><label><input type="radio" name="provider" value="claude" checked> Claude</label><label><input type="radio" name="provider" value="codex"> Codex</label></div>
-<div><button type="button" id="test-connection">Test connection</button> <output id="connection" aria-live="polite"></output></div>
-<div class="row"><span class="err" id="err" aria-live="polite"></span><button type="button" id="cancel">Cancel</button><button type="submit" id="create">Create</button></div>
-</form></dialog>
+<section style="padding:12px 18px"><a class="quiet" href="/board/sharing">Share / connect a company</a><div id="connected-companies"></div></section>
+<dialog id="dlg"></dialog>
+<section class="onb" id="onb" hidden><form id="form" autocomplete="off">
+<h1>What do you want to build?</h1>
+<textarea name="mission" id="onb-mission" rows="2" maxlength="500" required aria-label="What do you want to build?" placeholder="One sentence"></textarea>
+<input name="purpose" maxlength="500" aria-label="Why" placeholder="Why (optional)">
+<div class="onb-meta"><label class="onb-name">Name <input name="name" required pattern="[a-z0-9][a-z0-9\\-]*" maxlength="64" spellcheck="false"></label>
+<span class="onb-prov" id="onb-prov" aria-live="polite"></span><a class="onb-fix" id="onb-fix" href="/board/connect" target="_blank" rel="noopener" hidden>Fix</a></div>
+<div class="row"><span class="err" id="err" aria-live="polite"></span><button type="button" id="cancel">Cancel</button><button type="submit" id="create" disabled><span class="spin" aria-hidden="true"></span>Create</button></div>
+</form></section>
 <script>${SHARED_JS}
 const list = document.getElementById("list"), open = new Set();
 async function load() {
   const d = await (await fetch("/api/board/projects", { cache: "no-store" })).json();
   document.getElementById("new").hidden = !d.editEnabled;
-  const fleet = document.getElementById("fleet");
-  fleet.hidden = !d.fleetLimit;
-  if (!fleet.dataset.dirty && d.fleetLimit) document.getElementById("fleet-n").textContent = d.fleetLimit;
+  taken = new Set(d.projects.map((p) => p.ray));
+  // Owner 2 Dec: a board with no projects opens on the new-project screen itself.
+  if (!d.projects.length && d.editEnabled) { list.innerHTML = ""; if (onb.hidden || onb.classList.contains("in-dlg")) showOnboard(false); return; }
+  if (!onb.classList.contains("in-dlg") && !onb.hidden) { onb.hidden = true; }
   list.innerHTML = d.projects.map((p) => '<div class="prow ' + p.session + (p.running ? "" : " stopped") + '" data-ray="' + esc(p.ray) + '">' +
     '<button class="caret" data-more="' + esc(p.ray) + '" aria-label="expand">' + (open.has(p.ray) ? "▾" : "▸") + '</button>' +
     '<span class="name"><span class="dot ' + p.session + '"></span> ' + esc(p.ray) + '</span>' +
@@ -355,67 +449,79 @@ list.addEventListener("click", (e) => {
   const row = e.target.closest(".prow");
   if (row) location.href = "/board/p/" + encodeURIComponent(row.dataset.ray);
 });
-const dlg = document.getElementById("dlg"), form = document.getElementById("form");
-const connection = document.getElementById("connection"), create = document.getElementById("create"), test = document.getElementById("test-connection"), err = document.getElementById("err");
-const provider = form.elements.provider;
-let tested = null, revision = 0, creating = false;
-const payload = () => Object.fromEntries(new FormData(form));
-// The agent signs in with the machine's own Claude Code or Codex login; Create tests the connection first if needed.
-function invalidate() { revision++; tested = null; connection.textContent = ""; err.textContent = ""; }
-form.addEventListener("input", invalidate);
-form.addEventListener("change", invalidate);
+const dlg = document.getElementById("dlg"), form = document.getElementById("form"), onb = document.getElementById("onb");
+const create = document.getElementById("create"), err = document.getElementById("err"), provEl = document.getElementById("onb-prov"), fixEl = document.getElementById("onb-fix");
+const missionEl = form.elements.mission, nameEl = form.elements.name;
+let providers = null, pick = null, creating = false, nameTouched = false, taken = new Set(), probing = false;
+const STOP = new Set("a an the to for of and or in on at with my our your we i me that this which build make create want app tool".split(" "));
+// The folder name comes from the sentence: its first few meaningful words, lowercase, joined by dashes.
+function slug(text) {
+  const words = String(text).toLowerCase().replace(/[^a-z0-9\\s-]/g, " ").split(/\\s+/).filter(Boolean);
+  const keep = words.filter((w) => !STOP.has(w)); const pickW = (keep.length ? keep : words).slice(0, 3);
+  let base = pickW.join("-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "";
+  if (!base) return ""; let name = base, n = 2; while (taken.has(name)) name = base + "-" + n++; return name;
+}
+function ready() { create.disabled = creating || !pick || !missionEl.value.trim() || !nameEl.value || !nameEl.checkValidity(); }
+missionEl.addEventListener("input", () => { if (!nameTouched) nameEl.value = slug(missionEl.value); err.textContent = ""; ready(); });
+missionEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!create.disabled) form.requestSubmit(); } });
+nameEl.addEventListener("input", () => { nameTouched = !!nameEl.value; err.textContent = ""; ready(); });
+form.addEventListener("input", ready);
+function drawProviders() {
+  if (!providers) { provEl.innerHTML = '<span>Claude<i>…</i></span><span>Codex<i>…</i></span>'; fixEl.hidden = true; return; }
+  const shown = providers.length ? providers : [{ provider: "claude", ok: false, detail: err.textContent }, { provider: "codex", ok: false, detail: err.textContent }];
+  provEl.innerHTML = shown.map((p, i) => '<span' + (p.ok ? ' data-pick="' + i + '"' : "") + ' class="' + (p.ok ? "ok" : "no") + (pick === p ? " sel" : "") + '" title="' + esc(p.ok ? p.model : p.detail) + '">' + (p.provider === "claude" ? "Claude" : "Codex") + '<i>' + (p.ok ? "✓" : probing ? "…" : "✗") + '</i></span>').join("");
+  fixEl.hidden = providers.some((p) => p.ok);
+}
+provEl.addEventListener("click", (e) => { const s = e.target.closest("[data-pick]"); if (!s) return; pick = providers[Number(s.dataset.pick)]; drawProviders(); ready(); });
+async function probe() {
+  if (probing) return; probing = true; providers = null; pick = null; drawProviders(); ready();
+  try { const out = await projectPost("/api/projects/providers", {}); providers = out.providers || []; pick = providers.find((p) => p.ok) || null; }
+  catch (e) { providers = []; err.textContent = e.message; } finally { probing = false; drawProviders(); ready(); }
+}
+fixEl.addEventListener("click", () => setTimeout(() => { addEventListener("focus", () => probe(), { once: true }); }, 0));
 async function projectPost(url, body) {
   const r = await fetch(url, {method:"POST", headers:{"content-type":"application/json", "x-decision-token":${JSON.stringify(token)}}, body:JSON.stringify(body)});
   const out = await r.json(); if (!r.ok) throw Error(out.error || "Request failed"); return out;
 }
-document.getElementById("new").onclick = () => { invalidate(); dlg.showModal(); };
+function showOnboard(inDialog) {
+  onb.hidden = false; onb.classList.toggle("in-dlg", inDialog);
+  if (inDialog) { dlg.append(onb); if (!dlg.open) dlg.showModal(); } else { list.after(onb); }
+  if (!providers && !probing) probe(); ready(); missionEl.focus();
+}
+document.getElementById("new").onclick = () => showOnboard(true);
 document.getElementById("cancel").onclick = () => { if (!creating) dlg.close(); };
 dlg.addEventListener("cancel", e => { if (creating) e.preventDefault(); });
-dlg.addEventListener("close", invalidate);
-async function testIt() {
-  invalidate(); const rev = revision, body = payload(); test.disabled = true; connection.textContent = "Testing…";
-  try { const out = await projectPost("/api/projects/test-connection",body); if (rev !== revision) return false;
-    if (!out.ok || !out.model) throw Error(out.detail || "Connection failed");
-    tested = JSON.stringify(body); connection.textContent = "OK · " + out.model; return true;
-  } catch(e) { if (rev === revision) connection.textContent = e.message; return false; } finally { test.disabled = false; }
-}
-test.onclick = () => { if (form.reportValidity()) void testIt(); };
 form.addEventListener("submit", async (e) => {
-  e.preventDefault(); if (creating || !form.reportValidity()) return;
-  const body = payload(); if (tested !== JSON.stringify(body) && !(await testIt())) return;
-  creating = true; create.textContent = "Creating…"; create.disabled = true; test.disabled = true; err.textContent = "";
+  e.preventDefault(); if (creating || create.disabled) return;
+  const body = { name: nameEl.value, mission: missionEl.value.replace(/\\s+/g, " ").trim(), purpose: form.elements.purpose.value.replace(/\\s+/g, " ").trim(), provider: pick.provider, auth: pick.auth };
+  creating = true; onb.classList.add("busy"); ready(); err.textContent = "";
   for (const el of form.elements) el.disabled = true;
-  try { const out = await projectPost("/api/projects/create",body); location.href = out.href; }
-  catch(e) { for (const el of form.elements) el.disabled = false; creating = false; create.textContent = "Create"; invalidate(); err.textContent = e.message; }
+  try { const out = await projectPost("/api/projects/create", body); location.href = out.href; }
+  catch (e2) { for (const el of form.elements) el.disabled = false; creating = false; onb.classList.remove("busy"); ready(); err.textContent = e2.message; }
 });
-const fleetEl = document.getElementById("fleet"); let fleetTimer;
-fleetEl.onclick = (e) => {
-  const b = e.target.closest("button"); if (!b) return;
-  const n = document.getElementById("fleet-n"), st = document.getElementById("fleet-status");
-  const v = Math.min(40, Math.max(1, (Number(n.textContent) || 20) + Number(b.dataset.d)));
-  n.textContent = v; fleetEl.dataset.dirty = "1"; st.textContent = ""; clearTimeout(fleetTimer);
-  fleetTimer = setTimeout(async () => {
-    try { await post("/api/board/fleet/jobs", { limit: v }); st.textContent = "✓"; } catch (err) { st.textContent = err.message; }
-    delete fleetEl.dataset.dirty;
-  }, 900);
-};
 async function loadConnections(){try{const r=await fetch('/api/companies/connections',{cache:'no-store'});if(!r.ok)return;const d=await r.json();const parent=document.getElementById('connected-companies');parent.replaceChildren();for(const c of d.cards){const row=document.createElement('div');row.className='result';const a=document.createElement('a');a.href='/api/companies/connections/'+encodeURIComponent(c.id)+'/open';a.textContent=c.name+' · connected';row.append(a);const p=document.createElement('p');p.textContent=c.error||c.vision;row.append(p);parent.append(row)}}catch{}}loadConnections();setInterval(loadConnections,30000);
 load().then(() => { if (new URLSearchParams(location.search).get("new") && !document.getElementById("new").hidden) document.getElementById("new").click(); }); setInterval(() => { if (document.visibilityState !== "hidden") load(); }, 15000);
 </script>${NOTIFICATION_TAG}</body></html>`;
 }
 
-export function projectPage(ray: string, decisionToken = ""): string {
-  return `${HEAD(ray + " · board")}<body>
-<nav class="top"><button class="gear" id="settings-btn" aria-label="Settings" title="Settings">⚙</button><div class="pick"><button id="pick-btn" aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b><i>▾</i></button><div class="pick-menu" id="pick-menu" hidden></div></div><button hidden type="button" class="navbtn" id="ctx-btn" title="What this session sends with every call">Context</button><button hidden type="button" class="navbtn" id="spend-btn" title="What this project costs">Spend</button><span class="grow"></span><button id="docs-toggle" hidden></button></nav>
-<dialog id="settings"><form id="floor-form" method="dialog"><h2>Settings</h2><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>Fresh session after, thousand tokens <input type="number" name="ctx" min="100" max="1000" step="50"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label><label>Show the steps the session ran <input type="checkbox" id="sys"></label><label>Steps show the command itself, not its title <input type="checkbox" id="raw-cmd"></label><h3 id="settings-project-h"></h3><label>Handoffs kept running <input type="number" name="floor" min="1" max="10"></label><p class="counts" id="settings-counts"></p><div class="row"><button type="button" id="settings-close">Close</button></div><output></output></form></dialog>
+export function projectPage(ray: string, decisionToken = "", place = ""): string {
+  const q = "?p=" + encodeURIComponent(ray);
+  // Owner 2 Dec: the places shared by every project sit top left; at phone width they fold into one menu.
+  const places = `<div class="places" id="places"><button type="button" class="places-btn" id="places-btn" aria-haspopup="true" aria-expanded="false" aria-label="Menu" title="Menu">☰<span id="place-now"></span></button><div class="places-list" id="places-list">`
+    + `<button type="button" id="settings-btn">Settings</button>` + ["skills", "workers", "code", "services"].map((k) => `<a href="/board/${k}${q}" data-place="${k}">${k[0]!.toUpperCase() + k.slice(1)}${k === "workers" ? ' <i id="workers-count"></i>' : ""}</a>`).join("") + `</div></div>`;
+  return `${HEAD((place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board")}<body>
+<nav class="top">${places}<div class="pick"><button id="pick-btn" aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b><i>▾</i></button><div class="pick-menu" id="pick-menu" hidden></div></div><span class="grow"></span><button id="docs-toggle" hidden></button></nav>
+<dialog id="settings"><form id="floor-form" method="dialog"><h2>Settings</h2><h3>Provider</h3><div class="set-list" id="settings-provider"></div><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label><label class="switch">Show the steps the session ran <input type="checkbox" id="sys"></label><label class="switch">Steps show the command itself, not its title <input type="checkbox" id="raw-cmd"></label></div><div class="row"><button type="button" id="settings-close">Close</button></div><output></output></form></dialog>
 <div class="proj" id="project-layout"><aside id="docs-sidebar" class="docs-sidebar" hidden>
 <header><strong>Documents</strong><button id="docs-close" aria-label="Close documents">×</button></header>
 <input type="search" id="docs-search" placeholder="Search documents" aria-label="Search documents">
 <div id="docs-sort"></div><div id="docs-tree"></div></aside><div class="main-pane"><div class="rpm" id="rpm"></div>
 </div>
-<section class="chat"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header><span class="dot" id="sdot"></span><nav class="side-tabs" id="side-tabs"><button type="button" data-tab="chat" aria-current="true">Chat</button><button type="button" data-tab="legacy" title="The old Claude Code session chat, read-only">Claude (legacy)</button><button type="button" data-tab="notes">Notes <i></i></button><button type="button" data-tab="plans">Plans <i></i></button><button type="button" data-tab="insights">Insights <i></i></button><button type="button" data-tab="decisions">Decisions <i></i></button><button type="button" data-tab="documents">Documents <i></i></button><button type="button" data-tab="handoffs">Handoffs <i></i></button><button type="button" data-tab="repos">Repos <i></i></button><button type="button" data-tab="services">Services <i></i></button><button type="button" data-tab="workers">Workers</button></nav></header><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div class="side-lib" id="side-lib" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><div class="chat-now"><span id="chat-now" aria-live="polite"></span><button type="button" id="wake-pause" hidden></button><button type="button" class="chat-usage" id="chat-usage" hidden></button></div><form class="chat-compose" id="chat-compose" hidden><textarea id="chat-text" aria-label="Message to session" rows="3" maxlength="16000" required placeholder="Message"></textarea><div class="compose-bar"><label class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form></section></div>
+<section class="chat"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header><span class="dot" id="sdot"></span><nav class="side-tabs" id="side-tabs"><button type="button" data-tab="chat" aria-current="true">Chat</button><button type="button" data-tab="docs">Docs</button><button type="button" data-tab="decisions">Decisions <i></i></button></nav></header><div class="chat-opts" id="chat-opts"><button id="dq-wait" type="button" hidden></button><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div class="side-lib" id="side-lib" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><div class="chat-now"><span id="chat-now" aria-live="polite"></span><button type="button" id="wake-pause" hidden></button><button type="button" class="chat-usage" id="chat-usage" hidden></button></div><form class="chat-compose" id="chat-compose"><textarea id="chat-text" aria-label="Message to session" rows="3" maxlength="16000" required placeholder="Message"></textarea><div class="compose-bar"><label class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form></section></div>
+<main class="shared" id="shared" hidden><div class="shared-list" id="shared-list"></div></main>
 <div id="pveil" hidden></div><aside class="panel" id="panel" role="dialog" aria-modal="true" aria-label="Details" hidden><button class="close" id="pclose" aria-label="Close">×</button><div id="pbody"></div></aside>
 <script>const RAY = ${JSON.stringify(ray).replace(/</g, "\\u003c")};
+var VIEW = ${JSON.stringify(place || "project")};
 ${SHARED_JS}
 const DECISION_TOKEN = ${JSON.stringify(decisionToken).replace(/</g, "\\u003c")};
 ${DOC_RENDER_JS}
@@ -481,9 +587,17 @@ function decisionHtml(c) {
   if (!c.decision) return "";
   const x = c.decisionItem, d = x?.decision;
   if (!d || x.state === "error") return '<div class="card-decision">Decision unavailable: ' + esc(x?.error || c.decision) + '</div>';
+  // Owner 2 Dec ("all choices already made there I don't see button to confirm"): an answered decision is read-only
+  // text, each question with the answer chosen, never a form that looks unanswered.
+  if (x.answer) {
+    const when = x.answer.at ? " · " + new Date(x.answer.at).toLocaleString([], { month: "short", day: "numeric" }) : "";
+    const rows = d.questions ? d.questions.map(q => { const v = x.answer.answers?.[q.key]; return '<dt>' + esc(q.question) + '</dt><dd>' + (v ? esc([q.options?.find(o => o.key === v.key)?.label || v.key, v.note].filter(Boolean).join(" · ")) : "No answer") + '</dd>'; }).join("")
+      : '<dd>' + esc(x.answer.key === "dismissed" ? "Dismissed" : answerText(x)) + '</dd>';
+    return '<section class="card-decision answered"><h3>' + esc(d.title) + '</h3>' + (d.question ? '<p>' + esc(d.question) + '</p>' : "") +
+      '<p class="decision-answer">Answered' + esc(when) + '</p><dl class="decision-chosen">' + rows + '</dl></section>';
+  }
   if (d.questions) {
-    const readOnly = typeof P !== "undefined" && P?.decisionEnabled === false;
-    const disabled = !!x.answer || readOnly;
+    const disabled = (typeof P !== "undefined" && P?.decisionEnabled === false);
     const ray = c.decisionRay || RAY;
     const body = questionnaireHtml(d, x.answer || {answers:readQuestionnaireDraft(ray, c.decision)}, ray, disabled, '/api/board/project/' + encodeURIComponent(ray) + '/decision-image?path=');
     const retry = x.applicationPending && !readOnly ? '<form id="card-decision-form" data-questionnaire="1" data-retry="1"><button type="submit">Retry saved answers</button><output aria-live="polite"></output></form>' : '';
@@ -506,23 +620,21 @@ function decisionHtml(c) {
       '<div class="dec-bar"><button type="button" class="dismiss" data-dismiss="1">Dismiss</button><output aria-live="polite"></output><button type="submit">Answer</button></div></form>') + '</section>';
 }
 function linkedTask(c) { return ((typeof P !== "undefined" && P?.tasks) || []).filter(t => t.card && c.text.startsWith(t.card)).sort((a,b) => b.card.length-a.card.length)[0]; }
+// A card follows its task: running while a worker has it, done once it passed (GOALS.md catches up a moment later).
+function colOf(c) {
+  const t = linkedTask(c); if (!t) return c.column;
+  if (["running", "validating", "fixing"].includes(t.status)) return "running";
+  if ((t.status === "done" || t.status === "applied") && c.column === "running") return "done";
+  return c.column;
+}
 function cardHtml(r, c) {
-  const task = linkedTask(c);
   const failed = c.cause && c.cause.kind === "failed";
-  const proofs = c.proofs || (c.proof ? [c.proof] : []);
-  const links = c.modalTabs ? c.modalTabs.filter(t => t.kind === "file") : c.proofLinks || [];
-  const chip = (cls, label, tip) => '<i class="' + cls + '" title="' + esc(tip || label) + '">' + esc(label) + '</i>';
-  // Owner 27 Nov: a card shows only the files it produced. No who/duration/shared badges, no raw proof text,
-  // no commit chips (a commit is not a file), no star.
-  const files = links.filter(l => !l.label.startsWith("commit "));
-  const seen = new Set();
-  const metadata = files.filter(l => { const k = l.path || l.href; if (seen.has(k)) return false; seen.add(k); return true; })
-    .map(l => chip("proof-link", fileLabel(l), l.path || l.label)).join("");
+  // Owner 2 Dec ("why do we see again files in bottom right corner of tasks and cards"): the card face is the sentence
+  // only. Files, commits, handoffs and the worker's state live in the card window.
   return '<div class="card' + (failed ? " failed" : "") + '" data-id="' + esc(r.id) + '" data-i="' + c.index + '">' +
     (c.decisionItem?.state === "pending" ? '<span class="flag decision-wait" title="Waiting on your decision">?</span>' : "") +
     '<span class="t">' + esc(c.text) + '</span>' +
-    (failed ? '<span class="fail" title="' + esc(c.cause.reason || "") + '">failed · retry</span>' : "") +
-    (task ? '<span class="hs">' + esc(task.status) + '</span>' : "") + (metadata ? '<span class="outs">' + metadata + '</span>' : "") + '</div>';
+    (failed ? '<span class="fail" title="' + esc(c.cause.reason || "") + '">failed · retry</span>' : "") + '</div>';
 }
 function checkLight(r) {
   const state = r.checkState === "pass" || r.checkState === "fail" ? r.checkState : "stale";
@@ -534,9 +646,13 @@ function checkLight(r) {
 // Owner 29 Nov: any result or insight can be hidden; stored per project like collapsed results.
 let hiddenItems = new Set(); try { hiddenItems = new Set(JSON.parse(localStorage.getItem("board-hidden-" + RAY) || "[]")); } catch {}
 function itemKey(kind, id) { return kind + ":" + id; }
-function isHidden(kind, id) { return hiddenItems.has(itemKey(kind, id)); }
+// Owner 1 Dec: a result switched off is saved in GOALS.md ("- **Off:** yes"), so every browser sees it.
+function isHidden(kind, id) { return kind === "result" ? !!(P.results.find(r => r.id === id) || {}).off : hiddenItems.has(itemKey(kind, id)); }
 function hideButton(kind, id, restore = false) {
-  return '<button type="button" class="hide-item" data-hide-key="' + esc(itemKey(kind, id)) + '" data-restore="' + (restore ? '1' : '0') + '">' + (restore ? 'Show' : 'Hide') + '</button>';
+  return '<button type="button" class="quiet hide-item" data-hide-key="' + esc(itemKey(kind, id)) + '" data-restore="' + (restore ? '1' : '0') + '">' + (restore ? 'Show' : 'Hide') + '</button>';
+}
+function raySwitch(id, on) {
+  return '<label class="sk ray-sw" data-hide-key="' + esc(itemKey("result", id)) + '" data-restore="' + (on ? '0' : '1') + '"><input type="checkbox"' + (on ? ' checked' : '') + (P.editEnabled ? '' : ' disabled') + ' aria-label="' + (on ? 'On' : 'Off') + '"></label>';
 }
 function hiddenRows(kind, items, id) {
   const hidden = items.filter(x => isHidden(kind, id(x)));
@@ -545,6 +661,13 @@ function hiddenRows(kind, items, id) {
 function changeVisibility(e) {
   const b = e.target.closest("[data-hide-key]"); if (!b) return false;
   e.preventDefault(); e.stopPropagation();
+  const rid = /^result:(\\d+)$/.exec(b.dataset.hideKey);
+  if (rid) {
+    // The default is prevented (the switch sits in a <summary>), so flip it by hand at once; the saved state re-renders it.
+    const inp = b.querySelector("input"), on = b.dataset.restore === "1";
+    if (inp) setTimeout(() => { inp.checked = on; });
+    edit({ op: "result", id: rid[1], key: "off", text: on ? "" : "yes" }); return true;
+  }
   if (b.dataset.restore === "1") hiddenItems.delete(b.dataset.hideKey); else hiddenItems.add(b.dataset.hideKey);
   try { localStorage.setItem("board-hidden-" + RAY, JSON.stringify([...hiddenItems])); } catch {}
   render(); return true;
@@ -566,17 +689,6 @@ function sortDocuments(items, key) {
 function sortControls() {
   return '<div class="doc-sort" role="group" aria-label="Sort documents">' + ["name", "date", "size"].map(key => '<button type="button" data-sort="' + key + '" aria-pressed="' + (key === docSort) + '">' + key + '</button>').join("") + '</div>';
 }
-const summaryTabs = {
-  notes: ["Notes", "Tell the owner what changed and why."],
-  plans: ["Plans", "Record where to resume and what to do next."],
-  insights: ["Insights", "Preserve one lasting lesson per document."],
-  decisions: ["Decisions", "Record the context, decision, rationale and consequences."]
-};
-function summaryRow(x, hideable = false) {
-  return '<div class="insight"><a data-doc="' + esc(x.path) + '" href="' + esc(docLink(x)) + '">' + esc(x.title) + '</a>' +
-    String(x.text || "").split("\\n\\n").filter(Boolean).map(p => '<p>' + esc(p) + '</p>').join("") +
-    '<time>' + esc(x.date) + '</time>' + (hideable ? ' ' + hideButton("insight", x.path) : '') + '</div>';
-}
 function render() {
   const pendingOnboarding = (P.decisionInbox || []).find(x => (x.id === "project-onboarding-v1" || x.id === "domain-discovery-v1") && (x.state === "pending" || x.applicationPending));
   const onboardingLink = pendingOnboarding ? '<p><a href="/board/p/' + encodeURIComponent(RAY) + '?decision=' + encodeURIComponent(pendingOnboarding.id) + '">' + esc(pendingOnboarding.applicationPending ? "Finish saved questionnaire" : pendingOnboarding.decision.title) + '</a></p>' : '';
@@ -586,20 +698,23 @@ function render() {
   const cols = [["planned", " "], ["running", "~"], ["done", "x"]];
   // Owner 29 Nov: newest card date first; retain the result IDs from GOALS.md.
   const ordered = P.resultOrder ? P.resultOrder.map(id => P.results.find(r => r.id === id)).filter(Boolean) : [...P.results].reverse();
-  const results = ordered.filter(r => !isHidden("result", r.id)).map((r) => {
+  // Owner 2 Dec ("Hidden (8) ... Show Show Show — against all our design rules"): a ray is on/off with ONE switch, and
+  // an off ray stays in its place as a single row with its switch off, so flipping never moves the list.
+  const results = ordered.map((r) => {
+    if (isHidden("result", r.id)) return '<div class="lrow sk ray-off"><span class="t"><span class="num">Ray #' + esc(r.id) + '</span> ' + esc(r.title) + '</span>' + raySwitch(r.id, false) + '</div>';
     const done = r.cards.filter((c) => c.column === "done").length;
     const missing = r.cards.filter(c => c.missingProof).length;
     return '<details class="result" data-id="' + esc(r.id) + '"' + (closedResults.has(r.id) ? "" : " open") + '><summary class="rhead"><span class="num">Ray #' + esc(r.id) + '</span>' +
       '<span class="title">' + esc(r.title) + '</span>' + checkLight(r) +
-      '<span class="count">' + done + '/' + r.cards.length + '</span>' + hideButton('result', r.id) + '</summary>' +
+      '<span class="count">' + done + '/' + r.cards.length + '</span>' + raySwitch(r.id, true) + '</summary>' +
       ed("result", { id: r.id, key: "result" }, r.result, "rtext") + ed("result", { id: r.id, key: "purpose" }, r.purpose, "rpurp") +
       '<div class="kanban">' + cols.map(([k, m]) => {
-        const cards = r.cards.filter((c) => c.column === k);
+        const cards = r.cards.filter((c) => colOf(c) === k);
         return '<div class="col ' + k + '" data-id="' + esc(r.id) + '"><h3><span>' + k + '</span><span>' + cards.length + '</span></h3>' +
           cards.map((c) => cardHtml(r, c)).join("") + '</div>';
       }).join("") + '</div>' + (r.now ? '<div class="rnow"><b>Now:</b> ' + esc(r.now) + '</div>' : "") + '</details>';
   }).join("");
-  rpm.innerHTML = head + results + hiddenRows("result", ordered, r => r.id);
+  rpm.innerHTML = head + results;
   renderSideTabs();
   for (const d of rpm.querySelectorAll("details.result, details.lib")) d.ontoggle = () => {
     const key = d.dataset.id || d.dataset.lib; d.open ? closedResults.delete(key) : closedResults.add(key);
@@ -614,16 +729,15 @@ async function load(force) {
   loading = true;
   try {
     const next = await (await fetch(API, { cache: "no-store" })).json();
-    const getRows = async (url,key) => { try { const r=await fetch(url,{cache:"no-store"}); return r.ok ? (await r.json())[key] : []; } catch { return []; } };
-    [next.tasks,next.workers] = await Promise.all([getRows("/api/rays/"+encodeURIComponent(RAY)+"/tasks","tasks"),getRows("/api/workers","workers")]);
+    const getRows = async (url,key) => { try { const r=await fetch(url,{cache:"no-store"}); return r.ok ? (await r.json())[key] : null; } catch { return null; } };
+    [next.tasks,next.workers,next.cardHandoffs] = await Promise.all([getRows("/api/rays/"+encodeURIComponent(RAY)+"/tasks","tasks"),getRows("/api/workers","workers"),getRows("/api/board/rays/"+encodeURIComponent(RAY)+"/card-handoffs","cards")]);
     if (panelCard || editing() || (!force && document.activeElement?.closest("#floor-form"))) return;
     P = next; document.getElementById("chat-compose").hidden = !P.editEnabled; render(); if (P.editEnabled && typeof ensureModel === "function") setTimeout(ensureModel, 1500);
-    if (P.usageEnabled) { const usage = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/usage").then(r=>r.json()).catch(()=>null); for(const id of ["ctx-btn","spend-btn"]) document.getElementById(id).hidden = !usage || !!usage.error; }
     if (initialCard) {
       const wanted = initialCard; initialCard = null;
       if (P.results.some(r => r.id === wanted.id && r.cards.some(c => c.index === wanted.i))) {
         if (typeof history !== "undefined") history.replaceState({...history.state, boardModal:false}, "", location.pathname + location.search);
-        openCard(wanted.id, wanted.i, wanted.tab); return;
+        openCard(wanted.id, wanted.i); return;
       }
     }
     const initialJob = new URLSearchParams(location.search).get("job");
@@ -679,14 +793,17 @@ const settings = document.getElementById("settings"), floorForm = document.getEl
 document.getElementById("settings-btn").onclick = async () => {
   // Owner 27 Nov: the dialog froze ~3 s waiting for three requests; open first, fill as answers arrive.
   floorForm.querySelector("output").textContent = ""; if (!settings.open) settings.showModal();
-  floorForm.elements.floor.value = P?.floor ?? "";
-  document.getElementById("settings-project-h").textContent = (P?.name || RAY) + " only";
+  // Board section: language and theme controls are added by their own scripts; keep them first in Board.
+  const board = document.getElementById("settings-board");
+  for (const el of [floorForm.querySelector(".theme-controls"), floorForm.querySelector("[data-language]")]) if (el && el.parentElement !== board) board.prepend(el);
   const get = (u) => fetch(u, { cache: "no-store" }).then(r => r.json());
-  get("/api/board/projects").then(d => { floorForm.elements.fleet.value = d.fleetLimit ?? ""; }).catch(() => {});
-  if (!document.getElementById("settings-btn").hidden) get("/api/board/restarter/context").then(c => { floorForm.elements.ctx.value = Math.round(c.ctxMax / 1000); }).catch(() => {});
-  get("/api/board/folders").then(f => { floorForm.elements.raysRoot.value = f.raysRoot; floorForm.elements.codeRoot.value = f.codeRoot; }).catch(() => {});
-  document.getElementById("settings-counts").textContent = (P?.activeJobs ?? 0) + " running · " + (P?.queuedJobs ?? 0) + " queued";
+  // Rows for optional parts (the ChatGPT fleet, movable folders) show only when this board has them.
+  const row = (name, on) => { const l = floorForm.elements[name]?.closest("label"); if (l) l.hidden = !on; };
+  row("fleet", false); row("raysRoot", false); row("codeRoot", false);
+  get("/api/board/projects").then(d => { floorForm.elements.fleet.value = d.fleetLimit ?? ""; row("fleet", d.fleetLimit != null); }).catch(() => {});
+  get("/api/board/folders").then(f => { if (!f?.raysRoot) return; floorForm.elements.raysRoot.value = f.raysRoot; floorForm.elements.codeRoot.value = f.codeRoot; row("raysRoot", true); row("codeRoot", true); }).catch(() => {});
   const edit = !!P?.editEnabled; for (const el of floorForm.elements) if (el.name) el.disabled = !edit;
+  loadDefaults(); if (!PROVIDERS) checkProviders();
 };
 document.getElementById("settings-close").onclick = () => settings.close();
 settings.addEventListener("click", (e) => { if (e.target === settings) settings.close(); });
@@ -701,12 +818,57 @@ floorForm.addEventListener("change", async (e) => {
   try {
     if (input.name === "floor") { const floor = Number(input.value); await post(API + "/floor", { floor }); P.floor = floor; }
     else if (input.name === "fleet") await post("/api/board/fleet/jobs", { limit: Number(input.value) });
-    else if (input.name === "ctx") await post("/api/board/restarter/context", { ctxMax: Number(input.value) * 1000 });
     else if (input.name === "raysRoot" || input.name === "codeRoot") await post("/api/board/folders", { [input.name]: input.value.trim() });
     output.textContent = "✓ Saved";
   } catch (err) { output.textContent = "Save failed: " + err.message; }
   finally { input.disabled = false; }
 });
+// Owner 2 Dec: Settings has three sections: Provider (sign-in and its check), Defaults for new projects (role models;
+// the default skills live on the shared Skills page), Board. Switches flip in place: no re-render, no re-order; a failed save flips back with the error.
+var DEFAULTS = null;
+async function loadDefaults() {
+  const box = document.getElementById("settings-defaults");
+  try {
+    const r = await fetch("/api/board/defaults", { cache: "no-store" });
+    const d = await r.json(); if (!r.ok) throw Error(d.error || "Defaults unavailable");
+    DEFAULTS = d;
+  } catch (e) { if (!DEFAULTS) { box.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; return; } }
+  const edit = !!P?.editEnabled;
+  box.innerHTML = '<h4>Roles</h4>' + Object.entries(DEFAULTS.roles || {}).map(([role, r]) => '<div class="lrow"><span class="t">' + esc(role) + '</span><select data-def-role="' + esc(role) + '" aria-label="Default model for ' + esc(role) + '"' + (edit ? '' : ' disabled') + '>' +
+    modelOptions(DEFAULTS.models, r.provider === "chatgpt" ? "chatgpt" : r.provider === "codex" && !String(r.model).startsWith("codex:") ? "codex:" + r.model : r.model) + '</select></div>').join("") +
+    '<p class="err" id="defaults-err"></p>';
+}
+async function saveDefaults(patch, control, undo) {
+  const err = document.getElementById("defaults-err"); if (err) err.textContent = "";
+  try {
+    const r = await fetch("/api/board/defaults", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+    const d = await r.json(); if (!r.ok) throw Error(d.error || "Not saved");
+    DEFAULTS = d; delete SHARED.skills;
+  } catch (e) { undo(); if (err) err.textContent = e.message; }
+}
+settings.addEventListener("change", (e) => {
+  const r = e.target.closest && e.target.closest("select[data-def-role]");
+  if (r) { const before = DEFAULTS?.roles?.[r.dataset.defRole]; saveDefaults({ roles: { [r.dataset.defRole]: { model: r.value } } }, r, () => { if (before) r.value = before.provider === "chatgpt" ? "chatgpt" : before.model; }); return; }
+});
+// Provider: which model services this board can use, checked live; sign-in opens the connect page.
+var PROVIDERS = null, providersBusy = false;
+function drawProvidersSettings() {
+  const box = document.getElementById("settings-provider"); if (!box) return;
+  const rows = PROVIDERS == null ? [{ provider: "claude", wait: true }, { provider: "codex", wait: true }] : PROVIDERS;
+  box.innerHTML = rows.map(p => '<div class="lrow"><span class="t">' + (p.provider === "claude" ? "Claude" : "Codex") + (p.wait ? '' : '<small>' + esc(p.ok ? p.model : p.detail || "") + '</small>') + '</span>' +
+    '<span class="hs' + (p.wait ? '' : p.ok ? ' ok' : ' no') + '">' + (p.wait ? 'checking…' : p.ok ? 'ready' : 'not connected') + '</span></div>').join("") +
+    '<div class="row"><button type="button" class="quiet" id="provider-check"' + (providersBusy ? ' disabled' : '') + '>Check</button><a class="quiet" href="/board/connect" target="_blank" rel="noopener">Sign in</a></div>';
+}
+async function checkProviders() {
+  if (providersBusy) return; providersBusy = true; PROVIDERS = null; drawProvidersSettings();
+  try {
+    const r = await fetch("/api/projects/providers", { method: "POST", headers: { "content-type": "application/json", "x-decision-token": DECISION_TOKEN }, body: "{}" });
+    const d = await r.json(); if (!r.ok) throw Error(d.error || "Check failed");
+    PROVIDERS = d.providers || [];
+  } catch (e) { PROVIDERS = [{ provider: "claude", ok: false, detail: e.message }, { provider: "codex", ok: false, detail: e.message }]; }
+  finally { providersBusy = false; drawProvidersSettings(); }
+}
+settings.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("#provider-check")) checkProviders(); });
 // Open panels are snapshots. Polling is paused while open; chat polling is independent.
 const panel = document.getElementById("panel"), pbody = document.getElementById("pbody");
 const scopedProofHref = (href) => {
@@ -725,334 +887,122 @@ function fileLabel(l) {
   const p = l.path || decodeURIComponent(l.href.split("path=")[1] || l.label);
   return p.split("/").pop() || l.label;
 }
-// Owner 27 Nov: people understand Markdown and pictures, not raw CSV/JSONL. Data files become a summary:
-// row count, small charts of the most telling columns, and a few rows. Code and logs get no preview.
-function dvParseCsv(text, sep) {
-  const rows = []; let row = [], cell = "", q = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; continue; }
-    if (ch === '"') q = true;
-    else if (ch === sep) { row.push(cell); cell = ""; }
-    else if (ch === String.fromCharCode(10)) { row.push(cell); rows.push(row); row = []; cell = ""; }
-    else if (ch !== String.fromCharCode(13)) cell += ch;
-  }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
-  const head = rows.shift() || [];
-  return rows.filter(r => r.some(v => v !== "")).map(r => Object.fromEntries(head.map((h, i) => [h || ("column " + (i + 1)), r[i] ?? ""])));
-}
-function dvFlat(o) {
-  if (o === null || typeof o !== "object" || Array.isArray(o)) return { value: o };
-  const out = {};
-  for (const [k, v] of Object.entries(o)) {
-    if (v !== null && typeof v === "object" && !Array.isArray(v)) for (const [k2, v2] of Object.entries(v)) { if (v2 === null || typeof v2 !== "object") out[k + "." + k2] = v2; }
-    else if (!Array.isArray(v)) out[k] = v;
-    else out[k] = v.length + " items";
-  }
-  return out;
-}
-function dvRows(text, file) {
-  if (file.endsWith(".csv")) return dvParseCsv(text, ",");
-  if (file.endsWith(".tsv")) return dvParseCsv(text, String.fromCharCode(9));
-  if (file.endsWith(".jsonl")) return text.split(String.fromCharCode(10)).map(l => l.trim()).filter(Boolean).map(l => { try { return dvFlat(JSON.parse(l)); } catch { return null; } }).filter(Boolean);
-  const j = JSON.parse(text);
-  if (Array.isArray(j)) return j.map(dvFlat);
-  const arr = Object.values(j).find(v => Array.isArray(v) && v.length && typeof v[0] === "object");
-  return arr ? arr.map(dvFlat) : [dvFlat(j)];
-}
-function dvNum(v) { if (typeof v === "number") return v; if (typeof v !== "string" || v.trim() === "") return NaN; const n = Number(v.replace(/,/g, "")); return n; }
-function dvBars(items, title) {
-  const max = Math.max(...items.map(x => x[1]), 1), w = 260, bh = 14;
-  const bars = items.map((x, i) => '<text x="0" y="' + (i * (bh + 4) + 11) + '" class="dvl">' + esc(String(x[0]).slice(0, 22)) + '</text>' +
-    '<rect x="120" y="' + (i * (bh + 4)) + '" width="' + Math.max(1, Math.round((w - 160) * x[1] / max)) + '" height="' + bh + '" rx="2" class="dvb"></rect>' +
-    '<text x="' + (124 + Math.round((w - 160) * x[1] / max)) + '" y="' + (i * (bh + 4) + 11) + '" class="dvn">' + x[1] + '</text>').join("");
-  return '<figure class="dvf"><figcaption>' + esc(title) + '</figcaption><svg viewBox="0 0 ' + w + ' ' + (items.length * (bh + 4)) + '" width="100%">' + bars + '</svg></figure>';
-}
-function dvHist(vals, title) {
-  const lo = Math.min(...vals), hi = Math.max(...vals), bins = 10, w = 260, h = 70;
-  const counts = new Array(bins).fill(0);
-  for (const v of vals) counts[hi === lo ? 0 : Math.min(bins - 1, Math.floor((v - lo) / (hi - lo) * bins))]++;
-  const max = Math.max(...counts, 1), bw = w / bins;
-  const sorted = [...vals].sort((a, b) => a - b), med = sorted[Math.floor(sorted.length / 2)];
-  const fmt = n => Math.abs(n) >= 1000 ? Math.round(n).toLocaleString() : String(Math.round(n * 100) / 100);
-  const bars = counts.map((c, i) => '<rect x="' + (i * bw + 1) + '" y="' + (h - Math.round(h * c / max)) + '" width="' + (bw - 2) + '" height="' + Math.round(h * c / max) + '" class="dvb"><title>' + c + '</title></rect>').join("");
-  return '<figure class="dvf"><figcaption>' + esc(title) + ' · min ' + fmt(lo) + ' · median ' + fmt(med) + ' · max ' + fmt(hi) + '</figcaption><svg viewBox="0 0 ' + w + ' ' + h + '" width="100%" preserveAspectRatio="none">' + bars + '</svg></figure>';
-}
-function dvRender(rows) {
-  if (!rows.length) return '<p class="dvh">No rows.</p>';
-  const cols = [...new Set(rows.slice(0, 300).flatMap(r => Object.keys(r)))];
-  const charts = [];
-  for (const c of cols) {
-    const vals = rows.map(r => r[c]).filter(v => v !== "" && v !== null && v !== undefined);
-    if (vals.length < 2) continue;
-    const nums = vals.map(dvNum).filter(Number.isFinite);
-    const distinct = new Map(); for (const v of vals) distinct.set(String(v), (distinct.get(String(v)) || 0) + 1);
-    if (nums.length >= vals.length * 0.8 && distinct.size > 3) charts.push({ score: 2, html: dvHist(nums, c) });
-    else if (distinct.size > 1 && distinct.size <= 12 && distinct.size < vals.length) charts.push({ score: 3, html: dvBars([...distinct.entries()].sort((a, b) => b[1] - a[1]), c) });
-  }
-  const shown = charts.sort((a, b) => b.score - a.score).slice(0, 4).map(x => x.html).join("");
-  const tc = cols.slice(0, 6);
-  const table = '<div class="dvt"><table><tr>' + tc.map(c => '<th>' + esc(c) + '</th>').join("") + '</tr>' +
-    rows.slice(0, 6).map(r => '<tr>' + tc.map(c => '<td>' + esc(String(r[c] ?? "").slice(0, 40)) + '</td>').join("") + '</tr>').join("") + '</table></div>';
-  return '<p class="dvh">' + rows.length.toLocaleString() + ' rows · ' + cols.length + ' columns</p>' + (shown ? '<div class="dvc">' + shown + '</div>' : "") + table;
-}
-async function fillDataPreviews(root) {
-  for (const el of root.querySelectorAll(".pview.data[data-src]")) {
-    try {
-      const res = await fetch(el.dataset.src, { cache: "no-store" });
-      if (!res.ok) throw Error("Data unavailable");
-      const text = await res.text();
-      if (text.length > 5000000) { el.textContent = "Too large to preview"; continue; }
-      el.innerHTML = dvRender(dvRows(text, el.dataset.file));
-    } catch { el.textContent = "Data unavailable"; }
-  }
-}
-async function fillDocPreviews(root) {
-  for (const el of root.querySelectorAll(".mdoc[data-path]")) {
-    try {
-      const html = await (await fetch(API + "/doc?path=" + encodeURIComponent(el.dataset.path), { cache: "no-store" })).text();
-      const data = JSON.parse(new DOMParser().parseFromString(html, "text/html").getElementById("doc-data").textContent);
-      const article = document.createElement("article"); article.className = "board-document";
-      el.replaceChildren(article); await renderBoardDocument(article, data, RAY);
-    } catch { el.textContent = "Document unavailable"; }
-  }
-}
-function proofPreview(l) {
-  const h = l.href, file = decodeURIComponent(h.split("path=")[1] || "").toLowerCase();
-  if (h.startsWith("/board/doc-asset")) return '<a class="pview" href="' + esc(scopedProofHref(h)) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + esc(scopedProofHref(h)) + '" alt=""></a>';
-  if (file.endsWith(".pdf")) return '<iframe class="pview pdf" src="' + esc(h) + '#view=FitH" title="' + esc(l.label) + '"></iframe>';
-  if (h.startsWith("/board/doc?")) return '<div class="pview mdoc" data-path="' + esc(decodeURIComponent(h.split("path=")[1] || "")) + '">Loading…</div>';
-  if (/[.](csv|tsv|jsonl|json)$/.test(file)) return '<div class="pview data" data-src="' + esc(scopedProofHref(h)) + '" data-file="' + esc(file) + '">Loading…</div>';
-  return "";
-}
-// One card session owns its tabs and any in-flight preview requests.
+// The card window's address: #card=<result>.<index>, so a reload or Back reopens the same card.
 function cardHash() {
   const params = new URLSearchParams((location.hash || "").slice(1));
   const m = /^(\\d+)\\.(\\d+)$/.exec(params.get("card") || "");
-  if (!m) return null;
-  const k = params.get("tab") || "0";
-  return { id: m[1], i: Number(m[2]), tab: /^\\d+$/.test(k) ? Number(k) : 0 };
+  return m ? { id: m[1], i: Number(m[2]) } : null;
 }
-function cardEndpoint(session, view, extra = "") {
-  return API + "/card?result=" + encodeURIComponent(session.id) + "&step=" + session.i + "&view=" + view + extra;
+// Owner 1 Dec: the running card shows the executor at work: what it says as it streams, each tool it calls, every
+// validation run and the final verdict. Polls the task's progress lines every 1.5 s while the window is open.
+function taskHead(t, attempts) {
+  const last = (attempts || []).filter(a => a.validation).at(-1);
+  return esc(t.role) + ' · ' + esc(t.status) + (t.attempts.length ? ' · attempt ' + t.attempts.length + '/' + t.maxAttempts : '') +
+    (last ? ' · validation exit ' + esc(last.validation.exit) + ' in ' + Math.round(last.validation.ms / 100) / 10 + ' s' : '');
 }
-function codeMarkup(text) {
-  // Escape every token, including comments, before adding a small dependency-free lexer.
-  const tokens = /("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\\/\\/.*|#.*|\\b(?:const|let|var|function|return|if|else|for|while|class|import|export|from|async|await|throw|try|catch|new|def|print|exit|true|false|null|undefined|interface|type|public|private|fn|use|package|func|echo)\\b|\\b\\d+(?:\\.\\d+)?\\b)/g;
-  return '<div class="card-code" tabindex="0" aria-label="Source code">' + String(text || "").split(/\\r?\\n/).map((line, i) => {
-    let pos = 0, html = "";
-    for (const m of line.matchAll(tokens)) {
-      const token = m[0], cls = /^(?:\\/\\/|#)/.test(token) ? "comment" : /^["']/.test(token) ? "string" : /^\\d/.test(token) ? "number" : "keyword";
-      html += esc(line.slice(pos, m.index)) + '<span class="syntax-' + cls + '">' + esc(token) + '</span>'; pos = m.index + token.length;
+function progressItem(x) {
+  if (x.kind === "text") return '<p>' + esc(x.text) + '</p>';
+  if (x.kind === "tool") return '<div class="tool">› ' + esc(x.text) + '</div>';
+  if (x.kind === "tool_end") return '<div class="out">' + esc(x.text) + '</div>';
+  if (x.kind === "validation") return '<pre class="' + (/^exit 0 /.test(x.text) ? "pass" : "fail") + '">' + esc(x.text) + '</pre>';
+  if (x.kind === "error") return '<p class="err">' + esc(x.text) + '</p>';
+  return '<div class="st">' + (x.n ? 'Attempt ' + x.n + ' · ' : '') + esc(x.text) + ' · ' + esc(new Date(x.at).toLocaleTimeString()) + '</div>';
+}
+function startProgress(session, el) {
+  el.innerHTML = '<div class="pg" aria-live="polite"></div>';
+  const box = el.querySelector(".pg"); let from = 0, last = "";
+  const tick = async () => {
+    if (panelCard !== session) return;
+    let d; try { const r = await fetch(session.taskUrl + "/progress?from=" + from, { cache: "no-store" }); if (!r.ok) throw Error(); d = await r.json(); } catch { setTimeout(tick, 3000); return; }
+    if (panelCard !== session) return;
+    const near = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    // Consecutive text lines join into one growing paragraph, the way the model streams them.
+    for (const x of d.items) {
+      const prev = box.lastElementChild;
+      if (x.kind === "text" && prev && prev.tagName === "P" && !prev.classList.contains("err")) prev.textContent += x.text;
+      else box.insertAdjacentHTML("beforeend", progressItem(x));
     }
-    return '<div class="code-line"><span class="line-no" aria-hidden="true">' + (i + 1) + '</span><code>' + html + esc(line.slice(pos)) + '</code></div>';
-  }).join("") + '</div>';
+    from = d.next;
+    if (!box.children.length) box.innerHTML = '<div class="st">' + esc(d.task.status === "planned" ? "Waiting for the " + d.task.role + " role" : d.task.status) + '</div>';
+    if (near) box.scrollTop = box.scrollHeight;
+    const head = document.getElementById("task-ctx"); if (head) head.innerHTML = taskHead(d.task, d.attempts);
+    const ended = ["done", "applied", "failed"].includes(d.task.status);
+    if (!ended || last !== d.task.status) { last = d.task.status; setTimeout(tick, 1500); }
+  };
+  tick();
 }
-function checkMarkup(data, message = "", running = false) {
-  const last = data.last || {}, state = running || last.running ? "running" : last.state || "never";
-  const label = {running:"Running…",pass:"Pass",fail:"Fail",stale:"Stale",manual:"Manual",never:"Never"}[state] || "Never";
-  const when = last.at ? new Date(last.at).toLocaleString() : "Not run yet";
-  return '<div class="check-row"><span class="check-state ' + esc(state) + '">' + esc(label) + '</span><time title="' + esc(last.at || "") + '">' + esc(when) + '</time>' +
-    '<button type="button" data-check-run' + (!data.runnable || running || last.running ? ' disabled' : '') + '>' + (running || last.running ? 'Running…' : 'Run') + '</button></div>' +
-    '<p class="check-message" role="status">' + esc(message || (!data.runnable ? (last.kind === "manual" ? "Manual checks are reported, not executed." : "No runnable check (or demo is read-only).") : "")) + '</p>' +
-    '<h3>Declaration</h3><pre class="check-output">' + esc(data.declaration || "No check declaration") + '</pre>' +
-    (data.acceptance && data.acceptance !== data.declaration ? '<p class="check-acceptance">' + esc(data.acceptance) + '</p>' : '') +
-    (data.script ? '<h3>' + esc(data.script.path) + '</h3>' + codeMarkup(data.script.text) + (data.script.truncated ? '<p class="ctx">First 80 lines (size limited).</p>' : '') : '') +
-    '<h3>' + (last.firstOutput ? "First output lines" : "Last output") + '</h3><pre class="check-output">' + esc(last.firstOutput || last.output || last.lastLine || "No recorded output") + '</pre>' +
-    (last.firstOutput && last.output && last.firstOutput !== last.output ? '<details><summary>Last output</summary><pre class="check-output">' + esc(last.output) + '</pre></details>' : "");
+// Owner 2 Dec ("when i open it are old again why there are many tabs with handoffs etc"): the card window has no
+// tabs. It shows the sentence, its state and its proof (files, pictures, commits); a worker's brief, live progress
+// and check when a worker task is on it; the question with its buttons when it waits on the owner. Nothing else.
+const foldPre = (text) => {
+  const t = String(text || "").trim(), first = t.split(String.fromCharCode(10)).find(l => l.trim()) || "";
+  return '<details class="fold"><summary>' + esc(first.slice(0, 160)) + (t.length > Math.min(first.length, 160) ? "…" : "") + '</summary><pre class="card-proof">' + esc(t) + '</pre></details>';
+};
+function taskSectionsHtml(task) {
+  return '<h3>Worker</h3><div class="ctx" id="task-ctx">' + taskHead(task) + '</div>' +
+    '<h3>Brief</h3><div data-task-brief><p class="mute">Loading…</p></div>' +
+    '<h3>Progress</h3><div data-task-progress></div>' +
+    '<h3>Check</h3><div data-task-check><p class="mute">Loading…</p></div>';
 }
-function pollCardCheck(session, el, data) {
-  if (data.last?.running && typeof setTimeout !== "undefined") setTimeout(() => {
-    if (panelCard === session && !session.running && session.check === data) void fetchCardCheck(session, el);
-  }, 2000);
-}
-async function fetchCardCheck(session, el) {
-  const request = session.checkRequest = (session.checkRequest || 0) + 1;
+async function fillTask(session) {
+  const progress = pbody.querySelector("[data-task-progress]"); if (progress) startProgress(session, progress);
   try {
-    const res = await fetch(cardEndpoint(session, "check"), {cache:"no-store"});
-    if (!res.ok) throw Error("Check unavailable (" + res.status + ")");
-    const data = await res.json();
-    if (panelCard !== session || session.running || request !== session.checkRequest) return;
-    session.check = data; el.innerHTML = checkMarkup(data);
-    pollCardCheck(session, el, data);
-  } catch (err) { if (panelCard === session && !session.running && request === session.checkRequest) el.textContent = err.message; }
+    const res = await fetch(session.taskUrl, { cache: "no-store" }); if (!res.ok) throw Error("Task unavailable");
+    const d = await res.json(); if (panelCard !== session) return;
+    const brief = pbody.querySelector("[data-task-brief]"); if (brief) brief.innerHTML = d.input ? foldPre(d.input) : '<p class="mute">No brief.</p>';
+    const last = (d.attempts || []).filter(a => a.validation).at(-1);
+    const verdict = last ? '<p class="check-state ' + (last.validation.exit === 0 ? "pass" : "fail") + '">' + (last.validation.exit === 0 ? "Passed" : "Failed") + ' · attempt ' + esc(last.n) + '</p>' : '<p class="mute">Not run yet.</p>';
+    const check = pbody.querySelector("[data-task-check]");
+    if (check) check.innerHTML = '<pre class="check-output">' + esc(d.validate || "No check") + '</pre>' + verdict + (last && last.log ? foldPre(last.log) : "");
+  } catch (err) { const b = pbody.querySelector("[data-task-brief]"); if (b && panelCard === session) b.textContent = err.message; }
 }
-async function runCardCheck(session, el) {
-  if (!session.check?.runnable || session.running) return;
-  session.checkRequest = (session.checkRequest || 0) + 1;
-  session.running = true; el.innerHTML = checkMarkup(session.check, "", true);
-  let message = "";
-  try {
-    const res = await fetch("/api/checks/run?ray=" + encodeURIComponent(RAY) + "&goal=" + encodeURIComponent(session.id), {method:"POST"});
-    const record = await res.json();
-    if (!res.ok) {
-      throw Error(record.error || "Check failed to run");
-    }
-    session.check.last = {...session.check.last, ...record, state:record.status, running:false};
-  } catch (err) { message = err.message; }
-  finally {
-    if (panelCard === session) {
-      el.innerHTML = checkMarkup(session.check, message);
-      // Read the authoritative light and tail; retain the completed POST result if refresh fails.
-      try {
-        const res = await fetch(cardEndpoint(session, "check"), {cache:"no-store"});
-        if (res.ok) session.check = await res.json();
-      } catch {}
-      if (panelCard === session) {
-        el.innerHTML = checkMarkup(session.check, message);
-        pollCardCheck(session, el, session.check);
-      }
-    }
-    session.running = false;
+function openTaskCard(id, i, task, _tab, ray) {
+  const session = { id, i, taskUrl: "/api/rays/" + encodeURIComponent(ray || RAY) + "/tasks/" + encodeURIComponent(task.id) };
+  beginPanel(session);
+  panel.classList.toggle("card-modal", true);
+  pbody.innerHTML = '<div class="pcard"><h2>' + esc(task.title) + '</h2>' + taskSectionsHtml(task) + '</div>';
+  showPanel(); void fillTask(session);
+}
+// Proof: the files, pictures, commits and pages the card's proof names, plus each applied handoff's commit.
+function cardProofHtml(c) {
+  const tabs = (c.modalTabs || (c.proofLinks || []).map(l => ({ ...l, kind: l.label.startsWith("commit ") ? "diff" : "file", label: fileLabel(l) })))
+    .filter(t => t.kind !== "card" && t.kind !== "check");
+  for (const j of c.jobs || []) if (j.appliedCommit) {
+    const href = "/board/diff?ray=" + encodeURIComponent(RAY) + "&hash=" + encodeURIComponent(j.appliedCommit);
+    if (!tabs.some(t => t.kind === "diff" && t.href.includes(j.appliedCommit.slice(0, 7)))) { tabs.push({ kind: "diff", label: "Diff " + j.appliedCommit.slice(0, 7), href }); }
   }
+  const pictures = tabs.filter(t => t.kind === "file" && t.preview === "image" && t.href);
+  const links = tabs.filter(t => !pictures.includes(t)).map(t => {
+    const label = t.kind === "diff" ? t.label.replace(/^Diff/, "Change") : t.label;
+    return t.href ? '<a href="' + esc(scopedProofHref(t.href)) + '" target="_blank" rel="noopener" title="' + esc(t.path || t.href) + '">' + esc(label) + '</a>' : '<span title="' + esc(t.path || "") + '">' + esc(label) + '</span>';
+  }).join("");
+  const text = c.proof || (c.proofs || []).join(String.fromCharCode(10));
+  return (text ? '<p class="card-proof-text">' + esc(text) + '</p>' : "") +
+    (links ? '<div class="card-files">' + links + '</div>' : "") +
+    pictures.map(t => '<a class="pview" href="' + esc(scopedProofHref(t.href)) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + esc(scopedProofHref(t.href)) + '" alt="' + esc(t.label) + '"></a>').join("");
 }
-async function loadTaskPane(session,index,el) {
-  try {
-    const res=await fetch(session.taskUrl,{cache:"no-store"}); if(!res.ok)throw Error("Task unavailable"); const d=await res.json();
-    if(panelCard!==session)return;
-    const pre=t=>'<pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(t || "None yet.")+'</pre>';
-    if(index===0) el.innerHTML=pre(d.input)+'<h3>Files</h3>'+pre(JSON.stringify(d.files,null,2));
-    if(index===1) el.innerHTML=pre(d.validate)+d.attempts.map(a=>'<h3>Attempt '+a.n+' · exit '+esc(a.validation?.exit ?? "pending")+'</h3>'+pre(a.log)).join("");
-    if(index===2) el.innerHTML=((String(d.task.conversation||"").startsWith("https://") || String(d.task.conversation||"").startsWith("http://"))?'<a target="_blank" rel="noopener noreferrer" href="'+esc(d.task.conversation)+'">Conversation</a>':pre(d.task.conversation||""))+d.attempts.map(a=>'<h3>Attempt '+a.n+'</h3>'+pre(a.reply)+a.files.map(f=>'<div><a target="_blank" rel="noopener" href="'+esc(session.taskUrl+"/file?attempt="+a.n+"&path="+encodeURIComponent(f))+'">'+esc(f)+'</a></div>').join("")).join("");
-    if(index===3) el.innerHTML=d.diff?'<pre style="white-space:pre-wrap">'+d.diff.split(String.fromCharCode(10)).map(l=>'<span style="color:'+(l.startsWith("+")?'var(--done)':l.startsWith("-")?'var(--hot)':'inherit')+'">'+esc(l)+'</span>').join(String.fromCharCode(10))+'</pre>':pre("No diff yet.");
-  } catch(e) { if(panelCard===session)el.textContent=String(e); }
-}
-function openTaskCard(id,i,task,initialTab) {
-  const tabs=["Input","Validation","Output","Diff"].map(label=>({kind:"task",label}));
-  beginPanel({id,i,tabs,loaded:new Set(),taskUrl:"/api/rays/"+encodeURIComponent(RAY)+"/tasks/"+encodeURIComponent(task.id)});
-  panel.classList.toggle("card-modal",true);
-  pbody.innerHTML='<div class="pcard"><h2>'+esc(task.title)+'</h2><div class="ctx">'+esc(task.role)+' · '+esc(task.status)+'</div><div class="card-tabs" role="tablist">'+tabs.map((t,k)=>'<button type="button" role="tab" data-card-tab="'+k+'">'+t.label+'</button>').join("")+'</div>'+tabs.map((t,k)=>'<section role="tabpanel" class="card-tab-pane" data-card-pane="'+k+'">Loading…</section>').join("")+'</div>';
-  showPanel();selectCardTab(initialTab,true);
-}
-async function loadCardTab(session, index, el) {
-  const tab = session.tabs[index];
-  if (tab.kind === "task") return loadTaskPane(session,index,el);
-  if (tab.kind === "card" || tab.kind === "decision" || tab.kind === "proof") return;
-  if (tab.kind === "job") { for (const job of el.querySelectorAll(".job")) hydrateJob(job); return; }
-  if (tab.kind === "check") { await fetchCardCheck(session, el); return; }
-  if (tab.preview === "unavailable") { el.innerHTML = '<p class="tab-path">' + esc(tab.path) + '</p><p>File is outside the project folder; preview unavailable.</p>'; return; }
-  const href = scopedProofHref(tab.href);
-  const link = '<p class="tab-path"><a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(tab.path || tab.href) + '</a></p>';
-  if (tab.kind === "diff") {
-    // Owner 28 Nov "still messy": no raw link line and no page menu inside the diff frame.
-    el.innerHTML = '<iframe class="card-frame" src="' + esc(href) + '" title="' + esc(tab.label) + '"></iframe>';
-    el.querySelector?.("iframe")?.addEventListener("load", e => { try { e.target.contentDocument.querySelector("nav")?.remove(); } catch {} });
-    return;
-  }
-  if (tab.kind === "url") {
-    let same = false; try { same = new URL(href, location.href).origin === location.origin; } catch {}
-    el.innerHTML = link + (same ? '<iframe class="card-frame" sandbox src="' + esc(href) + '" title="' + esc(tab.label) + '"></iframe>' : ''); return;
-  }
-  if (tab.preview === "code") {
-    el.innerHTML = link + '<p>Loading…</p>';
-    try {
-      const res = await fetch(cardEndpoint(session, "source", "&tab=" + index + "&path=" + encodeURIComponent(tab.path)), {cache:"no-store"});
-      if (!res.ok) throw Error("File unavailable (" + res.status + ")");
-      const source = await res.json();
-      if (panelCard === session) el.innerHTML = link + codeMarkup(source.text) + (source.truncated ? '<p class="ctx">Preview truncated. Open the file for the rest.</p>' : '');
-    } catch (err) { if (panelCard === session) el.innerHTML = link + '<p>' + esc(err.message) + '</p>'; }
-    return;
-  }
-  el.innerHTML = link + proofPreview(tab);
-  if (tab.preview === "markdown") fillDocPreviews(el);
-  if (tab.preview === "data") fillDataPreviews(el);
-}
-function selectCardTab(index, focus = false) {
-  const session = panelCard;
-  if (!session?.tabs) return;
-  if (!Number.isInteger(index) || index < 0 || index >= session.tabs.length) index = 0;
-  session.tab = index;
-  const buttons = [...pbody.querySelectorAll("[data-card-tab]")];
-  const panes = [...pbody.querySelectorAll("[data-card-pane]")];
-  for (const [k, button] of buttons.entries()) {
-    button.setAttribute("aria-selected", String(k === index)); button.tabIndex = k === index ? 0 : -1;
-    if (k === index) { if (focus) button.focus(); button.scrollIntoView?.({block:"nearest",inline:"nearest"}); }
-  }
-  for (const [k, pane] of panes.entries()) pane.hidden = k !== index;
-  const pane = panes[index];
-  if (pane && !session.loaded.has(index)) { session.loaded.add(index); void loadCardTab(session, index, pane); }
-  else if (pane && session.tabs[index].kind === "check" && !session.running && session.previousTab !== index) void fetchCardCheck(session, pane);
-  session.previousTab = index;
-  if (typeof history !== "undefined") history.replaceState({...history.state, boardModal:true}, "", "#card=" + session.id + "." + session.i + "&tab=" + index);
-}
-pbody.addEventListener("click", e => {
-  const tab = e.target.closest?.("[data-card-tab]");
-  if (tab) { selectCardTab(Number(tab.dataset.cardTab), true); return; }
-  const file = e.target.closest?.("[data-summary-file]");
-  if (file && panelCard?.summaryOutputs && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && (!e.button || e.button === 0)) {
-    e.preventDefault();
-    const index = Number(file.dataset.summaryFile), tab = panelCard.summaryOutputs[index];
-    const pane = pbody.querySelector("[data-summary-preview]");
-    if (tab && pane) { pane.hidden = false; pane.innerHTML = "Loading…"; void loadSummaryFile(panelCard, index, pane); }
-    return;
-  }
-  const run = e.target.closest?.("[data-check-run]");
-  if (run && panelCard?.tabs) void runCardCheck(panelCard, run.closest("[data-card-pane]"));
-});
-pbody.addEventListener("keydown", e => {
-  const tab = e.target.closest?.("[data-card-tab]"); if (!tab || !panelCard?.tabs) return;
-  const n = panelCard.tabs.length, i = Number(tab.dataset.cardTab);
-  const next = e.key === "ArrowRight" ? (i+1)%n : e.key === "ArrowLeft" ? (i+n-1)%n : e.key === "Home" ? 0 : e.key === "End" ? n-1 : null;
-  if (next !== null) { e.preventDefault(); selectCardTab(next, true); }
-});
-async function loadSummaryFile(session, index, pane) {
-  const tab = session.summaryOutputs[index];
-  if (!tab) return;
-  const sourceIndex = session.summaryTabs.indexOf(tab);
-  const old = session.tabs; session.tabs = session.summaryTabs;
-  const task = loadCardTab(session, sourceIndex, pane);
-  session.tabs = old;
-  await task;
-}
-function openCard(id, i, initialTab = 0) {
+function openCard(id, i) {
   const r = P?.results.find(x => x.id === id), c = r && r.cards.find(x => x.index === i);
   if (!c) return;
-  const task = linkedTask(c); if(task) { openTaskCard(id,i,task,initialTab); return; }
-  const baseTabs = c.modalTabs || [{kind:"card",label:"Card"}, ...(c.proofLinks || []).map(l => ({...l, kind:l.label.startsWith("commit ") ? "diff" : "file", label:fileLabel(l)})), {kind:"check",label:"Check"}];
-  // Owner 28 Nov: "where all the tabs inside disappeared like check ... wtf is summary": done cards open with the
-  // same tabs as every card: what they produced (files, screenshots), their diffs, handoffs and the check.
-  // Owner 28 Nov: "still all the mess in cards even handoffs in cards": each handoff gets its own tab, the Card tab stays short.
-  // Owner 28 Nov "still messy": the title sits above the tabs; tabs are only the things the card produced
-  // (files, diffs, screenshots), its decision, its handoffs and its check. Raw proof text shows only when no file stands for it.
-  const outputs = baseTabs.filter(t => t.kind !== "card" && t.kind !== "check");
-  // Owner 29 Nov 15:00 (asked again 30 Nov): "a card opens without its files as tabs". The card opens on one Card view
-  // (its proof and its files as links); tabs remain only for its decision, its handoffs and its check.
-  const tabs = [
-    {kind:"card", label:"Card"},
-    ...(c.decision || c.decisionItem ? [{kind:"decision", label:"Decision"}] : []),
-    ...c.jobs.map((j, n) => ({kind:"job", label:c.jobs.length > 1 ? "Handoff " + (n + 1) : "Handoff", job:n})),
-    ...baseTabs.filter(t => t.kind === "check")];
-  beginPanel({ id, i, tabs, loaded:new Set() });
+  const task = linkedTask(c), state = colOf(c);
+  const session = { id, i, c, taskUrl: task ? "/api/rays/" + encodeURIComponent(RAY) + "/tasks/" + encodeURIComponent(task.id) : null };
+  beginPanel(session);
   panel.classList.toggle("card-modal", true);
-  const proof = c.proof ? '<pre class="card-proof">' + esc(c.proof) + '</pre>' : "";
-  const jobs = c.jobs.map(j => {
-    const commit = j.appliedCommit ? "/board/diff?hash=" + encodeURIComponent(j.appliedCommit) + "&ray=" + encodeURIComponent(RAY) : null;
-    const diff = commit || j.replyDiff?.link;
-    const links = [
-      j.conversationUrl ? '<a class="chat-link" href="' + esc(j.conversationUrl) + '" target="_blank" rel="noopener">Conversation</a>' : "",
-      diff ? linkHtml({ href:diff, label:commit ? "Applied commit " + j.appliedCommit.slice(0,7) : "Reply diff" }) : ""
-    ].filter(Boolean).join(" ");
-    return '<div class="job" data-job="' + esc(j.name) + '"><div><span class="jn">' + esc(j.name) + '</span> <span class="js">' + esc(j.state) +
-      (j.minutes ? " · " + Math.round(j.minutes) + "m" : "") + '</span></div>' +
-      (j.queuePosition != null ? '<div>Queue position: ' + (j.queuePositionEstimated ? 'estimated ' : '') + esc(j.queuePosition) + ' · ' + esc(j.waitReason || "Waiting") + '</div>' : "") +
-      (j.failureReason ? '<div class="fr">' + esc(j.failureReason) + '</div>' : "") +
-      (links ? '<div class="links">' + links + '</div>' : "") +
-      '<details><summary>Request</summary><pre class="req">' + esc(j.promptPreview || "Loading request…") + '</pre><div class="attachments"></div></details>' +
-      '<details><summary>Reply</summary><pre class="rep">' + esc(j.replyPreview || "No reply yet") + '</pre><div class="artifacts"></div></details>' +
-      '<div class="diff"></div>' +
-      (j.state === "done-zip-missing" && P.editEnabled ? '<button class="rescue">Retry download</button><output class="rescue-status"></output>' : "") + '</div>';
-  });
-  const header = '<h2>' + esc(c.text) + '</h2><div class="ctx">Ray #' + esc(r.id) + ' ' + esc(r.title) + ' · ' + esc(c.column) + '</div>';
-  const decisionPane = (c.decision ? decisionLinks(RAY, c.decision) : "") + decisionHtml(c);
-  const fileLinks = outputs.map(t => t.href ? '<a href="' + esc(scopedProofHref(t.href)) + '" target="_blank" rel="noopener" title="' + esc(t.path || t.href) + '">' + esc(t.label) + '</a>' : '<span title="' + esc(t.path || "") + '">' + esc(t.label) + '</span>').join("");
-  const cardPane = proof + (fileLinks ? '<div class="card-files">' + fileLinks + '</div>' : "") + (!proof && !fileLinks ? '<p class="empty">Nothing produced yet.</p>' : "");
-  pbody.innerHTML = '<div class="pcard">' + header + '<div class="card-tabs" role="tablist" aria-label="Card outputs">' + tabs.map((t,k) => '<button type="button" role="tab" id="card-tab-' + k + '" aria-controls="card-pane-' + k + '" aria-selected="false" tabindex="-1" data-card-tab="' + k + '" title="' + esc(t.path || t.href || t.label) + '">' + esc(t.label) + '</button>').join("") + '</div>' +
-    tabs.map((t,k) => '<section class="card-tab-pane" role="tabpanel" id="card-pane-' + k + '" aria-labelledby="card-tab-' + k + '" data-card-pane="' + k + '"' + (k ? ' hidden' : '') + '>' + (t.kind === "card" ? cardPane : t.kind === "decision" ? decisionPane : t.kind === "proof" ? proof : t.kind === "job" ? jobs[t.job] : '') + '</section>').join("") + '</div>';
-  showPanel(); selectCardTab(initialTab, true);
+  const norm = String(c.text || "").trim().replace(/^\\*\\s*/, "").replace(/\\s*\\([^()]*\\)\\s*$/, "").trim();
+  const handoff = (P.cardHandoffs || []).find(x => x.card === norm);
+  const proof = cardProofHtml(c);
+  pbody.innerHTML = '<div class="pcard"><h2>' + esc(c.text) + '</h2><div class="ctx">Ray #' + esc(r.id) + ' ' + esc(r.title) + ' · ' + esc(state) +
+    (handoff && handoff.chip ? ' · handoff ' + esc(handoff.chip) : "") + '</div>' +
+    (c.decision || c.decisionItem ? decisionHtml(c) : "") +
+    (proof ? '<h3>Proof</h3>' + proof : "") +
+    (task ? taskSectionsHtml(task) : "") + '</div>';
+  showPanel();
+  if (typeof history !== "undefined") history.replaceState({ ...history.state, boardModal: true }, "", "#card=" + id + "." + i);
+  if (task) void fillTask(session);
 }
 async function hydrateJob(el, recovered = false) {
   try {
-    const response = await fetch(API + "/job/" + encodeURIComponent(el.dataset.job), { cache: "no-store" });
+    const response = await fetch((el.dataset.ray ? "/api/board/project/" + encodeURIComponent(el.dataset.ray) : API) + "/job/" + encodeURIComponent(el.dataset.job), { cache: "no-store" });
     if (!response.ok) throw Error("Request details unavailable");
     const t = await response.json();
     if (!el.isConnected) return;
@@ -1145,7 +1095,7 @@ pbody.addEventListener("click", async e => {
   const el = button.closest(".job"), status = el.querySelector(".rescue-status");
   button.disabled = true; status.textContent = "Recovering…";
   try {
-    const result = await post("/api/rays/" + encodeURIComponent(RAY) + "/jobs/" + encodeURIComponent(el.dataset.job) + "/rescue", {});
+    const result = await post("/api/rays/" + encodeURIComponent(el.dataset.ray || RAY) + "/jobs/" + encodeURIComponent(el.dataset.job) + "/rescue", {});
     status.textContent = result.message;
     await hydrateJob(el, true);
   } catch (err) { status.textContent = err.message; }
@@ -1157,7 +1107,7 @@ function beginPanel(card) {
   document.querySelectorAll('.decision-notifications[open]').forEach(d => { d.open = false; });
   ++docRequest; currentDoc = "";
   panelCard = card; panel.classList.toggle("wide", false); panel.classList.toggle("card-modal", false);
-  if (!card.tabs && typeof history !== "undefined" && cardHash()) history.replaceState({...history.state}, "", location.pathname + location.search);
+  if (typeof history !== "undefined" && cardHash()) history.replaceState({...history.state}, "", location.pathname + location.search);
   if (typeof history !== "undefined" && !history.state?.boardModal) history.pushState({ ...history.state, boardModal: true }, "");
 }
 function showPanel() { panel.hidden = false; pveil.hidden = false; panel.scrollTop = 0; }
@@ -1215,8 +1165,6 @@ async function harnessContext() {
     '<div class="ctxbar">' + parts.map((x) => '<i title="' + esc(x.title) + '" style="width:' + (100 * x.size / total).toFixed(1) + '%;background:' + x.color + '"></i>').join("") + '</div>' +
     '<div class="ctx-rows">' + parts.map((x) => '<details' + (/^Status|Next message/.test(x.title) ? ' open' : '') + '><summary><span class="sw" style="background:' + x.color + '"></span><b>' + esc(x.title) + '</b><span class="n">' + tok(x.size) + '</span></summary><pre class="codeblock"><code>' + esc(x.text) + '</code></pre></details>').join("") + '</div>';
 }
-document.getElementById("ctx-btn")?.addEventListener("click", () => harnessContext());
-document.getElementById("spend-btn")?.addEventListener("click", () => usageModal("spend"));
 
 document.addEventListener("board-layer-replaced", () => {
   if (panelCard) {
@@ -1239,8 +1187,7 @@ if (typeof window !== "undefined" && typeof history !== "undefined") {
   window.addEventListener("popstate", () => {
     const wanted = cardHash();
     if (wanted && P?.results.some(r => r.id === wanted.id && r.cards.some(c => c.index === wanted.i))) {
-      if (panelCard?.id === wanted.id && panelCard?.i === wanted.i && panelCard.tabs) selectCardTab(wanted.tab);
-      else openCard(wanted.id, wanted.i, wanted.tab);
+      if (!(panelCard?.c && panelCard.id === wanted.id && panelCard.i === wanted.i)) openCard(wanted.id, wanted.i);
     } else if (!panel.hidden) hidePanel();
   });
 }
@@ -1287,15 +1234,15 @@ let chatLoading = false;
 const compose = document.getElementById("chat-compose"), chatText = document.getElementById("chat-text"), sendBtn = document.getElementById("chat-send"), chatStatus = document.getElementById("chat-status");
 compose.onsubmit = async (e) => {
   e.preventDefault(); if (sendBtn.disabled || !chatText.value.trim()) return;
-  const text = chatText.value; sendBtn.disabled = true; chatStatus.textContent = "Submitting…";
+  const text = chatText.value; sendBtn.disabled = true; chatStatus.classList.remove("err"); chatStatus.textContent = "Sending…";
   try {
     // Owner 1 Dec: a send that hung on "Submitting" lost the message. Never wait on the model box; give up after
-    // 25 s with the text still in the box.
+    // 60 s with the text still in the box. 2 Dec: the box itself shows at once (it waited for the project data, 24 s cold).
     await Promise.race([modelSave, new Promise((r) => setTimeout(r, 1500))]);
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 60000);
     let response;
     try { response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/chat", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", "x-decision-token": DECISION_TOKEN }, body: JSON.stringify({ text, model: modelSel?.value || "default" }) }); }
-    catch { throw Error("Not sent: the board did not answer. Your text is still here; press Send again."); }
+    catch { throw Error("Not sent, try again"); }
     finally { clearTimeout(timer); }
     const result = await response.json();
     if (!response.ok) throw Error(result.message || result.error || "Send failed");
@@ -1304,7 +1251,7 @@ compose.onsubmit = async (e) => {
     chatStatus.textContent = result.mode === "lean" ? "Answered from the board" + (result.costUsd ? " · $" + result.costUsd.toFixed(4) : "") : result.mode === "fallback" ? "Not sent to session. Saved to " + result.file + " (" + result.reason + ")." : result.mode === "inbox" ? "Sent · the session gets it after the command it is running" : result.message;
     if (chatText.value === text) chatText.value = "";
     await loadChat();
-  } catch (err) { chatStatus.textContent = err.message; } finally { sendBtn.disabled = false; }
+  } catch (err) { chatStatus.textContent = err.message; chatStatus.classList.add("err"); } finally { sendBtn.disabled = false; }
 };
 ${CHAT_MARKDOWN_JS}
 // Owner 28 Nov: tool input and output read as code blocks, one per input field, strings as written (real line breaks).
@@ -1369,7 +1316,9 @@ function exchangesHtml() {
   const lastEx = [...groups].reverse().find((x) => x.turns);
   return groups.map((x) => {
     if (x.brk) return turnHtml(x.brk);
+    treeLast = x === lastEx;
     const body = x.turns.map(([t, i]) => turnHtml(t).replace('<div class="turn', '<div data-i="' + i + '" class="turn')).join("");
+    treeLast = false;
     if (!body) return "";
     const open = x === lastEx || chatOpen.has(String(x.i));
     return '<div class="ex' + (open ? " open" : "") + (x === lastEx ? " last" : "") + '" data-ex="' + x.i + '">' + body +
@@ -1386,12 +1335,128 @@ document.addEventListener("click", (e) => {
   ex.classList.toggle("open", !open);
   if (!open) chatOpen.add(k); else chatOpen.delete(k);
 });
+// Owner 1 Dec "step 1, 4 at once ... should be designed as a tree": one folded line per turn opens into its steps;
+// a step with several tools opens into its tool rows; a tool row opens the tool panel. Open branches survive redraws.
+// Owner 2 Dec "in last message the entire tree of tools should be expanded": the newest exchange shows every step open
+// (folding one by hand keeps it folded); older exchanges stay folded unless opened.
+const treeOpen = new Set(), treeClosed = new Set(); let treeLast = false;
+function treeIsOpen(id) { return treeLast ? !treeClosed.has(id) : treeOpen.has(id); }
+// The first meaningful line of a tool's output, cut short, shown muted after its title.
+function toolGist(x) {
+  const r = String(x.result == null ? "" : x.result);
+  if (!r || /^\\(output not kept/.test(r)) return "";
+  const lines = r.split(/\\r?\\n/).map((l) => l.trim()).filter(Boolean);
+  let first = lines[0] || "";
+  if (/^exit \\d+$/.test(first)) first = first === "exit 0" ? (lines[1] || "done") : first + (lines[1] ? ": " + lines[1] : "");
+  return first.length > 90 ? first.slice(0, 89) + "…" : first;
+}
+function spanMs(ms) { if (ms == null) return ""; if (ms < 1000) return ms + " ms"; const s = ms / 1000; return s < 10 ? s.toFixed(1) + " s" : s < 60 ? Math.round(s) + " s" : Math.floor(s / 60) + " min " + Math.round(s % 60) + " s"; }
+function toolRow(x) {
+  const key = "t" + (++chatToolSeq); chatTools.set(key, x);
+  const label = rawCmd() && x.input && typeof x.input.command === "string" ? x.input.command.split(String.fromCharCode(10))[0].slice(0, 160) : x.name;
+  const gist = toolGist(x);
+  return '<div class="trow tool' + (x.ok === false ? " bad" : "") + '" role="button" tabindex="0" data-read-tool="' + key + '"><span class="tt">' + esc(label) + '</span>' + (gist ? '<span class="tg">' + esc(gist) + '</span>' : "") + '<span class="tm2">' + esc(spanMs(x.durationMs)) + '</span></div>';
+}
+function toolTree(t) {
+  const steps = (t.steps || []).filter((s) => s.tools && s.tools.length);
+  if (!steps.length) return "";
+  const n = steps.reduce((a, s) => a + s.tools.length, 0), bad = steps.reduce((a, s) => a + s.tools.filter((x) => x.ok === false).length, 0);
+  const ms = steps.reduce((a, s) => a + (s.ms || 0), 0), id = "tr:" + t.at;
+  const head = [steps.length + (steps.length === 1 ? " step" : " steps"), n + (n === 1 ? " tool" : " tools"), spanMs(ms)].filter(Boolean).join(" · ") + (bad ? ' · <span class="bad">' + bad + ' failed</span>' : "");
+  const rows = steps.map((s, i) => {
+    if (s.tools.length === 1) return toolRow(s.tools[0]);
+    const sid = id + ":" + i, sbad = s.tools.some((x) => x.ok === false);
+    return '<details class="tstep" data-tree="' + esc(sid) + '"' + (treeIsOpen(sid) ? " open" : "") + '><summary' + (sbad ? ' class="bad"' : "") + '>Step ' + (i + 1) + ' · ' + s.tools.length + ' at once' + (s.ms != null ? ' · ' + esc(spanMs(s.ms)) : "") + '</summary>' + s.tools.map(toolRow).join("") + '</details>';
+  }).join("");
+  return '<details class="tree" data-tree="' + esc(id) + '"' + (treeIsOpen(id) ? " open" : "") + '><summary>' + head + '</summary><div class="tsteps">' + rows + '</div></details>';
+}
+// Owner 1 Dec: what a turn changed (cards, decisions, tasks, insights) shows under the answer, not as answer lines.
+function factsHtml(facts) {
+  if (!facts || !facts.length) return "";
+  const verb = { "card-added": "added", "card-started": "started", "card-done": "done", "card-open": "reopened", "cards-edited": "", decision: "asked", task: "sent", insight: "insight" };
+  return '<div class="facts">' + facts.map((f) => {
+    const v = verb[f.kind] ? '<i>' + verb[f.kind] + '</i> ' : "";
+    if (f.kind === "decision" && f.ref) return '<a data-decision="' + esc(f.ref) + '" href="?decision=' + encodeURIComponent(f.ref) + '">' + v + esc(f.label || f.ref) + '</a>';
+    return '<span class="' + (f.kind === "card-done" ? "ok" : "") + '">' + v + esc(f.label) + '</span>';
+  }).join("") + '</div>';
+}
+// Owner 2 Dec: each decision the turn asked shows under its answer as a small card: options as buttons, a note box
+// when the decision allows one, a questionnaire as one compact form. Answering saves exactly like the decision window.
+let chatDecisions = {}, chatWaiting = [];
+function dqsHtml(t) {
+  return (t.facts || []).filter((f) => f.kind === "decision" && f.ref && chatDecisions[f.ref]).map((f) => dqHtml(chatDecisions[f.ref])).join("");
+}
+function dqNoteOnly(d) { return d.options.length === 1 && d.allowNote && /note|reply/i.test(d.options[0].key + " " + d.options[0].label); }
+function dqHtml(d) {
+  const done = d.state === "answered", a = d.answer || {}, off = done || (typeof P !== "undefined" && P?.decisionEnabled === false);
+  const head = '<b>' + esc(d.title) + '</b>' + (d.question ? '<p>' + esc(d.question) + '</p>' : "");
+  let body;
+  if (d.questions) {
+    body = done ? "" : '<form class="dq-form">' + questionnaireHtml(d, { answers: readQuestionnaireDraft(RAY, d.id) }, RAY, off, API + '/decision-image?path=') +
+      (off ? "" : '<div class="dq-bar"><output aria-live="polite"></output><button type="submit">Send</button></div>') + '</form>';
+  } else if (dqNoteOnly(d)) {
+    body = done ? "" : '<textarea class="dq-note" rows="2" maxlength="500" aria-label="Your answer" placeholder="Your answer"' + (off ? " disabled" : "") + '></textarea>' +
+      (off ? "" : '<div class="dq-bar"><output aria-live="polite"></output><button type="button" data-dq-opt="' + esc(d.options[0].key) + '" data-dq-need="1">Send</button></div>');
+  } else {
+    body = '<div class="dq-opts">' + d.options.map((o) => '<button type="button" data-dq-opt="' + esc(o.key) + '"' + (done && a.key === o.key ? ' class="on"' : "") + (off ? " disabled" : "") + '>' + esc(o.label) + (o.detail && !done ? '<small>' + esc(o.detail) + '</small>' : "") + '</button>').join("") + '</div>' +
+      (d.allowNote && !off ? '<textarea class="dq-note" rows="1" maxlength="500" aria-label="Note" placeholder="Note (optional)"></textarea>' : "") +
+      (off ? "" : '<div class="dq-bar"><output aria-live="polite"></output></div>');
+  }
+  if (done) body = "";
+  const chose = done ? '<p class="dq-chose">' + esc(d.chose || "") + '</p>' : "";
+  return '<div class="dq' + (done ? " answered" : "") + '" data-dq="' + esc(d.id) + '">' + head + body + chose + '</div>';
+}
+async function dqAnswer(card, payload) {
+  const id = card.dataset.dq, d = chatDecisions[id], out = card.querySelector("output");
+  card.querySelectorAll("button, textarea, input").forEach((x) => x.disabled = true); if (out) out.textContent = "";
+  try {
+    const r = await fetch("/api/decisions/answer", { method: "POST", headers: { "content-type": "application/json", "x-decision-token": DECISION_TOKEN }, body: JSON.stringify(Object.assign({ ray: RAY, id }, payload)) });
+    const res = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error(res.error || "Could not save");
+    if (d && d.questions) clearQuestionnaireDraft(RAY, id);
+    chat.signature = ""; await loadChat();
+  } catch (err) { card.querySelectorAll("button, textarea, input").forEach((x) => x.disabled = false); if (out) out.textContent = err.message; }
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest(".dq [data-dq-opt]"); if (!b || b.disabled) return;
+  const card = b.closest(".dq"), note = card.querySelector(".dq-note");
+  if (b.dataset.dqNeed && note && !note.value.trim()) { note.focus(); return; }
+  dqAnswer(card, { key: b.dataset.dqOpt, note: note ? note.value.trim() : "" });
+});
+document.addEventListener("submit", (e) => {
+  const form = e.target.closest && e.target.closest(".dq-form"); if (!form) return; e.preventDefault();
+  const card = form.closest(".dq"), d = chatDecisions[card.dataset.dq]; if (!d) return;
+  let answers; try { answers = questionnaireAnswers(d, form); } catch (err) { const o = form.querySelector("output"); if (o) o.textContent = err.message; return; }
+  dqAnswer(card, { answers });
+});
+document.addEventListener("input", (e) => { const form = e.target.closest && e.target.closest(".dq-form"); if (!form) return;
+  const d = chatDecisions[form.closest(".dq").dataset.dq]; if (d && d.questions) saveQuestionnaireDraft(RAY, d.id, d, form); });
+const dqWait = document.getElementById("dq-wait");
+function drawWaiting() {
+  const n = typeof sideTab === "undefined" || sideTab === "chat" ? chatWaiting.length : 0;
+  dqWait.hidden = !n; dqWait.textContent = n === 1 ? "1 question waiting" : n + " questions waiting";
+}
+dqWait.onclick = () => {
+  const id = chatWaiting[0]; if (!id) return;
+  const card = log.querySelector('.dq[data-dq="' + CSS.escape(id) + '"]');
+  if (!card) { location.search = "?decision=" + encodeURIComponent(id); return; }
+  const ex = card.closest(".ex"); if (ex && !ex.classList.contains("open")) { ex.classList.add("open"); chatOpen.add(ex.dataset.ex); }
+  card.scrollIntoView({ block: "center", behavior: "smooth" });
+  card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1500);
+  card.querySelector("button, textarea, input")?.focus({ preventScroll: true });
+};
+function takeDecisions(page) { chatDecisions = page && page.decisions || {}; chatWaiting = page && page.waiting || []; drawWaiting(); }
+document.addEventListener("toggle", (e) => {
+  const d = e.target; if (!d || !d.dataset || !d.dataset.tree) return; const k = d.dataset.tree;
+  if (d.closest(".ex.last")) { if (d.open) treeClosed.delete(k); else treeClosed.add(k); return; }
+  if (d.open) treeOpen.add(k); else treeOpen.delete(k);
+}, true);
 function turnHtml(t) {
   if (t.role === "system") return '<div class="turn system" hidden></div>';
   if (t.role === "break") return '<div class="turn break"><span>new session' + (t.at ? " · " + esc(new Date(t.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })) : "") + '</span></div>';
   const who = t.role === "owner" ? "you" : t.role === "peer" ? (t.from || "peer") : t.role === "system" ? "system" : "session";
   const time = t.at ? new Date(t.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-  const tools = (t.tools || []).map((x) => { const key = "t" + (++chatToolSeq); chatTools.set(key, x); return '<div class="tool' + (x.ok === false ? " bad" : "") + '" role="button" tabindex="0" data-read-tool="' + key + '">▸ <b>' + esc(x.name) + '</b> ' + esc(rawCmd() && x.input && typeof x.input.command === "string" ? x.input.command.split(String.fromCharCode(10))[0].slice(0, 160) : (x.description || "")) + '</div>'; }).join("");
+  const tools = t.steps ? toolTree(t) + factsHtml(t.facts) + dqsHtml(t) : (t.tools || []).map((x) => { const key = "t" + (++chatToolSeq); chatTools.set(key, x); return '<div class="tool' + (x.ok === false ? " bad" : "") + '" role="button" tabindex="0" data-read-tool="' + key + '">▸ <b>' + esc(x.name) + '</b> ' + esc(rawCmd() && x.input && typeof x.input.command === "string" ? x.input.command.split(String.fromCharCode(10))[0].slice(0, 160) : (x.description || "")) + '</div>'; }).join("");
   // Owner 28 Nov: hook and system texts (wake-ups, reminders) never show; the work the session did after one
   // shows as the session's own tool lines, in the same place and style as every other turn.
   if (t.role === "system") return tools ? '<div class="turn session">' + tools + '</div>' : "";
@@ -1420,6 +1485,7 @@ function turnHtml(t) {
 // Owner 28 Nov: one live line under the chat: what the session is doing, or a countdown to its next wake-up.
 let activity = null;
 const nowEl = document.getElementById("chat-now"), usageEl = document.getElementById("chat-usage"), pauseBtn = document.getElementById("wake-pause");
+let lastUsage = null;
 function drawUsage(usage) {
   // Owner 29 Nov: the long usage line was noise. Compact figures; exact numbers on hover. The model is in the picker.
   const short = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n);
@@ -1456,7 +1522,7 @@ setInterval(() => { if (document.visibilityState !== "hidden") drawNow(); }, 100
 const chatUrl = (b) => "/api/rays/" + encodeURIComponent(RAY) + "/chat?limit=200" + (b != null ? "&before=" + b : "") + (sideTab === "legacy" ? "&legacy=1" : "");
 // Owner 1 Dec: coming back to the page shows the last chat at once, then refreshes it.
 function primeChat() { try { const c = JSON.parse(sessionStorage.getItem("chat-" + RAY + (sideTab === "legacy" ? "-legacy" : "")) || "null");
-  if (c && c.turns && !log.childElementCount) { chatTurns = c.turns.slice(); chat = { end: c.end, before: c.before, signature: "", session: c.session, base: c.start }; drawChatLog(); log.scrollTop = log.scrollHeight; } } catch {} }
+  if (c && c.turns && !log.childElementCount) { takeDecisions(c); chatTurns = c.turns.slice(); chat = { end: c.end, before: c.before, signature: "", session: c.session, base: c.start }; drawChatLog(); log.scrollTop = log.scrollHeight; } } catch {} }
 async function loadChat() {
   if (chatLoading || loadingOlder) return; chatLoading = true;
   try {
@@ -1467,8 +1533,9 @@ async function loadChat() {
     activity = page.activity || null; drawNow();
     // Usage can change on a stream snapshot or at midnight without a new visible turn.
     drawUsage(page.usage);
-    const signature = JSON.stringify([page.session, page.end, page.turns]);
+    const signature = JSON.stringify([page.session, page.end, page.turns, page.decisions || null]);
     if (signature === chat.signature && log.childElementCount) return;
+    takeDecisions(page);
     const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60 || !chat.end;
     const top = log.scrollTop;
     if (!chat.end || chat.session !== page.session || page.start > chat.end || page.end < chat.end) {
@@ -1639,51 +1706,205 @@ docTree.onclick = e => { if(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) re
 pbody.addEventListener("click", e => { const a=e.target.closest(".doc-body a[href], .mdoc a[href], .plinks a[href]"); if(!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)return; const u=new URL(a.href,location.href);
   if(u.origin===location.origin && (u.pathname===API+"/doc" || u.pathname==="/board/doc") && u.searchParams.get("path")?.startsWith(RAY+"/")){e.preventDefault();openDocument(u.searchParams.get("path"));} });
 
-// Owner 26 Nov: "insights, decisions, and documents as tabs in sidebar where chat is one of the tabs".
+// Owner 2 Dec: the side tabs are only what belongs to the project: Chat, Docs, Decisions. Counts show only what
+// waits for the owner (open decisions). Skills, Workers, Code and Services are shared places in the top bar.
+var SIDE_TABS = ["chat", "docs", "decisions"];
 var sideTab = "chat"; try { sideTab = localStorage.getItem("board-side-tab-" + RAY) || "chat"; } catch {}
-if (sideTab === "changes") sideTab = "notes"; // migrate the previously saved Changes tab
-function handoffRows() {
-  const H = P.handoffs || [];
-  if (!H.length) return '<p class="empty">None yet.</p>';
-  const bad = (h) => /fail|missing|lost|dead|stale/i.test(h.state) && !h.applied && !h.supersede;
-  const word = (h) => h.applied ? "applied" : h.supersede ? "set aside" : bad(h) ? h.state.replace(/-/g, " ") :
-    h.state === "done" ? "done, not applied" : h.state;
-  const rows = [...H.filter(bad), ...H.filter(h => !bad(h))];
-  return rows.map(h => '<div class="lrow hrow' + (bad(h) ? ' bad' : h.applied ? ' ok' : '') + '" data-job="' + esc(h.name) + '"><span class="t">' + esc(h.name) + '</span>' +
-    '<span class="hs" title="' + esc(h.failureReason || h.supersede || "") + '">' + esc(word(h)) + (h.minutes ? ' · ' + Math.round(h.minutes) + 'm' : '') + '</span>' +
-    '<time>' + esc(String(h.finishedAt || h.startedAt || "").slice(5, 16).replace("T", " ")) + '</time></div>').join("");
+if (!SIDE_TABS.includes(sideTab)) sideTab = { notes: "docs", changes: "docs", plans: "docs", insights: "docs", documents: "docs" }[sideTab] || "chat";
+const shortDate = (v) => { const d = v == null ? null : new Date(v); return d && !isNaN(d) ? d.toLocaleString([], { month: "short", day: "numeric" }) : ""; };
+// Owner 2 Dec: "settings, skills, workers, code, and services should be in top left corner as they are shared across
+// projects". Each is a board-wide page: rows grouped by project under a plain heading; projects with nothing are left out.
+const handoffBad = (h) => /fail|missing|lost|dead|stale/i.test(h.state) && !h.applied && !h.supersede;
+const TASK_LIVE = ["running", "validating", "fixing"];
+const taskFailed = (t) => t.status === "failed";
+function modelOptions(models, sel) {
+  return (models || []).map(m => '<option value="' + esc(m.id) + '"' + (m.id === sel ? " selected" : "") + '>' + esc(m.name) + '</option>').join("") +
+    ((models || []).some(m => m.id === sel) || !sel ? "" : '<option value="' + esc(sel) + '" selected>' + esc(sel) + '</option>');
 }
-// Owner 30 Nov: "how do I see what repos we are working on and their commits".
-function repoRows() {
-  const R = P.repos || [];
-  if (!R.length) return '<p class="empty">None yet.</p>';
-  return R.map(r => '<div class="repo"><b>' + esc(r.name) + '</b> <small>' + esc(r.branch || "") + (r.dirty ? ' · ' + r.dirty + ' uncommitted' : '') + (r.error ? ' · ' + esc(r.error) : '') + '</small>' +
-    r.commits.map(c => '<div class="lrow"><a class="t" href="/board/diff?hash=' + encodeURIComponent(c.hash) + '&ray=' + encodeURIComponent(RAY) + '" target="_blank" rel="noopener">' + esc(c.subject) + '</a><time title="' + esc(c.hash) + '">' + esc(new Date(c.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })) + '</time></div>').join("") + '</div>').join("");
+const canEdit = () => !P || !!P.editEnabled;
+const rayHead = (ray) => '<h3 class="ray-h" data-no-translate><a href="/board/p/' + encodeURIComponent(ray) + '">' + esc(ray) + '</a></h3>';
+var SHARED = {}, sharedBusy = {}, sharedMore = new Set(), codeAgain = 0;
+async function loadShared(place) {
+  if (!place || place === "project" || sharedBusy[place]) return; sharedBusy[place] = true;
+  try {
+    const r = await fetch("/api/board/shared/" + place, { cache: "no-store" });
+    const d = await r.json(); if (!r.ok) throw Error(d.error || "Not available");
+    SHARED[place] = d;
+  } catch (e) { SHARED[place] = { ...(SHARED[place] || {}), error: e.message }; }
+  finally { sharedBusy[place] = false; }
+  if (place === "workers") placeCounts();
+  // Repos read their git data in the background on first ask; ask again every 5 s for a minute until it is in.
+  if (place === "code" && codeAgain < 12 && (SHARED.code.projects || []).some(p => p.repos.some(r => !r.commits.length && !r.error))) { codeAgain++; setTimeout(() => loadShared("code"), 5000); }
+  if (VIEW === place) renderShared();
 }
-// Owner 30 Nov: "a tab for them to track all processes relevant to this project running with bgrun".
-function serviceRows() {
-  const S = P.services || [];
-  if (!S.length) return '<p class="empty">None yet.</p>';
-  return S.map(x => '<div class="lrow" title="' + esc(x.command) + '"><span class="t">' + esc(x.name) + '</span><span class="hs">' + esc(x.status) + (x.pid ? ' · pid ' + x.pid : '') + '</span><time>' + esc(x.since ? new Date(x.since).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "") + '</time></div>').join("");
+// Code: each project's repos with their newest commits.
+function codeRows(d) {
+  return (d.projects || []).map(p => rayHead(p.ray) + p.repos.map(r => '<div class="repo"><b>' + esc(r.name) + '</b> <small>' + esc(r.branch || "") + (r.dirty ? ' · ' + r.dirty + ' uncommitted' : '') + (r.error ? ' · ' + esc(r.error) : '') + '</small>' +
+    (r.commits || []).slice(0, 5).map(c => '<div class="lrow"><a class="t" href="/board/diff?hash=' + encodeURIComponent(c.hash) + '&ray=' + encodeURIComponent(p.ray) + '" target="_blank" rel="noopener">' + esc(c.subject) + '</a><time title="' + esc(c.hash) + '">' + esc(shortDate(c.at)) + '</time></div>').join("") + '</div>').join("")).join("");
+}
+// Services: address and up/down; the row opens the service with Restart.
+function serviceRows(d) {
+  return (d.projects || []).map(p => rayHead(p.ray) + p.services.map(x => { const up = x.status === "running";
+    return '<div class="lrow srow' + (up ? ' up' : ' bad') + '" data-svc="' + esc(x.name) + '" data-ray="' + esc(p.ray) + '" title="' + esc(x.command) + '"><span class="t">' + esc(x.name) + '</span>' +
+      (x.address ? '<a class="addr" href="' + esc(x.address) + '" target="_blank" rel="noopener">' + esc(x.address.replace("http://", "")) + '</a>' : '') +
+      '<span class="hs">' + (up ? 'up' : esc(x.status === "stopped" ? "down" : x.status)) + '</span></div>'; }).join("")).join("");
+}
+function openService(ray, name) {
+  const p = ((SHARED.services || {}).projects || []).find(x => x.ray === ray), s = p && p.services.find(x => x.name === name); if (!s) return;
+  beginPanel({ service: name });
+  pbody.innerHTML = '<div class="pcard"><h2>' + esc(s.name) + '</h2><div class="ctx">' + esc(ray) + ' · ' + (s.status === "running" ? "up" : esc(s.status === "stopped" ? "down" : s.status)) + (s.since ? ' · since ' + esc(shortDate(s.since)) : '') + (s.pid ? ' · pid ' + esc(s.pid) : '') + '</div>' +
+    (s.address ? '<p><a href="' + esc(s.address) + '" target="_blank" rel="noopener">' + esc(s.address) + '</a></p>' : '') +
+    '<pre class="req">' + esc(s.command) + '</pre><p class="ctx">' + esc(s.directory) + '</p>' +
+    (s.managed ? '<div class="row"><output id="svc-out" aria-live="polite"></output><button type="button" id="svc-restart" data-ray="' + esc(ray) + '" data-svc="' + esc(name) + '"' + (canEdit() ? '' : ' disabled') + '>Restart</button></div>' : '') + '</div>';
+  showPanel();
+}
+pbody.addEventListener("click", async (e) => {
+  const b = e.target.closest && e.target.closest("#svc-restart"); if (!b) return;
+  const out = document.getElementById("svc-out"); b.disabled = true; out.textContent = "Restarting…";
+  try {
+    const r = await fetch("/api/rays/" + encodeURIComponent(b.dataset.ray) + "/services/" + encodeURIComponent(b.dataset.svc) + "/restart", { method: "POST" });
+    const d = await r.json(); if (!r.ok) throw Error(d.error || "Restart failed");
+    out.textContent = "Restarted"; loadShared("services");
+  } catch (x) { out.textContent = x.message; } finally { b.disabled = false; }
+});
+// Workers: per project its roles (with the model each runs on), its tasks, live first, and today's ChatGPT jobs.
+const jobWord = (h) => h.applied ? "applied" : h.supersede ? "set aside" : handoffBad(h) ? "failed" : h.state === "done" ? "done" : /queue|wait|shelf|plan/.test(h.state) ? "planned" : h.state;
+function workerRows(d) {
+  const order = { failed: 0, running: 1, validating: 1, fixing: 1, planned: 2, done: 3, applied: 3 }, edit = canEdit();
+  const sections = (d.projects || []).map(p => {
+    const busy = p.tasks.filter(t => TASK_LIVE.includes(t.status));
+    const roles = p.roles.map(r => { const t = busy.find(x => x.role === r.role);
+      return '<div class="lrow"><span class="t">' + esc(r.role) + '<small> · ' + esc(t ? t.title : "idle") + '</small></span>' +
+        '<select data-role="' + esc(r.role) + '" data-ray="' + esc(p.ray) + '" aria-label="Model for ' + esc(r.role) + '"' + (edit ? "" : " disabled") + '>' + modelOptions(d.models, r.model) + '</select></div>'; }).join("");
+    const tasks = [...p.tasks].sort((a, b) => (order[a.status] ?? 4) - (order[b.status] ?? 4) || String(b.createdAt).localeCompare(String(a.createdAt)));
+    const open = tasks.filter(t => (order[t.status] ?? 4) < 3), done = tasks.filter(t => (order[t.status] ?? 4) >= 3);
+    const shownDone = sharedMore.has(p.ray) ? done : done.slice(0, 5);
+    const taskRow = (t) => '<div class="lrow trow' + (taskFailed(t) ? ' bad' : TASK_LIVE.includes(t.status) ? ' live' : '') + '" data-task="' + esc(t.id) + '" data-ray="' + esc(p.ray) + '"><span class="t">' + esc(t.title) + '<small> · ' + esc(t.role) + '</small></span>' +
+      '<span class="hs">' + esc(t.status) + ((t.attempts || []).length ? ' · ' + t.attempts.length + '/' + (t.maxAttempts || 3) : '') + '</span><time>' + esc(shortDate(t.createdAt)) + '</time></div>';
+    const jobs = p.handoffs.map(h => '<div class="lrow hrow' + (jobWord(h) === "failed" ? ' bad' : '') + '" data-job="' + esc(h.name) + '" data-ray="' + esc(p.ray) + '"><span class="t">' + esc(h.name) + '<small> · chatgpt</small></span><span class="hs" title="' + esc(h.failureReason || h.state) + '">' + esc(jobWord(h)) + (h.minutes ? ' · ' + Math.round(h.minutes) + 'm' : '') + '</span><time>' + esc(String(h.finishedAt || h.startedAt || "").slice(11, 16)) + '</time></div>').join("");
+    return rayHead(p.ray) + open.map(taskRow).join("") + shownDone.map(taskRow).join("") + jobs +
+      (done.length > shownDone.length ? '<button type="button" class="quiet more" data-more-ray="' + esc(p.ray) + '">More</button>' : '') + '<div class="roles">' + roles + '</div>';
+  }).join("");
+  const add = edit && (d.projects || []).length ? '<form id="role-add" class="role-add"><select name="ray" aria-label="Project">' + (d.projects || []).map(p => '<option data-no-translate' + (p.ray === RAY ? ' selected' : '') + '>' + esc(p.ray) + '</option>').join("") + '</select><input name="role" placeholder="Role" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" required><button type="submit">Add</button></form>' : '';
+  return sections + add + '<p class="err" id="roles-err"></p>';
+}
+async function postRole(ray, body) {
+  const err = document.getElementById("roles-err"); if (err) err.textContent = "";
+  try {
+    const r = await fetch("/api/rays/" + encodeURIComponent(ray) + "/roles", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json(); if (!r.ok) throw Error(d.error || "Not saved");
+    const p = ((SHARED.workers || {}).projects || []).find(x => x.ray === ray); if (p) p.roles = d.roles || p.roles;
+    return true;
+  } catch (e) { if (err) err.textContent = e.message; return false; }
+}
+// Skills: the library, alphabetical, one switch each. "New projects" switches the defaults; a project switches its own.
+var skillsFor = ""; try { skillsFor = localStorage.getItem("board-skills-for") || ""; } catch {}
+// Which projects have a skill on: their names when a few, else how many (all names on hover).
+const usedText = (list) => list.length <= 4 ? list.join(", ") : list.length + " projects";
+const skillOn = (d, s) => { if (!skillsFor) return !!s.on; const p = (d.projects || []).find(x => x.ray === skillsFor); return !!(p && p.on[s.name]); };
+function skillRows(d) {
+  if (skillsFor && !(d.projects || []).some(p => p.ray === skillsFor)) skillsFor = "";
+  const edit = canEdit();
+  return '<label class="skills-for"><select id="skills-for" aria-label="Skills for"><option value="">New projects</option>' + (d.projects || []).map(p => '<option data-no-translate value="' + esc(p.ray) + '"' + (p.ray === skillsFor ? ' selected' : '') + '>' + esc(p.ray) + '</option>').join("") + '</select></label>' +
+    '<div class="skills">' + (d.skills || []).map(s => '<label class="lrow sk"><span class="t">' + esc(s.name) + '<small>' + esc(s.description || (s.missing ? "not in the skills folder" : "")) + '</small><small class="used" data-used="' + esc(s.name) + '" title="' + esc((s.projects || []).join(", ")) + '">' + esc(usedText(s.projects || [])) + '</small></span>' +
+      '<input type="checkbox" data-skill="' + esc(s.name) + '"' + (skillOn(d, s) ? " checked" : "") + (edit ? "" : " disabled") + ' aria-label="' + esc(s.name) + '"></label>').join("") + '</div><p class="err" id="skills-err"></p>';
+}
+async function flipSkill(c) {
+  const d = SHARED.skills, name = c.dataset.skill, on = c.checked, err = document.getElementById("skills-err"); if (err) err.textContent = "";
+  const s = (d.skills || []).find(x => x.name === name), ray = skillsFor;
+  const apply = (v) => { if (!s) return;
+    if (!ray) s.on = v; else { const p = d.projects.find(x => x.ray === ray); if (p) p.on[name] = v;
+      s.projects = d.projects.filter(x => x.on[name]).map(x => x.ray);
+      const used = document.querySelector('[data-used="' + CSS.escape(name) + '"]'); if (used) { used.textContent = usedText(s.projects); used.title = s.projects.join(", "); } } };
+  apply(on);
+  try {
+    const r = ray ? await fetch("/api/rays/" + encodeURIComponent(ray) + "/skills", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ skills: { [name]: on } }) })
+      : await fetch("/api/board/defaults", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ skills: { [name]: on } }) });
+    const x = await r.json(); if (!r.ok) throw Error(x.error || "Not saved");
+  } catch (x) { c.checked = !on; apply(!on); if (err) err.textContent = x.message; }
+}
+const SHARED_RENDER = { skills: skillRows, workers: workerRows, code: codeRows, services: serviceRows };
+function renderShared() {
+  const list = document.getElementById("shared-list"); if (!list || VIEW === "project") return;
+  const d = SHARED[VIEW];
+  if (!d) { if (!list.dataset.view || list.dataset.view !== VIEW) list.innerHTML = '<p class="empty">Loading…</p>'; list.dataset.view = VIEW; return; }
+  // A model select the owner is using is not redrawn under them.
+  if (list.dataset.view === VIEW && list.contains(document.activeElement) && document.activeElement.matches("select,input")) return;
+  const top = list.scrollTop;
+  list.innerHTML = (d.error ? '<p class="err">' + esc(d.error) + '</p>' : '') + (SHARED_RENDER[VIEW] ? SHARED_RENDER[VIEW](d) : "");
+  if (list.dataset.view === VIEW) list.scrollTop = top; list.dataset.view = VIEW;
+}
+function placeCounts() {
+  const d = SHARED.workers, i = document.getElementById("workers-count"); if (!i || !d || !d.projects) return;
+  i.textContent = d.projects.reduce((n, p) => n + p.tasks.filter(taskFailed).length + p.handoffs.filter(handoffBad).length, 0) || "";
+}
+const sharedList = document.getElementById("shared-list");
+sharedList.addEventListener("change", async (e) => {
+  if (e.target.id === "skills-for") { skillsFor = e.target.value; try { localStorage.setItem("board-skills-for", skillsFor); } catch {} renderShared(); return; }
+  const c = e.target.closest("input[data-skill]"); if (c) { flipSkill(c); return; }
+  const s = e.target.closest("select[data-role]");
+  if (s) { const was = [...s.options].find(o => o.defaultSelected); if (!(await postRole(s.dataset.ray, { role: s.dataset.role, model: s.value })) && was) s.value = was.value; }
+});
+sharedList.addEventListener("submit", async (e) => {
+  if (e.target.id !== "role-add") return; e.preventDefault();
+  const f = e.target, role = f.elements.role.value.trim(); if (!role) return;
+  if (await postRole(f.elements.ray.value, { role, model: "claude-opus-5-5" })) { f.reset(); renderShared(); }
+});
+sharedList.addEventListener("click", (e) => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.target.closest("a")) return;
+  const more = e.target.closest("button[data-more-ray]"); if (more) { sharedMore.add(more.dataset.moreRay); renderShared(); return; }
+  const t = e.target.closest(".trow[data-task]");
+  if (t) { const p = (SHARED.workers.projects || []).find(x => x.ray === t.dataset.ray), task = p && p.tasks.find(x => x.id === t.dataset.task); if (task) openTaskCard("task", task.id, task, 0, p.ray); return; }
+  const j = e.target.closest(".hrow[data-job]");
+  if (j) { const p = (SHARED.workers.projects || []).find(x => x.ray === j.dataset.ray), h = p && p.handoffs.find(x => x.name === j.dataset.job); if (h) openJob(h.name, p.ray, h); return; }
+  const s = e.target.closest(".srow[data-svc]"); if (s) openService(s.dataset.ray, s.dataset.svc);
+});
+// Docs: one list of documents, notes, plans and insights, newest first; each item folds to its title and two lines,
+// and opens in the reader. The light list comes from its own cached endpoint; the full text loads only when opened.
+var DOCS = null, docsBusy = false, docsShown = 60;
+async function loadDocs() {
+  if (docsBusy) return; docsBusy = true;
+  try {
+    const r = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/docs", { cache: "no-store" });
+    const d = await r.json(); if (!r.ok) throw Error(d.error || "Documents unavailable");
+    DOCS = d.items || [];
+  } catch (e) { if (!DOCS) DOCS = { error: e.message }; }
+  finally { docsBusy = false; }
+  if (sideTab === "docs") renderSideTabs();
+}
+const itemTime = (x) => x.mtime != null ? x.mtime : (Date.parse(x.date) || 0);
+const newest = (items) => [...items].sort((a, b) => itemTime(b) - itemTime(a) || String(b.path).localeCompare(String(a.path)));
+const KIND_WORD = { note: "note", plan: "plan", insight: "insight" };
+const dayOf = (x) => x.mtime != null ? shortDate(x.mtime) : /^\\d{4}-\\d{2}-\\d{2}$/.test(x.date || "") ? shortDate(x.date + "T12:00:00") : x.date || "";
+function foldRow(x, preview, kind) {
+  return '<a class="fold" data-doc="' + esc(x.path) + '" href="' + esc(docLink(x)) + '"><span class="ft">' + esc(x.title) + (kind ? '<i>' + esc(kind) + '</i>' : '') + '</span><time>' + esc(dayOf(x)) + '</time>' +
+    (preview ? '<p>' + esc(preview) + '</p>' : '') + '</a>';
+}
+function docRow(x) { return foldRow(x, String(x.text || "").replace(/\\s+/g, " ").trim(), ""); }
+function docsRows() {
+  if (!DOCS) { loadDocs(); return '<p class="empty">Loading…</p>'; }
+  if (DOCS.error) return '<p class="err">' + esc(DOCS.error) + '</p>';
+  return DOCS.slice(0, docsShown).map(x => foldRow(x, x.preview, KIND_WORD[x.kind] || "")).join("") +
+    (DOCS.length > docsShown ? '<button type="button" class="quiet more" data-more="docs">More</button>' : '');
+}
+// Decisions: open ones first, then answered; each opens the decision window. The decision records follow.
+const decisionWhen = (x) => { const m = /(\\d{4})(\\d{2})(\\d{2})T/.exec(x.id || ""); return m ? shortDate(m[1] + "-" + m[2] + "-" + m[3] + "T12:00:00") : ""; };
+// Only a pending decision waits on the owner: one with an answer file (even still in pending/) is answered, and a
+// broken record is not a question; neither counts toward the badge.
+const decisionOpen = (x) => x.state === "pending" && !x.answer;
+function decisionRows() {
+  const D = P.decisionInbox || [];
+  const row = (x) => '<div class="lrow' + (x.state === "error" ? ' bad' : '') + '"><a class="t" data-decision="' + esc(x.id) + '" href="' + API + '/decision?id=' + encodeURIComponent(x.id) + '">' + esc(x.decision?.title || x.id) + '</a><time>' + esc(decisionWhen(x)) + '</time></div>';
+  const open = D.filter(decisionOpen), done = D.filter(x => !decisionOpen(x));
+  const records = newest((P.library || {}).decisions || []);
+  return '<h3>Open</h3>' + (open.map(row).join("") || '<p class="empty">None.</p>') +
+    (done.length ? '<h3>Answered</h3>' + done.map(row).join("") : '') +
+    (records.length ? '<h3>Records</h3>' + records.map(docRow).join("") : '');
 }
 function sideRows(key) {
-  if(key === "workers") return (P.workers || []).map(w=>'<div class="lrow"><span class="t">'+esc(w.worker)+' · '+esc(w.roles.join(", "))+' · '+esc(w.task || "idle")+'</span><span>'+esc(w.status)+' · '+Math.floor(Math.max(0,Date.now()-Date.parse(w.at))/1000)+'s · '+esc(w.done)+' done / '+esc(w.failed)+' failed</span></div>').join("") || '<p class="empty">None yet.</p>';
-  if (key === "handoffs") return handoffRows();
-  if (key === "repos") return repoRows();
-  if (key === "services") return serviceRows();
-  const L = P.library || { insights: [], decisions: [], documents: [] };
-  const items = key === "documents" ? sortDocuments(L[key] || [], docSort) : L[key] || [];
-  if (Object.prototype.hasOwnProperty.call(summaryTabs, key)) {
-    const [title, purpose] = summaryTabs[key], hideable = key === "insights";
-    const heading = '<div class="lib-heading"><h2>' + esc(title) + '</h2><p>' + esc(purpose) + '</p></div>';
-    const live = key === "decisions" ? (P.decisionInbox || []).map(x => '<div class="lrow"><a class="t" data-decision="' + esc(x.id) + '" href="' + API + '/decision?id=' + encodeURIComponent(x.id) + '">' + esc(x.decision?.title || x.id) + '</a></div>').join("") : "";
-    const rows = items.filter(x => !hideable || !isHidden("insight", x.path)).map(x => summaryRow(x, hideable)).join("");
-    return heading + rows + (hideable ? hiddenRows("insight", items, x => x.path) : "") +
-      (live ? '<h3>Decision requests</h3>' + live : "") + (!items.length && !live ? '<p class="empty">None yet.</p>' : '');
-  }
-  if (!items.length && key !== "documents") return '<p class="empty">None yet.</p>';
-  return (key === "documents" ? sortControls() : "") + (!items.length ? '<p class="empty">None yet.</p>' : "") + items.map((x) => '<div class="lrow"><a class="t" data-doc="' + esc(x.path) + '" href="' + esc(docLink(x)) + '">' + esc(x.title) + '</a>' +
-    (key === "documents" ? '<a class="pdf" href="' + esc(docPdf(x)) + '" target="_blank" rel="noopener">PDF</a>' : '') + '<time>' + esc(key === "documents" && x.mtime != null ? new Date(x.mtime).toLocaleString() : x.date) + '</time></div>').join("");
+  if (key === "docs") return docsRows();
+  if (key === "decisions") return decisionRows();
+  return "";
 }
 // Owner 27 Nov: the chat column is resizable; the width is remembered per browser.
 (function () {
@@ -1698,13 +1919,12 @@ function sideRows(key) {
   });
 })();
 function renderSideTabs() {
-  const L = P.library || {};
   for (const b of document.querySelectorAll("#side-tabs button")) {
     const k = b.dataset.tab, i = b.querySelector("i");
-    if (i) i.textContent = k === "handoffs" ? ((P.handoffs || []).filter(h => /fail|missing|lost|dead|stale/i.test(h.state) && !h.applied && !h.supersede).length || "") : (((k === "services" ? (P.services || []).filter(x => x.status === "running").length : k === "repos" ? (P.repos || []).filter(r => r.dirty).length : (L[k] || []).length + (k === "decisions" ? (P.decisionInbox || []).length : 0))) || "");
+    if (i) i.textContent = k === "decisions" ? ((P.decisionInbox || []).filter(decisionOpen).length || "") : "";
     if (k === sideTab) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
   }
-  const lib = document.getElementById("side-lib"), chatOn = sideTab === "chat" || sideTab === "legacy";
+  const lib = document.getElementById("side-lib"), chatOn = sideTab === "chat";
   document.getElementById("log").hidden = !chatOn; document.getElementById("chat-opts").hidden = !chatOn;
   const compose = document.getElementById("chat-compose"); if (compose) compose.style.display = sideTab === "chat" ? "" : "none";
   lib.hidden = chatOn; if (!chatOn) lib.innerHTML = sideRows(sideTab);
@@ -1712,22 +1932,22 @@ function renderSideTabs() {
 }
 document.getElementById("side-tabs").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
-  const wasLegacy = sideTab === "legacy";
   sideTab = b.dataset.tab; try { localStorage.setItem("board-side-tab-" + RAY, sideTab); } catch {}
   renderSideTabs();
-  if (wasLegacy !== (sideTab === "legacy") && (sideTab === "chat" || sideTab === "legacy")) { chat = { end: 0, before: null, signature: "" }; log.innerHTML = ""; loadChat(); }
+  if (sideTab === "docs") loadDocs();
 });
-function openJob(name) {
-  const h = (P.handoffs || []).find(x => x.name === name); if (!h) return;
+function openJob(name, ray, job) {
+  const h = job || (P.handoffs || []).find(x => x.name === name); if (!h) return;
   beginPanel({ job: name });
   pbody.innerHTML = '<div class="pcard"><h2>' + esc(name) + '</h2><div class="ctx">' + esc(h.state) + (h.minutes ? ' · ' + Math.round(h.minutes) + ' min' : '') +
     (h.failureReason ? ' · ' + esc(h.failureReason) : '') + (h.applied ? ' · applied ' + esc(String(h.applied).slice(0, 7)) : '') + '</div>' +
-    '<div class="job" data-job="' + esc(name) + '"><div class="lbl">Request</div><pre class="req">Loading request…</pre><div class="attachments"></div>' +
-    '<div class="lbl">Reply</div><pre class="rep"></pre><div class="artifacts"></div><div class="diff"></div></div></div>';
+    '<div class="job" data-job="' + esc(name) + '"' + (ray && ray !== RAY ? ' data-ray="' + esc(ray) + '"' : '') + '><div class="lbl">Request</div><pre class="req">Loading request…</pre><div class="attachments"></div>' +
+    '<div class="lbl">Reply</div><pre class="rep"></pre><div class="artifacts"></div><div class="diff"></div>' + (h.state === "done-zip-missing" && P?.editEnabled ? '<button class="rescue">Retry download</button><output class="rescue-status"></output>' : "") + '</div></div>';
   showPanel();
   hydrateJob(pbody.querySelector(".job"));
 }
-document.getElementById("side-lib").addEventListener("click", (e) => { if (changeVisibility(e)) return; const j = e.target.closest(".hrow[data-job]"); if (j) { openJob(j.dataset.job); return; } });
+document.getElementById("side-lib").addEventListener("click", (e) => { if (changeVisibility(e)) return; const j = e.target.closest(".hrow[data-job]"); if (j) { openJob(j.dataset.job); return; }
+  const more = e.target.closest("button[data-more]"); if (more) { docsShown += 60; renderSideTabs(); return; } });
 document.getElementById("side-lib").addEventListener("click", (e) => {
   const sort = e.target.closest("button[data-sort]"); if (sort) { docSort = sort.dataset.sort; renderSideTabs(); updateDocTree(true); return; }
   const decision = e.target.closest("a[data-decision]"); if (decision && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); openDecision(RAY, decision.dataset.decision); return; }
@@ -1735,10 +1955,52 @@ document.getElementById("side-lib").addEventListener("click", (e) => {
 rpm.addEventListener("click", (e) => { const a = e.target.closest("a[data-doc]"); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); openDocument(a.dataset.doc); } });
 chatText.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); compose.requestSubmit(); } });
 chatText.addEventListener("input", () => { chatText.style.height = "auto"; chatText.style.height = chatText.scrollHeight + "px"; });
+// The shared places switch in place (no reload); the address follows, so Back and a pasted link work.
+const placeHref = (v) => v === "project" ? "/board/p/" + encodeURIComponent(RAY) : "/board/" + v + "?p=" + encodeURIComponent(RAY);
+const placeTitle = { skills: "Skills", workers: "Workers", code: "Code", services: "Services" };
+function showView(v, push) {
+  VIEW = v; const shared = v !== "project";
+  document.getElementById("project-layout").hidden = shared; document.getElementById("shared").hidden = !shared;
+  for (const a of document.querySelectorAll("#places a[data-place]")) { if (a.dataset.place === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
+  document.title = (shared ? placeTitle[v] : RAY) + " · board";
+  document.getElementById("place-now").textContent = shared ? placeTitle[v] : "";
+  if (push) history.pushState({ view: v }, "", placeHref(v));
+  placesClose();
+  if (shared) { renderShared(); loadShared(v); } else { renderSideTabs(); loadChat(); }
+}
+const placesBtn = document.getElementById("places-btn"), placesList = document.getElementById("places-list");
+function placesClose() { placesList.classList.toggle("open", false); placesBtn.setAttribute("aria-expanded", "false"); }
+placesBtn.onclick = (e) => { e.stopPropagation(); const open = !placesList.classList.contains("open"); placesList.classList.toggle("open", open); placesBtn.setAttribute("aria-expanded", String(open)); };
+document.addEventListener("click", (e) => { if (placesList.classList.contains("open") && !e.target.closest("#places")) placesClose(); });
+document.getElementById("places").addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-place]"); if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button) return;
+  e.preventDefault(); showView(a.dataset.place, VIEW !== a.dataset.place);
+});
+// From a shared page, choosing the same project in the switcher goes back to it in place.
+pickMenu.addEventListener("click", (e) => {
+  const a = e.target.closest("a.on"); if (!a || VIEW === "project" || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault(); pickMenu.hidden = true; showView("project", true);
+});
+window.addEventListener("popstate", () => { const m = new RegExp("^/board/(skills|workers|code|services)$").exec(location.pathname); const v = m ? m[1] : "project"; if (v !== VIEW) showView(v, false); });
 load(true); tabs(); loadChat();
+if (VIEW !== "project") showView(VIEW, false); loadShared("workers");
 // 29 Nov (desktop: nine board windows hold about 3 GB): a hidden window stops polling and redrawing; it catches up
-// the moment it is shown again.
+// the moment it is shown again. The chat polls only while the project is shown; Workers refresh live.
 const whenShown = (fn) => () => { if (document.visibilityState !== "hidden") fn(); };
-primeChat(); setInterval(whenShown(load), 15000); setInterval(whenShown(loadChat), 2000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { load(); loadChat(); } });
+primeChat(); setInterval(whenShown(load), 15000); setInterval(whenShown(() => { if (VIEW === "project") loadChat(); }), 2000);
+setInterval(whenShown(() => { if (VIEW === "workers") loadShared("workers"); }), 5000);
+setInterval(whenShown(() => { if (VIEW === "code" || VIEW === "services") loadShared(VIEW); else if (VIEW !== "workers") loadShared("workers"); }), 30000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { load(); if (VIEW === "project") loadChat(); else loadShared(VIEW); } });
 `;
+
+/** Owner 2 Dec: the "Fix" link on the new-project screen; how to sign in so Claude or Codex answers. */
+export function connectPage(): string {
+  return `${HEAD("Connect")}<body><main class="onb" style="margin-top:8vh">
+<h1>Connect Claude or Codex</h1>
+<h2 style="font-size:16px;margin:22px 0 6px">Claude</h2>
+<p>In a terminal run <code>claude</code>, type <code>/login</code> and sign in with your Claude account.</p>
+<h2 style="font-size:16px;margin:22px 0 6px">Codex</h2>
+<p>In a terminal run <code>codex login</code> and sign in with your ChatGPT account.</p>
+<p style="margin-top:22px;color:var(--mute)">Then go back; the board checks again.</p>
+</main></body></html>`;
+}

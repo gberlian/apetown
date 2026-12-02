@@ -50,10 +50,12 @@ export function parseAssignment(text: string): { text: string; owners: string[];
 export function parsePickupCards(md: string): Card[] {
   const cards: Card[] = [], occurrences = new Map<string, number>();
   let result = "", title = "", plan = false, index = 0, current: Card | undefined;
+  const off = new Set<string>(); // results switched off with '- **Off:** yes' (owner 1 Dec) offer no cards
   for (const line of md.split(/\r?\n/)) {
     const heading = /^##\s+(\d+)\s*[.)]\s*(.*?)\s*$/.exec(line);
     if (heading) { [, result, title] = heading; plan = false; index = 0; current = undefined; continue; }
     if (/^#{1,3}\s/.test(line)) { plan = false; current = undefined; continue; }
+    if (result && /^\s*[-*+]\s+\*\*Off:\*\*\s*(?:yes|true|on)\s*$/i.test(line)) { off.add(result); plan = false; current = undefined; continue; }
     if (/^\s*[-*+]\s+\*\*Plan:\*\*/i.test(line)) { plan = !!result; current = undefined; continue; }
     if (/^\s*[-*+]\s+\*\*[^*]+:\*\*/.test(line)) { plan = false; current = undefined; continue; }
     if (!plan) continue;
@@ -73,7 +75,7 @@ export function parsePickupCards(md: string): Card[] {
     if (/^\s+proof:\s*/i.test(line)) continue;
     if (line.trim()) { current = undefined; if (!/^\s/.test(line)) plan = false; }
   }
-  return cards;
+  return cards.filter((c) => !off.has(c.result));
 }
 
 // Keep this self-contained: the external pickup hook runs without the board checkout.

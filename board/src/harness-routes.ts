@@ -20,7 +20,7 @@ function turns(root: string, ray: string): any[] {
 }
 
 /** `trusted` is true when a POST came from a page this board served with a valid page token. */
-export async function handleHarnessRoutes(req: Request, root: string, names: string[], trusted: boolean): Promise<Response | null> {
+export async function handleHarnessRoutes(req: Request, root: string, names: string[], trusted: boolean, decisions?: { list(rays?: string[]): any[] }): Promise<Response | null> {
   const url = new URL(req.url), m = ROUTE.exec(url.pathname);
   if (!m) return null;
   const ray = m[1]!, route = m[2]!;
@@ -55,12 +55,11 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     // Exactly what the project's model reads on its next turn, section by section.
     if (req.method !== "GET") return json({ error: "GET required" }, 405);
     if (!harness) return json({ error: "not a harness project" }, 404);
-    const { instructionFor } = await import("./harness/runner.tsx");
-    const { servedRoles } = await import("./harness/tasks.ts");
+    const { INSTRUCTION } = await import("./harness/runner.tsx");
     const { boardContext } = await import("./harness/context.ts");
     const { pending, combine } = await import("./harness/inbox.ts");
-    const sections = [{ title: "Instructions", text: instructionFor(servedRoles(root, ray).length > 0) }];
-    for (const part of boardContext(root, ray).split(/^## (?=README\.md$|GOALS\.md$|Newest resume note|Resume note$|Decisions waiting|Worker tasks$|Task planning$|Status )/m)) {
+    const sections = [{ title: "Instructions", text: INSTRUCTION }];
+    for (const part of boardContext(root, ray).split(/^## (?=README\.md$|GOALS\.md$|Newest resume note|Resume note$|Decisions waiting|Worker tasks$|Roles$|Task planning$|Checks, port and services$|Skills |Status )/m)) {
       if (!part.trim()) continue;
       const nl = part.indexOf("\n");
       sections.push(nl < 0 ? { title: part.trim(), text: "" } : { title: part.slice(0, nl).trim(), text: part.slice(nl + 1).trim() });
@@ -89,10 +88,23 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
   }
   // chat
   if (!harness || url.searchParams.get("legacy") === "1") return null;
-  if (req.method === "GET") { const { harnessChat } = await import("./harness/chat-view.ts"); return json(harnessChat(root, ray)); }
+  if (req.method === "GET") {
+    const { harnessChat } = await import("./harness/chat-view.ts");
+    const { withDecisions } = await import("./chat-decisions.ts");
+    return json(withDecisions(harnessChat(root, ray), decisions?.list([ray]) ?? []));
+  }
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
   const text = (await req.json().catch(() => null))?.text;
   if (typeof text !== "string" || !text.trim() || text.length > 16000 || text.includes("\0")) return json({ error: "invalid message" }, 400);
+  // scripts/verify-chat.ts sends a probe through the real page. It travels the whole send path but is recorded in
+  // probes.jsonl instead of the inbox, so it never starts an agent turn.
+  if (/^verify-chat probe \S+ [0-9a-f]{6}$/.test(text.trim())) {
+    const { harnessDir } = await import("./harness/inbox.ts");
+    const { appendFileSync, mkdirSync } = await import("node:fs");
+    mkdirSync(harnessDir(root, ray), { recursive: true });
+    appendFileSync(path.join(harnessDir(root, ray), "probes.jsonl"), JSON.stringify({ at: new Date().toISOString(), text: text.trim() }) + "\n");
+    return json({ ok: true, mode: "harness", message: "Sent · probe recorded" }, 202);
+  }
   const { enqueue, pending } = await import("./harness/inbox.ts");
   enqueue(root, ray, { at: new Date().toISOString(), kind: "owner", text });
   let busy = false;

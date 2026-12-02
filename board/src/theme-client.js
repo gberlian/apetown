@@ -39,7 +39,7 @@
     picker.value=state.active; picker.disabled=!boot.writable;
     picker.onchange=()=>{state.active=picker.value; editing=false; persist(); render();};
     const custom=()=>state.themes.find(t=>t.name===state.active);
-    const button=(title,fn)=>{const b=element('button',title,panel); b.type='button'; b.disabled=!boot.writable; b.onclick=fn; return b;};
+    const button=(title,fn)=>{const b=element('button',title,panel); b.type='button'; b.className='quiet'; b.disabled=!boot.writable; b.onclick=fn; return b;};
     function nameField(title,initial,fn) {
       panel.querySelector('[data-theme-name]')?.remove(); const n=row(title,'input'); n.parentElement.dataset.themeName=''; n.type='text'; n.value=initial; n.maxLength=60; n.placeholder='Theme name';
       n.onchange=()=>{const v=n.value.trim(); if(v===state.active) return; if(!v || all().some(t=>t.name===v)) {status.textContent='Name unavailable'; return;} fn(v);}; n.focus();

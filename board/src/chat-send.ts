@@ -141,6 +141,14 @@ export async function handleChatSend(req: Request, config: BoardConfig, remoteAd
   // Owner 30 Nov: a project on our own harness (.board/harness.json) gets the message in its inbox; the harness
   // combines everything that arrived into its next turn. No Claude Code session is involved.
   if (!selected && existsSync(path.join(root, ".board", "harness.json"))) {
+    // 2 Dec: scripts/verify-chat.ts sends a probe through the real page every 10 min. It travels the whole send path but
+    // is recorded in probes.jsonl instead of the inbox, so it never starts an agent turn (each probe cost a turn).
+    if (/^verify-chat probe \S+ [0-9a-f]{6}$/.test(text.trim())) {
+      const { harnessDir } = await import("./harness/inbox.ts");
+      mkdirSync(harnessDir(config.raysRoot, ray), { recursive: true });
+      appendFileSync(path.join(harnessDir(config.raysRoot, ray), "probes.jsonl"), JSON.stringify({ at: new Date().toISOString(), text: text.trim() }) + "\n");
+      return json({ ok: true, mode: "harness", message: "Sent · probe recorded" }, 202);
+    }
     const { enqueue, pending } = await import("./harness/inbox.ts");
     const { runTurn, isRunning } = await import("./harness/runner.tsx");
     enqueue(config.raysRoot, ray, { at: new Date().toISOString(), kind: "owner", text });

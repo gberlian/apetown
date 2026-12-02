@@ -3,7 +3,7 @@
  * Explicit GOALS.md checks. No prose is executable: the only accepted declaration is
  * an indented `check: ...` continuation of the goal's Check field.
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { runCollectOff } from "./off-thread.ts";
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -147,22 +147,6 @@ function record(status: "pass" | "fail", source: CheckRecord["source"], output: 
     output: clipped, lastLine: lastLine(clipped), durationMs: Math.max(0, Date.now() - started), ...extra };
 }
 
-async function killTree(child: ChildProcess): Promise<void> {
-  if (!child.pid) return;
-  if (process.platform === "win32") {
-    // The shell is never used for command invocation or for termination.
-    await new Promise<void>((resolve) => {
-      const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"],
-        { stdio: "ignore", windowsHide: true });
-      killer.once("error", () => resolve());
-      killer.once("close", () => resolve());
-    });
-  } else {
-    try { process.kill(-child.pid, "SIGKILL"); }
-    catch { try { child.kill("SIGKILL"); } catch {} }
-  }
-  try { child.kill("SIGKILL"); } catch {}
-}
 
 /** Spawn argv directly, always with ray cwd and a tree-wide deadline. */
 export async function executeCheck(spec: CheckSpec, folder: string, now = Date.now()): Promise<CheckRecord> {
@@ -206,31 +190,15 @@ export async function executeCheck(spec: CheckSpec, folder: string, now = Date.n
         started, { timedOut });
     } finally { clearTimeout(timer); }
   }
-  let bytes = Buffer.alloc(0), first = Buffer.alloc(0), timedOut = false, spawnError: string | null = null;
-  const child = spawn(spec.argv[0]!, spec.argv.slice(1), {
-    cwd: folder, shell: false, windowsHide: true, detached: process.platform !== "win32",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const collect = (chunk: Buffer | string) => {
-    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    if (first.length < OUTPUT_BYTES) first = Buffer.concat([first, b.subarray(0, OUTPUT_BYTES - first.length)]);
-    bytes = Buffer.concat([bytes, b]).subarray(-OUTPUT_BYTES);
-  };
-  child.stdout?.on("data", collect);
-  child.stderr?.on("data", collect);
-  const done = new Promise<number | null>((resolve) => {
-    child.once("error", (e) => { spawnError = String(e); });
-    child.once("close", (code) => resolve(code));
-  });
-  const timer = setTimeout(() => { timedOut = true; void killTree(child); }, spec.timeoutMs);
-  try {
-    const exitCode = await done;
-    const prefix = timedOut ? `timeout after ${spec.timeoutMs}ms` :
-      spawnError ? `spawn failed: ${spawnError}` : `exit ${exitCode ?? "signal"}`;
-    const output = `${prefix}${bytes.length ? "\n" + bytes.toString("utf8") : ""}`;
-    return record(!timedOut && !spawnError && exitCode === 0 ? "pass" : "fail", "run", output, started,
-      { exitCode, timedOut, firstOutput: head(`${prefix}${first.length ? "\n" + first.toString("utf8") : ""}`) });
-  } finally { clearTimeout(timer); }
+  // 2 Dec: the command starts on the spawn worker thread; a process start blocked the board's event loop up to 1.4 s,
+  // and about a hundred checks run every 10 minutes.
+  const run = await runCollectOff(spec.argv, folder, spec.timeoutMs, OUTPUT_BYTES);
+  const bytes = Buffer.from(run.last), first = Buffer.from(run.first), { exitCode, timedOut, spawnError } = run;
+  const prefix = timedOut ? `timeout after ${spec.timeoutMs}ms` :
+    spawnError ? `spawn failed: ${spawnError}` : `exit ${exitCode ?? "signal"}`;
+  const output = `${prefix}${bytes.length ? "\n" + bytes.toString("utf8") : ""}`;
+  return record(!timedOut && !spawnError && exitCode === 0 ? "pass" : "fail", "run", output, started,
+    { exitCode, timedOut, firstOutput: head(`${prefix}${first.length ? "\n" + first.toString("utf8") : ""}`) });
 }
 
 /** Synchronous atomic read/modify/write, serialized with the CLI and other board processes. */
@@ -248,7 +216,7 @@ export class CheckService {
     this.historyPath = path.join(dataDir, "checks-history.json");
     this.demo = demo;
   }
-  private read(fresh = false): History {
+  private read(): History {
     if (this.demo) {
       const h = emptyHistory();
       const seeded: [string, string, CheckRecord["status"], number, string][] = [
@@ -269,9 +237,9 @@ export class CheckService {
     }
     if (!existsSync(this.historyPath)) return emptyHistory();
     // 1 Dec: every check light re-read and parsed the whole history file (once per goal of every project on every
-    // page build); it is parsed again only when the file changes. Writers read it fresh.
+    // page build); it is parsed again only when the file changes.
     let st: { mtimeMs: number; size: number } | null = null;
-    if (!fresh) { try { st = statSync(this.historyPath); } catch {} }
+    try { st = statSync(this.historyPath); } catch {}
     if (st && this.parsed && this.parsed.mtimeMs === st.mtimeMs && this.parsed.size === st.size) return this.parsed.value;
     const raw = JSON.parse(readFileSync(this.historyPath, "utf8"));
     if (raw?.version !== 1 || typeof raw.goals !== "object" || !raw.goals ||
@@ -296,10 +264,17 @@ export class CheckService {
       }
     }
     try {
-      const h = this.read(true);
-      update(h);
+      // 2 Dec: every check run re-read and re-parsed the whole 5 MB history twice on the event loop (half of all
+      // board CPU in a profile). Under the lock the parsed copy is reused while the file's size and mtime are the
+      // ones this process last read or wrote; another writer (the report CLI) changes them and forces a re-read.
+      const h = this.read();
+      try { update(h); } catch (e) { this.parsed = null; throw e; }
       const tmp = `${this.historyPath}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
-      try { writeFileSync(tmp, JSON.stringify(h, null, 2) + "\n", { mode: 0o600 }); renameSync(tmp, this.historyPath); }
+      try {
+        writeFileSync(tmp, JSON.stringify(h) + "\n", { mode: 0o600 }); renameSync(tmp, this.historyPath);
+        const st = statSync(this.historyPath);
+        this.parsed = { mtimeMs: st.mtimeMs, size: st.size, value: h };
+      } catch (e) { this.parsed = null; throw e; }
       finally { rmSync(tmp, { force: true }); }
     } finally { closeSync(handle); rmSync(lock, { force: true }); }
   }
@@ -373,12 +348,15 @@ export class CheckService {
     const release = await this.slot();
     try {
       const key = keyFor(ray, id), now = this.clock();
-      this.mutate((h) => {
+      // 2 Dec: the attempt is noted in memory and written with the result (one 5 MB history write per check instead
+      // of two); a restart in between at most runs that check once more.
+      {
+        const h = this.read();
         const prior = h.attempts[key] ?? 0;
         if (scheduled && now - prior < CHECK_INTERVAL_MS)
           throw new CheckError(429, "check_cooldown", CHECK_INTERVAL_MS - (now - prior));
         h.attempts[key] = now;
-      });
+      }
       const folder = rayFolder(this.raysRoot, ray);
       let result: CheckRecord;
       try { result = await executeCheck(spec, folder, now); }
@@ -411,6 +389,8 @@ export class CheckService {
       let goals: Goal[];
       try { goals = readRayGoals(this.raysRoot, ray).goals; } catch { continue; }
       for (const goal of goals) {
+        // A result switched off (owner 1 Dec) is not checked on schedule; Run on the board still works.
+        if (goal.off) continue;
         const spec = parseCheckDeclaration(goal.checkDeclarations?.join("\n") ?? "");
         if (!spec || spec.kind === "manual" || this.pending.has(keyFor(ray, goal.id))) continue;
         const attempted = this.read().attempts[keyFor(ray, goal.id)] ?? 0;

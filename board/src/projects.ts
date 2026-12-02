@@ -65,8 +65,18 @@ const ACTIVE = new Set(["sending", "running", "waiting", "queued", "stale"]);
 const STOP = new Set(["with", "from", "that", "this", "then", "into", "each", "they", "their", "have", "will", "until", "after", "before",
   "about", "more", "less", "only", "same", "than", "when", "where", "which", "while", "work", "done", "handoff", "session", "owner",
   "agent", "test", "tests", "make", "made", "next", "first", "file", "files"]);
-const tokens = (s: string) => [...new Set(String(s ?? "").toLowerCase().replace(/([a-z])([A-Z])/g, "$1 $2").split(/[^a-z0-9]+/)
-  .filter((w) => w.length >= 4 && !STOP.has(w) && !/^\d+$/.test(w)))];
+// 2 Dec: stepScore tokenised every step and every job's request again for each job x card pair (most of a card
+// sync); the words of a text are kept.
+const tokenMemo = new Map<string, string[]>();
+const tokens = (s: string) => {
+  const key = String(s ?? ""), hit = tokenMemo.get(key);
+  if (hit) return hit;
+  const words = [...new Set(key.toLowerCase().replace(/([a-z])([A-Z])/g, "$1 $2").split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 4 && !STOP.has(w) && !/^\d+$/.test(w)))];
+  if (tokenMemo.size > 50_000) tokenMemo.clear();
+  tokenMemo.set(key, words);
+  return words;
+};
 
 export type JobCard = { name: string; state: string; minutes: number; promptPreview: string | null; replyPreview: string | null;
   conversationUrl: string | null; appliedCommit: string | null; appliedTo: string | null; supersedeReason: string | null;
@@ -138,11 +148,18 @@ function walkImages(root: string, base: string): string[] {
   return out;
 }
 
-function appliedMarker(root: string, ray: string, job: string): string | null {
-  try {
-    const t = readFileSync(path.join(root, ray, ".docs", "chatgpt", "small", `zip-${job}`, ".applied"), "utf8").trim();
-    return /^[0-9a-f]{7,40}\b/i.exec(t)?.[0] ?? null;
-  } catch { return null; }
+// 2 Dec: every project build read up to 150 markers from disk (a third of a warm build). A commit marker never
+// changes once written; a missing or non-commit marker is looked at again after two minutes.
+const markerMemo = new Map<string, { at: number; value: string | null }>();
+export function appliedMarker(root: string, ray: string, job: string): string | null {
+  const file = path.join(root, ray, ".docs", "chatgpt", "small", `zip-${job}`, ".applied");
+  const hit = markerMemo.get(file);
+  if (hit && (hit.value || Date.now() - hit.at < 120_000) && process.env.NODE_ENV !== "test") return hit.value;
+  let value: string | null = null;
+  try { value = /^[0-9a-f]{7,40}\b/i.exec(readFileSync(file, "utf8").trim())?.[0] ?? null; } catch {}
+  if (markerMemo.size > 50_000) markerMemo.clear();
+  markerMemo.set(file, { at: Date.now(), value });
+  return value;
 }
 
 function jobCard(root: string, ray: string, j: LedgerJob & { replyDiff?: ReplyDiff }): JobCard {
@@ -228,13 +245,22 @@ export function syncProject(root: string, ray: string, jobs: LedgerJob[]): MarkC
 // 1 Dec: the document list, document tree and library walk every folder of the project (titles, real paths,
 // sizes) and were rebuilt on each page build; they are kept 20 s per project (off in tests).
 const FOLDER_MEMO_MS = process.env.NODE_ENV === "test" ? 0 : 20_000;
-const folderMemo = new Map<string, { at: number; value: unknown }>();
+// 2 Dec: an expired entry is answered at once and rebuilt in its own timer turn, so one page build never also
+// walks the folders.
+const folderMemo = new Map<string, { at: number; value: unknown; rebuilding?: boolean }>();
 /** Any write may change a folder listing: the board clears the memo on every POST. */
 export function clearFolderMemo(): void { folderMemo.clear(); }
 function memo<T>(key: string, build: () => T): T {
   if (FOLDER_MEMO_MS <= 0) return build();
   const hit = folderMemo.get(key);
   if (hit && Date.now() - hit.at < FOLDER_MEMO_MS) return hit.value as T;
+  if (hit) {
+    if (!hit.rebuilding) {
+      hit.rebuilding = true;
+      setTimeout(() => { try { folderMemo.set(key, { at: Date.now(), value: build() }); } catch { hit.rebuilding = false; } }, 0);
+    }
+    return hit.value as T;
+  }
   const value = build();
   folderMemo.set(key, { at: Date.now(), value });
   return value;
@@ -291,11 +317,13 @@ export function projectDetail(root: string, ray: string, running: string[], sess
   for (const b of listed.books) docs.push(doc("Books: " + b.rel.split("/").pop()!, b.rel));
   const live = running.some((r) => r.toLowerCase() === ray.toLowerCase());
   // Owner 26 Nov: a Handoffs tab "so we can figure out which one missed or failed".
-  const handoffs = own.map(j => ({ name: j.name, state: j.state, minutes: j.minutes ?? null, startedAt: j.startedAt ?? null,
-      finishedAt: j.finishedAt ?? null, failureReason: j.failureReason ?? null,
-      applied: j.appliedCommit ?? appliedMarker(root, ray, j.name) ?? null, supersede: j.supersedeReason ?? null }))
-    .sort((x, y) => String(y.finishedAt ?? y.startedAt ?? "").localeCompare(String(x.finishedAt ?? x.startedAt ?? ""))).slice(0, 150);
-  return { ...rpm, ray, handoffs, running: live, session: session ?? { session: "stopped", ago: null }, results, docs, docTree: opts.lite ? [] as DocTree[] : memo("tree|" + root + "|" + ray, () => projectDocTree(root, ray)), library: opts.lite ? {} as Library : memo("lib|" + root + "|" + ray, () => projectLibrary(root, ray)), decisionInbox: decisions.filter(d => d.ray === ray), repos: opts.lite ? [] : projectRepos(root, ray), services: opts.lite ? [] : projectServices(root, ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
+  // 2 Dec: the applied marker is read only for the 150 handoffs shown, not for each of a project's thousands of jobs
+  // (card sync read them all every minute); card sync needs no handoff list.
+  const handoffs = opts.lite ? [] : own.map(j => ({ name: j.name, state: j.state, minutes: j.minutes ?? null, startedAt: j.startedAt ?? null,
+      finishedAt: j.finishedAt ?? null, failureReason: j.failureReason ?? null, appliedCommit: j.appliedCommit, supersede: j.supersedeReason ?? null }))
+    .sort((x, y) => String(y.finishedAt ?? y.startedAt ?? "").localeCompare(String(x.finishedAt ?? x.startedAt ?? ""))).slice(0, 150)
+    .map(({ appliedCommit, ...h }) => ({ ...h, applied: appliedCommit ?? appliedMarker(root, ray, h.name) ?? null }));
+  return { ...rpm, ray, handoffs, running: live, session: session ?? { session: "stopped", ago: null }, results, docs, docTree: opts.lite ? { folders: [] } as unknown as DocTree : memo("tree|" + root + "|" + ray, () => projectDocTree(root, ray)), library: opts.lite ? {} as Library : memo("lib|" + root + "|" + ray, () => projectLibrary(root, ray)), decisionInbox: decisions.filter(d => d.ray === ray), repos: opts.lite ? [] : projectRepos(root, ray), services: opts.lite ? [] : projectServices(root, ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
 }
 
 /** Full request and reply for the card panel (bounded). */

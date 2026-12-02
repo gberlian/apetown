@@ -1,7 +1,8 @@
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { check, internalWords } from '../../tools/rpm-check.ts';
+import { buildOnboardingDecisions, publishDecision } from './onboarding-decisions.ts';
+import { newProjectRoles } from './project-skills.ts';
 
 export type HarnessConfig = { provider: 'claude' | 'codex'; auth: 'relay' | 'oauth' | 'apikey'; model: string };
 export type Connection = { ok: boolean; model: string; detail: string };
@@ -10,7 +11,12 @@ export type NewProjectDeps = {
   enqueue: (root: string, ray: string, item: {at: string; kind: 'owner'; text: string; ref: string}) => unknown;
   startHarness: (root: string, ray: string) => unknown;
 };
-export const FIRST_MESSAGE = 'start: read your README and GOALS, then begin the [~] card';
+/** Owner 2 Dec: the board never invents a first result or purpose. GOALS.md starts with the owner's vision only (the
+ * purpose stays empty until the owner gives it); the first turn writes result 1 from the owner's own words. */
+export const FIRST_MESSAGE = 'start: read your README and GOALS. GOALS holds only the owner’s vision; the purpose is empty. The board has asked three onboarding decisions: vision, purpose and roles. Read their answers as they arrive and reflect the owner’s choices in GOALS. When they are in, write result 1 in GOALS.md from the owner’s vision and purpose (in the owner’s words, nothing invented) with its plan, then wait for the board’s research-priorities decision and investigate the selected field question before beginning the [~] card. Do not duplicate the board’s questions.';
+/** Owner 1 Dec: an objective with a purpose starts on an empty board (vision and purpose only) and the first turn plans
+ * the first task with its validation for the dev role at once; no onboarding questions. */
+export const OBJECTIVE_MESSAGE = 'start: the board is empty; its vision and purpose are set. Add result 1 with one result_add call, and in the same step plan the first task or two for the dev role with plan_task, each linked to its card, each with a concrete validate.ts (fetch the port, check the process, run the tests). Do not ask the owner first.';
 export function validProjectName(name: unknown): name is string {
   return typeof name === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(name) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(name);
 }
@@ -50,11 +56,8 @@ function oneLine(text: string, max = 400) {
   const cut = t.slice(0, max), end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
   return (end > 80 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, '') + '…') + ' (full text in README.md)';
 }
-function seed(name: string, vision: string, purpose = '') {
-  const mission = oneLine(vision);
-  const plain = !internalWords(mission).length && mission.split(/\s+/).length <= 28 && !/[.!?]\s/.test(mission);
-  const result = plain ? `One verified outcome for this mission: ${mission.replace(/[.!?]+$/, '')}.` : 'One verified outcome that meets the mission described in the project overview.';
-  return `# ${name}\n\n**Ultimate Vision:** ${mission}\n**Ultimate Purpose:** ${purpose ? oneLine(purpose) : 'Deliver the mission with evidence the owner can evaluate.'}\n**Roles:** Project builder, reviewer.\n**Week of ${new Date().toISOString().slice(0,10)}:** done: none; crossed off: none; carried over: none.\n\n## 1. First mission outcome\n- **Result:** ${result}\n- **Purpose:** So that the owner can judge progress against the mission.\n- **Plan:**\n  - [~] Review the mission and define the first acceptance criteria (session, 15m)\n  - [ ] * Deliver and verify the first outcome (session, 1h)\n  - [ ] Record evidence and ask the owner to review (session, 15m)\n- **Check:** Evidence is recorded in the first outcome report.\n  check: run git log -1 --format=%s -- docs/first-outcome.md\n- **Now:** Mission received; the session is defining acceptance criteria.\n`;
+function emptyBoard(name: string, mission: string, purpose: string) {
+  return `# ${name}\n\n**Ultimate Vision:** ${oneLine(mission)}\n**Ultimate Purpose:** ${purpose ? oneLine(purpose) : ''}\n**Roles:** Developer, reviewer.\n**Week of ${new Date().toISOString().slice(0,10)}:** done: none; crossed off: none; carried over: none.\n`;
 }
 function git(dir: string, ...args: string[]) { execFileSync('git', args, {cwd:dir, stdio:'pipe', timeout:15000, windowsHide:true}); }
 function globalGit(key: string): string { try { return String(execFileSync('git', ['config','--global','--get',key], {stdio:['ignore','pipe','ignore'], timeout:5000, windowsHide:true})).trim(); } catch { return ''; } }
@@ -86,19 +89,28 @@ export async function createNewProject(root: string, body: unknown, deps?: NewPr
     temp = fs.mkdtempSync(path.join(root,'.new-project-'));
     for (const folder of ['plans','decisions','insights','docs','.board']) fs.mkdirSync(path.join(temp,folder));
     for (const folder of ['plans','decisions','insights','docs']) fs.writeFileSync(path.join(temp,folder,'.gitkeep'),'');
-    const goals = seed(name,mission,purpose);
-    if (!check(goals).ok) throw new Error('Initial goals did not pass RPM validation.');
+    const goals = emptyBoard(name,mission,purpose);
+    // A project on Codex runs its built-in roles on Codex too: the machine may have no Claude login.
+    const roles: Record<string, any> = newProjectRoles();
+    if (cfg.provider === 'codex') for (const [r, v] of Object.entries(roles)) if (v?.provider === 'claude') roles[r] = { provider: 'codex', model: connection.model.replace(/^codex:/, '') };
+    fs.writeFileSync(path.join(temp,'.board','roles.json'),JSON.stringify(roles,null,2)+'\n');
     fs.writeFileSync(path.join(temp,'GOALS.md'),goals);
     fs.writeFileSync(path.join(temp,'README.md'),`# ${name}\n\n${mission}\n\n| Repo | Path |\n| --- | --- |\n| Project folder | . |\n`);
     fs.writeFileSync(path.join(temp,'.board','harness.json'),JSON.stringify({...cfg, model:connection.model},null,2)+'\n');
     fs.writeFileSync(path.join(temp,'.gitignore'),'.board/harness/\n');
+    // Publish the first questions in the staging folder so a failure rolls back the whole project.
+    const onboarding = purpose ? [] : buildOnboardingDecisions(mission).map(draft => publishDecision(temp!, draft).id);
+    // Initialise before the folder becomes visible: even answers made before the first tick must be delivered.
+    const harness = path.join(temp,'.board','harness');
+    fs.mkdirSync(harness,{recursive:true});
+    fs.writeFileSync(path.join(harness,'seen.json'),JSON.stringify({answers:[],lastWake:Date.now(),...(purpose ? {} : {onboarding:{ids:onboarding,mission}})}));
     git(temp,'init');
     // The agent commits in this folder: give it an identity (the machine's own, else a local one) so its commits never fail.
     git(temp,'config','user.name',globalGit('user.name')||'Apetown agent'); git(temp,'config','user.email',globalGit('user.email')||'agent@localhost');
     git(temp,'add','--all'); git(temp,'commit','-m','Initialize project');
     validateProject(root,body);
     fs.renameSync(temp,key); temp=undefined; published=true;
-    await d.enqueue(root,name,{at:new Date().toISOString(),kind:'owner',text:FIRST_MESSAGE,ref:'new-project'});
+    await d.enqueue(root,name,{at:new Date().toISOString(),kind:'owner',text:purpose ? OBJECTIVE_MESSAGE : FIRST_MESSAGE,ref:'new-project'});
     undo = addRegistry(root,name);
     // The runner may return a long-lived loop; do not await that loop.
     const running = d.startHarness(root,name);
@@ -109,4 +121,20 @@ export async function createNewProject(root: string, body: unknown, deps?: NewPr
     if (published) fs.rmSync(key,{recursive:true,force:true});
     throw e;
   } finally { if(temp) fs.rmSync(temp,{recursive:true,force:true}); pending.delete(key); }
+}
+
+export type ProviderStatus = { provider: 'claude' | 'codex'; auth: HarnessConfig['auth']; ok: boolean; model: string; detail: string };
+/** Owner 2 Dec: the new-project screen shows whether Claude and Codex answer, tested by itself before anything is
+ * typed. Claude tries the local relay first, then this machine's Claude Code login; Codex its CLI login. */
+export async function providerStatus(test?: NewProjectDeps['testConnection'], timeoutMs = 45_000): Promise<ProviderStatus[]> {
+  const t = test ?? (await dependencies()).testConnection;
+  const one = async (provider: 'claude' | 'codex', auth: HarnessConfig['auth']): Promise<ProviderStatus> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<Connection>(r => { timer = setTimeout(() => r({ok:false, model:'', detail:'no answer in ' + Math.round(timeoutMs/1000) + ' s'}), timeoutMs); });
+    try { const c = await Promise.race([t({provider, auth, model:''}), late]); return {provider, auth, ok: !!(c.ok && c.model), model: c.model, detail: c.detail}; }
+    catch (e) { return {provider, auth, ok:false, model:'', detail: e instanceof Error ? e.message : String(e)}; }
+    finally { clearTimeout(timer); }
+  };
+  const claude = async () => { const relay = await one('claude','relay'); if (relay.ok) return relay; const login = await one('claude','oauth'); return login.ok ? login : relay; };
+  return Promise.all([claude(), one('codex','oauth')]);
 }

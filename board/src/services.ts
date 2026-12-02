@@ -1,0 +1,319 @@
+/** Project services (owner, 2 Dec): long-running servers a project declares in <project>/.board/services.json as
+ * [{name, command, cwd?, env?}]. The board starts each as a child process with PORT set to the project's port, restarts
+ * it when it exits (backoff 1 s doubling to 60 s, reset after a minute up), adopts it again after a board restart (its
+ * pid and wanted state live in .board/scratch/services/<name>.json; output goes to <name>.log there, so a restart loses
+ * nothing), and stops it when its entry is removed or the owner stops it. Same on Windows, macOS and Linux. */
+import { execFile, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import path from "node:path";
+import { ensurePort, readPort, LOOPBACK } from "./project-port.ts";
+import { tailnetEnabled, tailscaleTailnet, type Tailnet } from "./tailnet.ts";
+import { rmSync } from "node:fs";
+
+export type ServiceSpec = { name: string; command: string; cwd?: string; env?: Record<string, string> };
+export type ServiceState = { name: string; pid: number | null; wanted: "up" | "down"; status: "running" | "starting" | "crashed" | "stopped";
+  restarts: number; startedAt: string | null; lastExit: string | null; signature: string };
+export type ServiceRow = { name: string; status: string; pid: number | null; port: number | null; url: string | null; listening: boolean;
+  restarts: number; startedAt: string | null; lastExit: string | null; command: string; log: string[]; tailnetUrl: string | null; tailnetDetail: string | null };
+
+const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+export const servicesFile = (projectDir: string) => path.join(projectDir, ".board", "services.json");
+export const servicesDir = (projectDir: string) => path.join(projectDir, ".board", "scratch", "services");
+export const logFile = (projectDir: string, name: string) => path.join(servicesDir(projectDir), `${name}.log`);
+const stateFile = (projectDir: string, name: string) => path.join(servicesDir(projectDir), `${name}.json`);
+/** Where a service is on the owner's tailnet: {port, url, detail, at}; kept apart from the run state. */
+const tailnetFile = (projectDir: string, name: string) => path.join(servicesDir(projectDir), `${name}.tailnet.json`);
+export type TailnetState = { port: number; url: string | null; detail: string; at: string };
+export function readTailnet(projectDir: string, name: string): TailnetState | null { try { return JSON.parse(readFileSync(tailnetFile(projectDir, name), "utf8")); } catch { return null; } }
+const specPort = (projectDir: string, s: ServiceSpec) => (s.env?.PORT ? Number(s.env.PORT) : readPort(projectDir));
+const signature = (s: ServiceSpec) => JSON.stringify([s.command, s.cwd ?? "", s.env ?? {}]);
+
+export function readSpecs(projectDir: string): ServiceSpec[] {
+  const f = servicesFile(projectDir);
+  if (!existsSync(f)) return [];
+  const raw = JSON.parse(readFileSync(f, "utf8"));
+  if (!Array.isArray(raw)) throw new Error("services.json must be a JSON array of {name, command, cwd, env}");
+  return raw.map((s: any, i: number) => {
+    if (!s || typeof s.name !== "string" || !NAME.test(s.name)) throw new Error(`service ${i + 1}: name must be letters, digits, . _ -`);
+    if (typeof s.command !== "string" || !s.command.trim()) throw new Error(`service ${s.name}: command is empty`);
+    const env = s.env && typeof s.env === "object" ? Object.fromEntries(Object.entries(s.env).map(([k, v]) => [k, String(v)])) : undefined;
+    return { name: s.name, command: s.command, ...(typeof s.cwd === "string" && s.cwd ? { cwd: s.cwd } : {}), ...(env ? { env } : {}) };
+  });
+}
+
+/** Adds or replaces one service entry (by name). */
+export function writeSpec(projectDir: string, spec: ServiceSpec): ServiceSpec[] {
+  const list = readSpecs(projectDir).filter((s) => s.name !== spec.name).concat([spec]);
+  readSpecsCheck(list);
+  mkdirSync(path.dirname(servicesFile(projectDir)), { recursive: true });
+  writeFileSync(servicesFile(projectDir), JSON.stringify(list, null, 2) + "\n");
+  return list;
+}
+function readSpecsCheck(list: ServiceSpec[]) { for (const s of list) { if (!NAME.test(s.name)) throw new Error(`bad service name ${s.name}`); if (!s.command?.trim()) throw new Error(`service ${s.name}: command is empty`); } }
+
+export function readState(projectDir: string, name: string): ServiceState | null {
+  try { return JSON.parse(readFileSync(stateFile(projectDir, name), "utf8")); } catch { return null; }
+}
+function saveState(projectDir: string, st: ServiceState) {
+  mkdirSync(servicesDir(projectDir), { recursive: true });
+  writeFileSync(stateFile(projectDir, st.name), JSON.stringify(st, null, 2) + "\n");
+}
+
+export const pidAlive = (pid: number | null | undefined) => {
+  if (!pid || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === "EPERM"; }
+};
+
+export function killTree(pid: number): void {
+  if (!pidAlive(pid)) return;
+  if (process.platform === "win32") { spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }); return; }
+  try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch {} }
+  const until = Date.now() + 3000;
+  while (pidAlive(pid) && Date.now() < until) spawnSync("sleep", ["0.1"]);
+  try { process.kill(-pid, "SIGKILL"); } catch { try { process.kill(pid, "SIGKILL"); } catch {} }
+}
+
+export function logTail(file: string, lines = 20): string[] {
+  try {
+    const size = statSync(file).size, n = Math.min(size, 16_000), buf = Buffer.alloc(n), fd = openSync(file, "r");
+    try { readSync(fd, buf, 0, n, size - n); } finally { closeSync(fd); }
+    return buf.toString("utf8").split(/\r?\n/).filter((l, i, a) => l || i < a.length - 1).slice(-lines);
+  } catch { return []; }
+}
+
+/** The process id listening on a local TCP port, or null (netstat, off the event loop). */
+export function portOwner(port: number): Promise<number | null> {
+  return new Promise((resolve) => {
+    const win = process.platform === "win32";
+    execFile(win ? "netstat" : "lsof", win ? ["-ano", "-p", "TCP"] : ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { encoding: "utf8", windowsHide: true, timeout: 15_000, maxBuffer: 1 << 24 }, (_e, out) => {
+      const text = String(out || "");
+      if (!win) { const n = Number(text.trim().split("\n")[0]); return resolve(n > 0 ? n : null); }
+      // Only local bindings: Tailscale Serve listens on the same port number on the tailnet address (tailscaled),
+      // and adopting that pid would make a later stop kill Tailscale.
+      const re = new RegExp(`^\\s*TCP\\s+(?:127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::\\]|\\[::1\\]):${port}\\s+\\S+\\s+LISTENING\\s+(\\d+)`, "im");
+      const m = re.exec(text); resolve(m ? Number(m[1]) : null);
+    });
+  });
+}
+
+export function portListening(port: number, timeoutMs = 600): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = connect({ port, host: LOOPBACK });
+    const done = (ok: boolean) => { s.destroy(); resolve(ok); };
+    s.setTimeout(timeoutMs, () => done(false)); s.once("connect", () => done(true)); s.once("error", () => done(false));
+  });
+}
+
+/** The shell itself appends the output to the log (SERVICE_LOG), so the log keeps filling after a board restart and
+ * the board holds no file handle (passing a log fd to spawn crashed Bun's test runner, 2 Dec). */
+function shellArgs(command: string): [string, string[]] {
+  const sh = 'exec >>"$SERVICE_LOG" 2>&1; eval "$SERVICE_CMD"';
+  if (process.platform !== "win32") return ["/bin/sh", ["-c", sh]];
+  const bash = process.env.BOARD_SERVICE_SHELL || "C:/Program Files/Git/bin/bash.exe";
+  return existsSync(bash) ? [bash, ["-c", sh]] : [process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `(${command}) >>"%SERVICE_LOG%" 2>&1`]];
+}
+
+type Entry = { ray: string; dir: string; spec: ServiceSpec; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; crashes: number };
+
+export class ServiceManager {
+  private entries = new Map<string, Entry>();
+  private tick?: ReturnType<typeof setInterval>;
+  readonly raysRoot: string;
+  readonly opts: { pollMs?: number; maxBackoffMs?: number; baseBackoffMs?: number; rays?: () => string[]; tailnet?: Tailnet | null };
+  // Plain fields, not parameter properties: the board also runs under Node with type stripping only.
+  constructor(raysRoot: string, opts: { pollMs?: number; maxBackoffMs?: number; baseBackoffMs?: number; rays?: () => string[]; tailnet?: Tailnet | null } = {}) { this.raysRoot = raysRoot; this.opts = opts; }
+  private tailnetBusy = new Set<string>();
+  private closed = false;
+
+  private key = (ray: string, name: string) => `${ray}\u0000${name}`;
+  projectDir = (ray: string) => path.join(this.raysRoot, ray);
+
+  /** Starts the keep-alive loop over every project that has a services.json. */
+  start(): this {
+    void this.syncAll();
+    this.tick = setInterval(() => void this.syncAll(), this.opts.pollMs ?? 3000);
+    this.tick.unref?.();
+    return this;
+  }
+  /** Stops the loop; with kill, also every service this manager runs (tests). The board leaves them running. */
+  close(kill = false) {
+    this.closed = true;
+    if (this.tick) clearInterval(this.tick);
+    for (const e of this.entries.values()) { if (e.timer) clearTimeout(e.timer); if (kill) { const st = readState(e.dir, e.spec.name); if (st?.pid) killTree(st.pid); } }
+    this.entries.clear();
+  }
+
+  private rays(): string[] {
+    if (this.opts.rays) return this.opts.rays();
+    try { return readdirSync(this.raysRoot).filter((n) => !n.startsWith(".") && (existsSync(servicesFile(path.join(this.raysRoot, n))) || existsSync(servicesDir(path.join(this.raysRoot, n))))); } catch { return []; }
+  }
+  async syncAll() { for (const ray of this.rays()) { try { await this.sync(ray); } catch {} } }
+
+  /** Brings one project's running services in line with its services.json. */
+  async sync(ray: string): Promise<void> {
+    if (this.closed) return;
+    const dir = this.projectDir(ray);
+    const specs = readSpecs(dir);
+    const names = new Set(specs.map((s) => s.name));
+    for (const [k, e] of this.entries) if (e.ray === ray && !names.has(e.spec.name)) { this.halt(e, "removed"); this.entries.delete(k); }
+    if (!specs.length) { await this.tailnetSync(ray, dir, specs); return; }
+    ensurePort(dir);
+    for (const spec of specs) {
+      const k = this.key(ray, spec.name);
+      let e = this.entries.get(k);
+      if (e && signature(e.spec) !== signature(spec)) { this.halt(e, "changed"); this.entries.delete(k); e = undefined; }
+      if (!e) { e = { ray, dir, spec, crashes: 0 }; this.entries.set(k, e); }
+      const st = readState(dir, spec.name);
+      if (st?.wanted === "down") continue;
+      if (e.timer) continue; // a restart is scheduled
+      if (st?.pid && pidAlive(st.pid) && st.signature === signature(spec)) continue; // running (ours or adopted)
+      if (st?.pid && pidAlive(st.pid)) killTree(st.pid); // left running with an old command
+      // 2 Dec: after a board restart the old server still held the port, so every launch died with EADDRINUSE and was
+      // retried each minute for ever (five demo services, 50+ restarts each, a spawn per minute while memory was short).
+      // A port that already answers is adopted: the process listening on it becomes the service's pid.
+      const port = specPort(dir, spec);
+      if (port && !e.child && await portListening(port)) {
+        const owner = await portOwner(port);
+        if (owner) { saveState(dir, { name: spec.name, pid: owner, wanted: "up", status: "running", restarts: 0, startedAt: new Date().toISOString(), lastExit: st?.lastExit ?? null, signature: signature(spec) }); continue; }
+      }
+      if (st && st.status !== "stopped" && st.startedAt && st.pid && !e.child) {
+        // adopted process died while we were not watching it: counts as a crash
+        this.scheduleRestart(e, st, `exited (pid ${st.pid} gone)`); continue;
+      }
+      this.launch(e, st?.restarts ?? 0);
+    }
+    await this.tailnetSync(ray, dir, specs);
+  }
+
+  /** Serves each declared service's port on the tailnet (retried every minute on failure) and takes removed ones off. */
+  private async tailnetSync(ray: string, dir: string, specs: ServiceSpec[]) {
+    const t = this.opts.tailnet;
+    if (!t) return;
+    let files: string[] = []; try { files = readdirSync(servicesDir(dir)).filter((f) => f.endsWith(".tailnet.json")); } catch {}
+    for (const f of files) {
+      const name = f.slice(0, -".tailnet.json".length);
+      if (specs.some((s) => s.name === name)) continue;
+      const old = readTailnet(dir, name);
+      rmSync(path.join(servicesDir(dir), f), { force: true });
+      if (old?.url && !this.portInUse(old.port)) await t.unexpose(old.port).catch(() => "");
+    }
+    if (!specs.length) return;
+    ensurePort(dir);
+    for (const s of specs) {
+      const port = specPort(dir, s), have = readTailnet(dir, s.name), key = `${ray}/${s.name}`;
+      if (!port || this.tailnetBusy.has(key)) continue;
+      if (have && have.port === port && (have.url || Date.now() - Date.parse(have.at) < 60_000)) continue;
+      this.tailnetBusy.add(key);
+      try {
+        const r = await t.expose(port);
+        mkdirSync(servicesDir(dir), { recursive: true });
+        writeFileSync(tailnetFile(dir, s.name), JSON.stringify({ port, url: r.url, detail: r.detail, at: new Date().toISOString() }, null, 2) + "\n");
+      } catch {} finally { this.tailnetBusy.delete(key); }
+    }
+  }
+  private portInUse(port: number): boolean {
+    for (const ray of this.rays()) { const d = this.projectDir(ray); try { if (readSpecs(d).some((s) => specPort(d, s) === port)) return true; } catch {} }
+    return false;
+  }
+
+  private launch(e: Entry, restarts: number) {
+    const { dir, spec } = e;
+    mkdirSync(servicesDir(dir), { recursive: true });
+    const port = readPort(dir);
+    const cwd = spec.cwd ? (path.isAbsolute(spec.cwd) ? spec.cwd : path.join(dir, spec.cwd)) : dir;
+    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_"))), ...(port ? { PORT: String(port) } : {}), BOARD_PROJECT: dir, ...(spec.env ?? {}), SERVICE_LOG: logFile(dir, spec.name), SERVICE_CMD: spec.command } as Record<string, string>;
+    const [exe, args] = shellArgs(spec.command);
+    const stamp = new Date().toISOString();
+    try { appendFileSync(logFile(dir, spec.name), `\n--- ${stamp} start: ${spec.command}${port ? ` (PORT=${env.PORT})` : ""}\n`); } catch {}
+    let child: ChildProcess;
+    try { child = spawn(exe, args, { cwd, env, stdio: "ignore", windowsHide: true, detached: process.platform !== "win32" }); }
+    catch (err) { this.scheduleRestart(e, readState(dir, spec.name), `failed to start: ${err instanceof Error ? err.message : err}`); return; }
+    e.child = child;
+    const st: ServiceState = { name: spec.name, pid: child.pid ?? null, wanted: "up", status: "running", restarts, startedAt: stamp, lastExit: readState(dir, spec.name)?.lastExit ?? null, signature: signature(spec) };
+    saveState(dir, st);
+    child.on("error", (err) => { try { writeFileSync(logFile(dir, spec.name), `start error: ${err.message}\n`, { flag: "a" }); } catch {} });
+    child.on("exit", (code, signal) => {
+      if (this.closed || e.child !== child) return;
+      e.child = undefined;
+      const now = readState(dir, spec.name);
+      if (!now || now.pid !== child.pid) return;
+      if (now.wanted === "down") { saveState(dir, { ...now, pid: null, status: "stopped", lastExit: `exit ${code ?? signal}` }); return; }
+      this.scheduleRestart(e, now, `exit ${code ?? signal}`);
+    });
+  }
+
+  private scheduleRestart(e: Entry, st: ServiceState | null, why: string) {
+    if (this.closed) return;
+    const up = st?.startedAt ? Date.now() - Date.parse(st.startedAt) : 0;
+    if (up > 60_000) e.crashes = 0;
+    e.crashes++;
+    const base = this.opts.baseBackoffMs ?? 1000, delay = Math.min(this.opts.maxBackoffMs ?? 60_000, base * 2 ** (e.crashes - 1));
+    const restarts = (st?.restarts ?? 0) + 1;
+    saveState(e.dir, { name: e.spec.name, pid: null, wanted: "up", status: "crashed", restarts: st?.restarts ?? 0, startedAt: st?.startedAt ?? null, lastExit: `${why} at ${new Date().toISOString()}; restart in ${Math.round(delay / 1000)} s`, signature: signature(e.spec) });
+    try { writeFileSync(logFile(e.dir, e.spec.name), `--- ${why}; restart in ${delay} ms\n`, { flag: "a" }); } catch {}
+    e.timer = setTimeout(() => { e.timer = undefined; const now = readState(e.dir, e.spec.name); if (now?.wanted !== "down" && this.entries.get(this.key(e.ray, e.spec.name)) === e) this.launch(e, restarts); }, delay);
+    e.timer.unref?.();
+  }
+
+  private halt(e: Entry, why: string) {
+    if (e.timer) { clearTimeout(e.timer); e.timer = undefined; }
+    const st = readState(e.dir, e.spec.name);
+    e.child = undefined;
+    if (st?.pid) killTree(st.pid);
+    if (st) saveState(e.dir, { ...st, pid: null, status: "stopped", lastExit: `${why} at ${new Date().toISOString()}` });
+  }
+
+  /** Owner or harness: stop a service and keep it stopped (also across board restarts) until started again. */
+  async stop(ray: string, name: string): Promise<ServiceState> {
+    const dir = this.projectDir(ray);
+    if (!readSpecs(dir).some((s) => s.name === name)) throw new Error(`no service ${name} in ${ray}`);
+    const st = readState(dir, name);
+    const e = this.entries.get(this.key(ray, name));
+    saveState(dir, { ...(st ?? { name, pid: null, restarts: 0, startedAt: null, lastExit: null, signature: "" }), wanted: "down" } as ServiceState);
+    if (e) this.halt(e, "stopped"); else if (st?.pid) killTree(st.pid);
+    const after = readState(dir, name)!;
+    saveState(dir, { ...after, pid: null, wanted: "down", status: "stopped" });
+    return readState(dir, name)!;
+  }
+  async startService(ray: string, name: string): Promise<ServiceState> {
+    const dir = this.projectDir(ray);
+    if (!readSpecs(dir).some((s) => s.name === name)) throw new Error(`no service ${name} in ${ray}`);
+    const st = readState(dir, name);
+    if (st) saveState(dir, { ...st, wanted: "up", ...(st.pid && pidAlive(st.pid) ? {} : { status: "stopped", pid: null }) });
+    const e = this.entries.get(this.key(ray, name)); if (e) { e.crashes = 0; if (e.timer) { clearTimeout(e.timer); e.timer = undefined; } }
+    await this.sync(ray);
+    return readState(dir, name)!;
+  }
+  async restart(ray: string, name: string): Promise<ServiceState> {
+    const dir = this.projectDir(ray);
+    const st = readState(dir, name);
+    const e = this.entries.get(this.key(ray, name));
+    if (e) this.halt(e, "restarted"); else if (st?.pid) killTree(st.pid);
+    const now = readState(dir, name);
+    if (now) saveState(dir, { ...now, wanted: "up", pid: null, status: "stopped" });
+    return this.startService(ray, name);
+  }
+}
+
+/** The status of a project's services, for the API, the harness and checks. */
+export async function servicesStatus(projectDir: string, lines = 20): Promise<{ port: number | null; services: ServiceRow[] }> {
+  const port = readPort(projectDir);
+  const specs = readSpecs(projectDir);
+  const services = await Promise.all(specs.map(async (s): Promise<ServiceRow> => {
+    const st = readState(projectDir, s.name);
+    const alive = pidAlive(st?.pid);
+    const p = s.env?.PORT ? Number(s.env.PORT) : port;
+    const status = st?.wanted === "down" ? "stopped" : alive ? "running" : st?.status === "crashed" ? "crashed" : st ? "starting" : "not started";
+    return { name: s.name, status, pid: alive ? st!.pid : null, port: p, url: p ? `http://${LOOPBACK}:${p}/` : null, listening: !!(p && alive && (await portListening(p))),
+      restarts: st?.restarts ?? 0, startedAt: st?.startedAt ?? null, lastExit: st?.lastExit ?? null, command: s.command, log: logTail(logFile(projectDir, s.name), lines),
+      tailnetUrl: readTailnet(projectDir, s.name)?.url ?? null, tailnetDetail: readTailnet(projectDir, s.name)?.detail ?? null };
+  }));
+  return { port, services };
+}
+
+/** The manager running in this process (the board), if any; harness tools call it directly when it is here. */
+let active: ServiceManager | null = null;
+export const activeServices = () => active;
+export function startServiceManager(raysRoot: string): ServiceManager { active ??= new ServiceManager(raysRoot, { tailnet: tailnetEnabled() ? tailscaleTailnet() : null }).start(); return active; }
+export function setActiveServices(m: ServiceManager | null) { active = m; }

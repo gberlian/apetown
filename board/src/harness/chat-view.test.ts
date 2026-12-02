@@ -1,0 +1,37 @@
+import { expect, test } from "bun:test";
+import { toolTitle, commandTitle } from "./chat-view.ts";
+import { callTitle } from "./runner.tsx";
+import { HarnessTools } from "./tools.tsx";
+
+test("every harness tool asks the model for a short description", () => {
+  const tools = ((HarnessTools() as any).children ?? []) as any[];
+  expect(tools.length).toBeGreaterThan(20);
+  for (const t of tools) {
+    const params = ([] as any[]).concat(t.children ?? t.props?.children ?? []);
+    const d = params.find((p) => (p?.name ?? p?.props?.name) === "description");
+    expect({ tool: t.name ?? t.props?.name, has: !!d }).toEqual({ tool: t.name ?? t.props?.name, has: true });
+  }
+});
+
+test("the model's own description is the step title", () => {
+  expect(callTitle({ command: "bun test", description: "  run the clock\n tests " })).toEqual({ title: "run the clock tests" });
+  expect(callTitle({ command: "bun test" })).toEqual({});
+  expect(toolTitle("run", '{"command":"x"}', "run the clock tests")).toBe("Run the clock tests");
+  expect(toolTitle("run", '{"command":"x","description":"Check the board answers"}')).toBe("Check the board answers");
+  // args cut at 8000 characters no longer parse; the description still comes through
+  expect(toolTitle("write_file", '{"path":"D:/a/notes.md","description":"Write the change note","content":"abc')).toBe("Write the change note");
+  expect(toolTitle("write_file", '{"path":"D:/a/notes.md","content":"abc')).toBe("Write notes.md");
+});
+
+test("old turns get a specific title from their input", () => {
+  expect(commandTitle("cd D:/src/clock && bun test test/clock.test.ts")).toBe("Run the clock tests");
+  expect(commandTitle("git -C D:/src/ray-board log --oneline -8")).toBe("Check the ray-board history");
+  expect(commandTitle('git commit -m "Serve the timer page"')).toBe("Commit: Serve the timer page");
+  expect(commandTitle('grep -rn "Run a command" src/')).toBe('Search for "Run a command"');
+  expect(commandTitle("sed -n 1,40p D:/projects/x/GOALS.md")).toBe("Read GOALS.md");
+  expect(commandTitle("curl -s http://localhost:5195/board/api/x | head")).toBe("Call localhost:5195/board/api/x");
+  expect(toolTitle("status_write", '{"body":"x"}')).toBe("Rewrite the status doc");
+  expect(toolTitle("card_mark", '{"result":3,"card":"Serve the page","mark":"done"}')).toBe("Mark done: Serve the page");
+  expect(toolTitle("read_file", '{"path":"D:/projects/x/GOALS.md","offset":40,"limit":20}')).toBe("Read GOALS.md lines 40-59");
+  expect(toolTitle("plan_task", '{"role":"dev","title":"serve the timer page"}')).toBe("Plan task for dev: serve the timer page");
+});

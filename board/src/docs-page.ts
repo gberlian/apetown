@@ -5,6 +5,7 @@
  * Markdown file, or a book folder as one document, with md-aio's local Markdown renderer; images and
  * figures come from /board/doc-asset. Read-only; only .md files and images under the rays root. */
 import { existsSync, readdirSync, readFileSync, statSync, realpathSync } from "node:fs";
+import { readFile as readFileAsync } from "node:fs/promises";
 import path from "node:path";
 import { NOTIFICATION_TAG } from "./decision-notifications.ts";
 
@@ -30,10 +31,35 @@ export function safeUnder(root: string, rel: string): string | null {
 const mdFiles = (dir: string) => { try { return readdirSync(dir).filter((f) => f.toLowerCase().endsWith(".md")).sort(); } catch { return []; } };
 const dirs = (dir: string) => { try { return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() || (d.isSymbolicLink() && (() => { try { return statSync(path.join(dir, d.name)).isDirectory(); } catch { return false; } })())).map((d) => d.name).sort(); } catch { return []; } };
 const mtime = (p: string) => { try { return statSync(p).mtimeMs; } catch { return 0; } };
+// 2 Dec: titles are kept per file until its mtime changes (the document list re-read every file on each page build).
+const titleMemo = new Map<string, { mtime: number; title: string }>();
+let titleMisses: { file: string; mtime: number }[] | null = null;
 const titleOf = (file: string) => {
-  try { const m = /^#\s+(.+)$/m.exec(readFileSync(file, "utf8").slice(0, 4000)); if (m) return m[1]!.replace(/[*_`]/g, "").trim(); } catch {}
+  let at = -1; try { at = statSync(file).mtimeMs; } catch {}
+  const hit = titleMemo.get(file);
+  if (hit && at >= 0 && hit.mtime === at) return hit.title;
+  if (titleMisses && at >= 0) { titleMisses.push({ file, mtime: at }); return titleFromText(file, null); }
+  let text: string | null = null; try { text = readFileSync(file, "utf8"); } catch {}
+  const title = titleFromText(file, text);
+  if (at >= 0) { if (titleMemo.size > 20_000) titleMemo.clear(); titleMemo.set(file, { mtime: at, title }); }
+  return title;
+};
+const titleFromText = (file: string, text: string | null) => {
+  const m = text === null ? null : /^#\s+(.+)$/m.exec(text.slice(0, 4000)); if (m) return m[1]!.replace(/[*_`]/g, "").trim();
   return path.basename(file, ".md").replace(/^\d{4}-\d{2}-\d{2}-?(\d{4}-)?/, "").replace(/[-_]/g, " ");
 };
+/** 2 Dec: reads the titles the document list still lacks without blocking (see primeLibrary). */
+export async function primeDocTitles(root: string, ray: string): Promise<void> {
+  const misses: { file: string; mtime: number }[] = [];
+  titleMisses = misses;
+  try { listDocs(root, ray); } finally { titleMisses = null; }
+  for (const m of misses) {
+    let text: string | null = null;
+    try { text = await readFileAsync(m.file, "utf8"); } catch {}
+    if (titleMemo.size > 20_000) titleMemo.clear();
+    titleMemo.set(m.file, { mtime: m.mtime, title: titleFromText(m.file, text) });
+  }
+}
 
 type Entry = { rel: string; title: string; at: number };
 export type RayDocs = { ray: string; books: Entry[]; decisions: Entry[]; goals: Entry[]; changes: Entry[] };
@@ -68,17 +94,23 @@ export function projectDocTree(root: string, ray: string): DocTree[] {
     const st = statSync(abs);
     return st.isFile() ? { label, path: rel(name), mtime: st.mtimeMs, size: st.size } : null;
   };
-  const walk = (name: string, skip: Set<string> = new Set(), newest = false): DocTree[] => {
-    const abs = safeUnder(base, name);
-    if (!abs || !statSync(abs).isDirectory()) return [];
+  // 2 Dec: below a folder already resolved inside the project, plain files and folders (never links: readdir
+  // reports those as symbolic links and they are skipped) need no realpath check; the walk cost two realpath calls
+  // per document (0.5 s per coordinator page build).
+  const walk = (name: string, skip: Set<string> = new Set(), newest = false, known?: string): DocTree[] => {
+    const abs = known ?? safeUnder(base, name);
+    try { if (!abs || (!known && !statSync(abs).isDirectory())) return []; } catch { return []; }
     let entries;
     try { entries = readdirSync(abs, { withFileTypes: true }).filter(e => !e.name.startsWith(".") && !skip.has(e.name)); }
     catch { return []; }
     entries.sort((a,b) => newest ? b.name.localeCompare(a.name) : a.name.localeCompare(b.name));
     return entries.flatMap((e): DocTree[] => {
       const child = `${name}/${e.name}`;
-      if (e.isFile() && /\.md$/i.test(e.name)) { const node = file(child); return node ? [node] : []; }
-      if (e.isDirectory()) { const children = walk(child, name === "docs" && e.name === "public" ? new Set(["books"]) : new Set(), newest); return children.length ? [{label:e.name, children}] : []; }
+      if (e.isFile() && /\.md$/i.test(e.name)) {
+        try { const st = statSync(path.join(abs, e.name)); return st.isFile() ? [{ label: e.name, path: rel(child), mtime: st.mtimeMs, size: st.size }] : []; }
+        catch { return []; }
+      }
+      if (e.isDirectory()) { const children = walk(child, name === "docs" && e.name === "public" ? new Set(["books"]) : new Set(), newest, path.join(abs, e.name)); return children.length ? [{label:e.name, children}] : []; }
       return [];
     });
   };

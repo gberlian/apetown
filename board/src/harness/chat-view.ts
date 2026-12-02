@@ -8,7 +8,38 @@ import path from "node:path";
 
 type ChatTurn = { role: "owner" | "session" | "peer"; at: string; text: string; from?: string; source?: string;
   costLine?: string;
-  tools?: { name: string; description: string; ok: boolean; input?: unknown; result?: string; status?: string; startedAt?: string; durationMs?: number | null }[] };
+  tools?: ChatTool[]; steps?: ChatStep[]; facts?: ChatFact[] };
+type ChatTool = { name: string; tool?: string; description: string; ok: boolean; input?: unknown; result?: string; status?: string; startedAt?: string; durationMs?: number | null };
+/** Owner 1 Dec "step 1, 4 at once ... should be designed as a tree": a turn's tools come grouped by model step
+ * (turn.steps); turn.tools stays the flat list for older readers. */
+export type ChatStep = { index: number; ms: number | null; tools: ChatTool[]; usage?: { input: number; cached: number; output: number } };
+/** What a turn changed on the board, shown under the answer instead of "Cards:" / "Decisions for you:" lines. */
+export type ChatFact = { kind: "card-added" | "card-started" | "card-done" | "card-open" | "cards-edited" | "decision" | "task" | "insight"; label: string; ref?: string };
+
+/** Owner 1 Dec "these stupid paragraphs should be in ui not in response": the footer lines are dropped from every
+ * answer, old turns too; the board shows the same facts from the turn's tool calls (turnFacts). */
+export function stripFooter(answer: string): string {
+  return String(answer ?? "").split(/\r?\n/).filter((l) => !/^\s*(\*\*)?(Cards|Decisions for you)(\*\*)?\s*:/i.test(l)).join("\n").trim();
+}
+
+export function turnFacts(tools: readonly { tool?: string; ok: boolean; input?: unknown; result?: string }[]): ChatFact[] {
+  const out: ChatFact[] = []; let goals = false;
+  const short = (v: unknown, n = 70) => { const s = String(v ?? "").replace(/\s+/g, " ").trim().replace(/^\*\s*/, ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+  for (const x of tools) {
+    if (!x.ok) continue;
+    const a: any = x.input && typeof x.input === "object" ? x.input : {};
+    switch (x.tool) {
+      case "card_add": out.push({ kind: a.mark === "running" ? "card-started" : "card-added", label: short(a.text) }); break;
+      case "card_mark": out.push({ kind: a.mark === "done" ? "card-done" : a.mark === "running" ? "card-started" : "card-open", label: short(a.card) }); break;
+      case "edit_file": case "write_file": if (/(^|[\\/])GOALS\.md$/i.test(String(a.path ?? ""))) goals = true; break;
+      case "ask_decision": { const id = /\basked (\S+)/.exec(String(x.result ?? ""))?.[1]; out.push({ kind: "decision", label: short(a.title), ...(id ? { ref: id } : {}) }); break; }
+      case "plan_task": out.push({ kind: "task", label: short((a.role ? a.role + ": " : "") + (a.title ?? "")) }); break;
+      case "insight_write": out.push({ kind: "insight", label: short(a.title) }); break;
+    }
+  }
+  if (goals) out.push({ kind: "cards-edited", label: "cards edited" });
+  return out;
+}
 
 type ChatEvent = { kind: string; ref?: string; label: string };
 /** Owner 1 Dec "still looks shit": the turn's input is shown as the owner's own words plus short event labels,
@@ -36,46 +67,81 @@ export function splitMessage(message: string): { text: string; events: ChatEvent
   return { text: owner.join("\n\n").trim(), events };
 }
 
-/** Owner 1 Dec "why dont we have title for tools": a short plain title for each tool call; the raw input opens on click. */
-export function toolTitle(name: string, rawArgs: string): string {
-  let a: any = {}; try { a = JSON.parse(rawArgs); } catch {}
-  const base = (p: unknown) => String(p ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "";
-  const cmd = String(a.command ?? "").trim();
-  const run = () => {
-    if (/^(cd [^&;]+(&&|;)\s*)?git (status|log|diff|show|branch)/.test(cmd)) return "Check the repository";
-    if (/git commit/.test(cmd)) return "Commit";
-    if (/git push/.test(cmd)) return "Push";
-    if (/\b(bun|npm|pnpm|yarn|node) (run )?test\b|\bpytest\b|validate\.ts/.test(cmd)) return "Run the tests";
-    if (/^(cd [^&;]+(&&|;)\s*)?(grep|rg|findstr)\b/.test(cmd)) return "Search the files";
-    if (/^(cd [^&;]+(&&|;)\s*)?(ls|dir|find|tree)\b/.test(cmd)) return "Look at the folder";
-    if (/^(cd [^&;]+(&&|;)\s*)?(cat|head|tail|sed -n|type|wc)\b/.test(cmd)) return "Read a file";
-    if (/\bcurl\b|Invoke-WebRequest/.test(cmd)) return "Call a web address";
-    if (/\b(bun|npm) (install|add|i)\b/.test(cmd)) return "Install packages";
-    if (/\b(bun|node|python|tsx)\b/.test(cmd)) return "Run a script";
-    return "Run a command";
-  };
+/** Owner 1 Dec "why dont we have title for tools", 2 Dec "each one should have title generated to explain what it does":
+ * the model's own description of the call (title) when it gave one, else a specific title derived from the input. */
+export function toolTitle(name: string, rawArgs: string, title?: string): string {
+  let a: any = {}; try { a = JSON.parse(rawArgs) ?? {}; } catch {
+    // Args longer than 8000 characters were cut, so they no longer parse: take the short fields from the text.
+    for (const k of ["description", "path", "command", "title", "card", "to", "url", "name", "id"]) {
+      const m = new RegExp('"' + k + '":"((?:[^"\\\\]|\\\\.)*)"').exec(String(rawArgs ?? ""));
+      if (m) try { a[k] = JSON.parse('"' + m[1] + '"'); } catch {}
+    }
+  }
+  if (typeof a !== "object") a = {};
+  const own = String(title ?? a.description ?? "").replace(/\s+/g, " ").trim();
+  if (own) return cut(own.charAt(0).toUpperCase() + own.slice(1), 120);
+  return derivedTitle(name, a);
+}
+const cut = (v: unknown, n = 60) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+const base = (p: unknown) => String(p ?? "").replace(/["']/g, "").split(/[\\/]/).filter(Boolean).pop() ?? "";
+const host = (u: unknown) => { try { const x = new URL(String(u)); return x.host + (x.pathname.length > 1 ? x.pathname : ""); } catch { return base(u); } };
+/** What a shell command does, in a few words: the first command after any cd, by its verb and object. */
+export function commandTitle(command: unknown): string {
+  const full = String(command ?? "").trim();
+  const repo = base(/git -C\s+("[^"]+"|\S+)/.exec(full)?.[1] ?? /^cd\s+("[^"]+"|[^&;]+?)\s*(&&|;)/.exec(full)?.[1] ?? "");
+  const cmd = full.replace(/^(cd\s+("[^"]+"|[^&;]+?)\s*(&&|;)\s*)+/, "").split(/\r?\n/)[0]!.trim();
+  const files = (s: string) => s.split(/\s+/).filter((w) => w && !w.startsWith("-") && /[./\\]/.test(w) && !/^\d+,\d+p$/.test(w)).map(base).filter(Boolean);
+  let m: RegExpExecArray | null;
+  if ((m = /git (?:-C\s+\S+\s+)?commit\b.*?-m\s+("([^"]*)"|'([^']*)'|([^\s;&|]+))/.exec(cmd))) return "Commit: " + cut(m[2] ?? m[3] ?? m[4], 60);
+  if (/git (?:-C\s+\S+\s+)?commit\b/.test(cmd)) return "Commit" + (repo ? " in " + repo : "");
+  if (/git (?:-C\s+\S+\s+)?push\b/.test(cmd)) return "Push" + (repo ? " " + repo : "");
+  if (/git (?:-C\s+\S+\s+)?add\b/.test(cmd)) { const f = files(cmd.replace(/^.*?git (?:-C\s+\S+\s+)?add/, "").split(/[;&|]/)[0]!); return "Stage " + (f.length ? cut(f.join(", "), 50) : "changes"); }
+  if ((m = /git (?:-C\s+\S+\s+)?(log|status|diff|show|branch)\b/.exec(cmd))) return "Check the " + (repo ? repo + " " : "") + ({ log: "history", diff: "changes", show: "last commit", status: "repository", branch: "branches" } as any)[m[1]!];
+  if ((m = /\b(?:bun|npm|pnpm|yarn|npx) (?:run )?test\b\s*([^\s|;&]*)/.exec(cmd))) return "Run the " + (m[1] && !m[1].startsWith("-") ? base(m[1]).replace(/\.test\.\w+$/, "") + " " : "") + "tests";
+  if (/\bpytest\b/.test(cmd)) return "Run the Python tests";
+  if (/\b(?:bun|node|tsx)\s+\S*validate\.ts\b/.test(cmd)) return "Run the task validation";
+  if ((m = /^(?:grep|rg|findstr)\b(?:\s+-\S+)*\s+("([^"]+)"|'([^']+)'|(\S+))/.exec(cmd))) return "Search for \"" + cut(m[2] ?? m[3] ?? m[4], 40) + "\"";
+  if (/^(ls|dir|tree)\b/.test(cmd)) return "Look at " + (base(/^\S+(?:\s+-\S+)*\s+([^\s|;&]+)/.exec(cmd)?.[1]) || repo || "the folder");
+  if (/^find\b/.test(cmd)) return "Find files in " + (base(/^find\s+(\S+)/.exec(cmd)?.[1]) || repo || "the folder");
+  if (/^(cat|head|tail|sed -n|type|wc|less)\b/.test(cmd)) { const f = files(cmd.split(/[|;&]/)[0]!); return (/^wc\b/.test(cmd) ? "Count lines of " : "Read ") + (f.length ? cut(f.join(", "), 50) : "a file"); }
+  if ((m = /\b(?:curl|Invoke-WebRequest|wget)\b.*?(https?:\/\/[^\s"']+)/.exec(cmd))) return "Call " + cut(host(m[1]), 50);
+  if (/\b(bun|npm|pnpm) (install|add|i)\b/.test(cmd)) return "Install packages";
+  if ((m = /\b(?:bun|node|python3?|tsx|deno run)\s+(?:-\S+\s+)*("[^"]+"|\S+\.(?:ts|tsx|js|mjs|py))/.exec(cmd))) return "Run " + base(m[1]);
+  if ((m = /\bbun run\s+(\S+)/.exec(cmd))) return "Run " + m[1];
+  if ((m = /^(mkdir|cp|mv|rm)\b/.exec(cmd))) { const f = files(cmd); return ({ mkdir: "Make folder", cp: "Copy", mv: "Move", rm: "Delete" } as any)[m[1]!] + (f.length ? " " + cut(f.join(", "), 50) : ""); }
+  if (!cmd) return "Run a command";
+  return "Run " + cut(cmd.split(/\s+/).slice(0, 4).join(" "), 50);
+}
+function derivedTitle(name: string, a: any): string {
+  const from = Number(a.offset) || 1, lines = a.limit ? ` lines ${from}-${from + Number(a.limit) - 1}` : a.offset ? ` from line ${from}` : "";
+  const mark = String(a.mark ?? "");
   switch (name) {
-    case "read_file": return "Read " + base(a.path);
+    case "read_file": return "Read " + (base(a.path) || "a file") + lines;
     case "list_dir": return "Look at " + (base(a.path) || "the project folder");
-    case "write_file": return "Write " + base(a.path);
-    case "edit_file": return "Edit " + base(a.path);
-    case "run": return run();
-    case "plan_task": return "Send a task to the " + (a.role ?? "worker") + (a.title ? ": " + a.title : "");
-    case "apply_task": return "Apply a worker's result";
-    case "card_add": return "Add a card" + (a.text ? ": " + String(a.text).slice(0, 60) : "");
-    case "card_mark": return "Mark a card " + (a.mark === "x" ? "done" : a.mark === "~" ? "running" : "open");
-    case "card_list": return "Read the cards";
-    case "result_now": return "Update a result's status";
-    case "ask_decision": return "Ask you" + (a.title ? ": " + a.title : "");
-    case "decision_answer_read": return "Read your answer";
-    case "insight_write": return "Write an insight";
-    case "status_write": return "Update the status";
-    case "note_to_project": return "Message " + (a.to ?? "another project");
-    case "web_fetch": return "Open a web page";
-    case "screenshot": return "Take a screenshot";
+    case "write_file": return "Write " + (base(a.path) || "a file");
+    case "edit_file": return "Edit " + (base(a.path) || "a file");
+    case "run": return commandTitle(a.command);
+    case "run_background": return "Start in the background: " + commandTitle(a.command).replace(/^Run /, "");
+    case "job_status": return a.id ? "Check background job " + cut(a.id, 30) : "Check the background jobs";
+    case "plan_task": return "Plan task" + (a.role ? " for " + a.role : "") + (a.title ? ": " + cut(a.title) : "");
+    case "apply_task": return "Apply task " + cut(a.id ?? "", 40);
+    case "card_add": return (a.mark === "running" ? "Start card" : "Add card") + (a.result ? " in result " + a.result : "") + (a.text ? ": " + cut(a.text) : "");
+    case "card_mark": return (mark === "done" || mark === "x" ? "Mark done" : mark === "running" || mark === "~" ? "Start" : "Reopen") + (a.card ? ": " + cut(a.card) : " a card");
+    case "card_list": return a.result ? "Read the cards of result " + a.result : "Read all cards";
+    case "result_add": return "Add result" + (a.title ? ": " + cut(a.title) : "");
+    case "result_now": return "Update where result " + (a.result ?? "") + " stands";
+    case "ask_decision": return "Ask you" + (a.title ? ": " + cut(a.title) : " a decision");
+    case "decision_answer_read": return "Read your answer" + (a.id ? " to " + cut(a.id, 40) : "");
+    case "insight_write": return "Write insight" + (a.title ? ": " + cut(a.title) : "");
+    case "status_write": return "Rewrite the status doc";
+    case "note_to_project": return "Message " + (a.to ?? "another project") + (a.slug ? ": " + String(a.slug).replace(/-/g, " ") : "");
+    case "web_fetch": return "Open " + (cut(host(a.url), 50) || "a web page");
+    case "screenshot": return "Screenshot " + (cut(host(a.url), 40) || "a page") + (a.width ? " at " + a.width + " px" : "");
     case "view_image": return "Look at " + (base(a.path) || "an image");
-    case "run_background": return "Start a long job";
-    case "job_status": return "Check a long job";
+    case "service_add": return "Add service " + (a.name ?? "");
+    case "service_restart": return "Restart service " + (a.name ?? "");
+    case "service_status": return a.name ? "Check service " + a.name : "Check the services";
+    case "skill_read": return "Read skill " + (a.name ?? "") + (a.file && a.file !== "SKILL.md" ? " " + base(a.file) : "");
     default: return name.replace(/_/g, " ");
   }
 }
@@ -88,12 +154,17 @@ export function harnessChat(raysRoot: string, ray: string, limit = 200) {
     const input = splitMessage(t.message);
     turns.push({ role: "owner", at: t.at, text: input.text, events: input.events } as any);
     let stepAt = Date.parse(t.at);
-    const tools = (t.steps ?? []).flatMap((s: any) => { const at = new Date(stepAt).toISOString(); stepAt += s.ms ?? 0; return (s.tools ?? []).map((x: any) => ({ name: toolTitle(x.name, String(x.args ?? "")), tool: x.name, ok: !x.error,
-      input: (() => { try { return JSON.parse(x.args); } catch { return x.args ?? null; } })(), startedAt: at, durationMs: x.ms ?? null,
-      result: typeof x.out === "string" ? x.out : "(output not kept for turns before 1 Dec 17:45)", status: x.error ? "error" : "success",
-      description: `${x.ms != null ? ` · ${x.ms} ms` : ""}${(s.tools ?? []).length > 1 ? ` · step ${s.index + 1}, ${(s.tools ?? []).length} at once` : ""}` })); });
-    turns.push({ role: "session", at: new Date(Date.parse(t.at) + (t.ms ?? 0)).toISOString(), tools,
-      text: t.error ? `The turn failed: ${t.error}` : (t.answer || `(no answer; stopped: ${t.reason})`), costLine: costLine(t) });
+    const steps: ChatStep[] = (t.steps ?? []).map((s: any, si: number) => {
+      const at = new Date(stepAt).toISOString(); stepAt += s.ms ?? 0;
+      return { index: s.index ?? si, ms: s.ms ?? null, tools: (s.tools ?? []).map((x: any): ChatTool => ({ name: toolTitle(x.name, String(x.args ?? ""), x.title), tool: x.name, ok: !x.error,
+        input: (() => { try { return JSON.parse(x.args); } catch { return x.args ?? null; } })(), startedAt: at, durationMs: x.ms ?? null,
+        result: typeof x.out === "string" ? x.out : "(output not kept for turns before 1 Dec 17:45)", status: x.error ? "error" : "success",
+        description: x.ms != null ? `${x.ms} ms` : "" })),
+        ...(s.usage && typeof s.usage === "object" ? { usage: { input: Number(s.usage.input) || 0, cached: Number(s.usage.cached) || 0, output: Number(s.usage.output) || 0 } } : {}) };
+    });
+    const tools = steps.flatMap((s) => s.tools);
+    turns.push({ role: "session", at: new Date(Date.parse(t.at) + (t.ms ?? 0)).toISOString(), tools, steps, facts: turnFacts(tools),
+      text: t.error ? `The turn failed: ${t.error}` : (stripFooter(t.answer) || `(no answer; stopped: ${t.reason})`), costLine: costLine(t) });
   }
   // The owner's words stay in view while the turn that took them runs (a stranger lost sight of their message, 1 Dec).
   for (const i of inflight(raysRoot, ray)) if (i.kind === "owner") turns.push({ role: "owner", from: i.kind, at: i.at, text: i.text, source: "the agent is working on it" });

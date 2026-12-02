@@ -6,10 +6,10 @@ import { parseAssignment } from "./pickup.ts";
 
 export type Mark = " " | "x" | "~";
 export type Step = { index: number; mark: Mark; must: boolean; text: string; who: string | null; dur: string | null; owners: string[]; duration: string | null; shared: boolean; raw: string; proof?: string; proofs: string[]; decision?: string };
-export type RpmResult = { id: string; title: string; result: string; purpose: string; now: string; steps: Step[] };
+export type RpmResult = { id: string; title: string; result: string; purpose: string; now: string; steps: Step[]; off?: boolean };
 export type Rpm = { name: string; vision: string; purpose: string; roles: string; week: string; results: RpmResult[] };
 export type HeaderKey = "vision" | "purpose" | "roles";
-export type ResultKey = "title" | "result" | "purpose" | "now";
+export type ResultKey = "title" | "result" | "purpose" | "now" | "off";
 
 const HEADER_LABEL: Record<HeaderKey, RegExp> = {
   vision: /^\s*\*\*(?:Ultimate\s+)?Vision:\*\*\s*(.*)$/i,
@@ -84,7 +84,7 @@ export function parseRpm(md: string, ray: string): Rpm {
       }
       return step;
     }) : [];
-    return { id: g.id, title: g.title, result: oneLine(g.result ?? g.want ?? ""), purpose: oneLine(g.purpose ?? ""), now: oneLine(g.now ?? ""), steps };
+    return { id: g.id, title: g.title, result: oneLine(g.result ?? g.want ?? ""), purpose: oneLine(g.purpose ?? ""), now: oneLine(g.now ?? ""), steps, ...(g.off ? { off: true } : {}) };
   });
   return { name: goals.name, vision: header("vision"), purpose: header("purpose"), roles: header("roles"), week, results };
 }
@@ -152,6 +152,15 @@ export function setResultField(md: string, id: string, key: ResultKey, value: st
   }
   const label = key[0]!.toUpperCase() + key.slice(1);
   const range = fieldRange(l.lines, s, label);
+  if (key === "off") {
+    // "yes" switches the ray off, anything else switches it back on (the line is removed).
+    const isOff = /^(yes|true|on)$/i.test(v);
+    if (range) { l.lines.splice(range[0], range[1] - range[0], ...(isOff ? ["- **Off:** yes"] : [])); return join(l); }
+    if (!isOff) return md;
+    let at = s.end; while (at > s.start + 1 && !l.lines[at - 1]!.trim()) at--;
+    l.lines.splice(at, 0, "- **Off:** yes");
+    return join(l);
+  }
   const line = `- **${label}:** ${v}`;
   if (range) { l.lines.splice(range[0], range[1] - range[0], line); return join(l); }
   // Missing field: Result right under the heading, Purpose after Result, Now at the end of the section.

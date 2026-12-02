@@ -5,6 +5,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { projectDirs } from "../repos-tab.ts";
 import { harnessDir } from "./inbox.ts";
+import { readRoles } from "./roles.ts";
+import { skillsContext } from "./skills.ts";
+import { servicesLine, CHECK_LIB } from "./check-context.ts";
+
+function rolesText(root: string): string {
+  try { return Object.entries(readRoles(root)).map(([k, v]) => `- ${k}: ${v.provider === "external" ? `external worker (${v.workers.join(", ")})` : `built-in executor, ${v.provider} ${v.model}`}`).join("\n") || "none"; }
+  catch (e) { return `roles.json is invalid: ${e instanceof Error ? e.message : e}`; }
+}
 
 const read = (f: string, max = 40_000) => { try { const t = readFileSync(f, "utf8"); return t.length > max ? t.slice(0, max) + "\n…(cut)" : t; } catch { return ""; } };
 
@@ -15,10 +23,22 @@ function newest(dir: string, re: RegExp): string | null {
 function pendingDecisions(root: string): string {
   const dir = path.join(root, "decisions", "pending");
   if (!existsSync(dir)) return "none";
-  const rows = readdirSync(dir).filter((f) => f.endsWith(".json") && !f.endsWith(".answer.json")).sort().map((f) => {
-    try { const d = JSON.parse(readFileSync(path.join(dir, f), "utf8")); return `- ${d.id ?? f}: ${d.title ?? ""}`; } catch { return `- ${f}`; }
-  });
-  return rows.length ? rows.join("\n") : "none";
+  // 2 Dec: a decision whose answer file exists is ANSWERED even while it still sits in pending/ (the owner answered the
+  // Ship v1 plan on 1 Dec and the agent kept telling him it was waiting on him).
+  const files = readdirSync(dir);
+  const rows: string[] = [], answered: string[] = [];
+  for (const f of files.filter((f) => f.endsWith(".json") && !f.endsWith(".answer.json")).sort()) {
+    const id = f.slice(0, -5), has = files.includes(`${id}.answer.json`);
+    let line = `- ${id}`;
+    try {
+      const d = JSON.parse(readFileSync(path.join(dir, f), "utf8")); line = `- ${d.id ?? id}: ${d.title ?? ""}`;
+      if (has) { const a = JSON.parse(readFileSync(path.join(dir, `${id}.answer.json`), "utf8")); line += ` -> answered ${String(a.at ?? "").slice(0, 10)}: ${JSON.stringify(a.answers ?? a.answer ?? a).slice(0, 200)}`; }
+    } catch {}
+    (has ? answered : rows).push(line);
+  }
+  const out = [rows.length ? rows.join("\n") : "none waiting on the owner"];
+  if (answered.length) out.push(`Already answered by the owner (act on these; never say they wait on him):\n${answered.join("\n")}`);
+  return out.join("\n");
 }
 
 /** Owner 1 Dec: the harness remembers through one status document it rewrites every turn, not a window of past turns. */
@@ -35,7 +55,7 @@ export function boardContext(raysRoot: string, ray: string, roles: readonly stri
   const root = path.join(raysRoot, ray);
   const orphans = orphanTasks(raysRoot, ray, roles, now);
   const planning = roles.length
-    ? `## Task planning\nRoles a worker picks up now: ${roles.join(", ")}. Use plan_task for delegated cards in any turn; supply role, card prefix, full message, attachments and validate.ts. Validation must exit 0 only when output is right. Apply done tasks with apply_task.`
+    ? `## Task planning\nRoles a worker picks up now: ${roles.join(", ")}. Use plan_task for delegated cards in any turn; supply role, card prefix, full message, attachments, order and validate.ts. Validation must exit 0 only when the outcome is right, and must fail before the work. Apply done tasks of external roles with apply_task; built-in roles apply in place.`
     : `## Task planning\nNo task worker runs on this machine, so nothing would pick up a planned task: do every card yourself with your own tools.`;
   const waiting = orphans.length ? `\n\nNo worker has taken these planned tasks for over 10 minutes; do their cards yourself now:\n${orphans.map(t => `- ${t.id}: ${t.title} (card: ${t.card})`).join("\n")}` : "";
   const resume = newest(path.join(root, "plans"), /^\d{4}-\d\d-\d\d-resume\.md$/);
@@ -47,8 +67,14 @@ export function boardContext(raysRoot: string, ray: string, roles: readonly stri
     `## GOALS.md\n${read(path.join(root, "GOALS.md"))}`,
     resume ? `## Newest resume note (${path.basename(resume)})\n${read(resume, 12_000)}` : "## Resume note\nnone yet",
     `## Decisions waiting for the owner\n${pendingDecisions(root)}`,
-    `## Worker tasks\n${listTasks(raysRoot,ray).map(t=>`${t.id}: ${t.title} (${t.role}, ${t.status})`).join("\n") || "none"}`,
+    `## Worker tasks\n${listTasks(raysRoot,ray).map(t=>`${t.id}: ${t.title} (${t.role}, ${t.status}${t.attempts.length ? `, attempt ${t.attempts.length}/${t.maxAttempts}` : ""})`).join("\n") || "none"}`,
+    `## Roles\n${rolesText(root)}`,
     planning + waiting,
+    `## Checks, port and services
+Write validate.ts with the check library: import { check } from "${CHECK_LIB}" (helpers: projectPort, waitForPage, pageText, expectTimeNear, runTests, browser, serviceRunning, linkAnswers, readSupplied, outsideReport, judge).
+${servicesLine(root)}`,
+    `## Skills (open one with skill_read when a task needs it)
+${skillsContext(root)}`,
     `## Status (.board/status.md; you rewrite it at the end of every turn)\n${read(statusFile(raysRoot, ray), 12_000) || "none yet: write it this turn"}`,
   ].join("\n\n");
 }

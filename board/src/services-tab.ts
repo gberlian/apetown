@@ -1,14 +1,17 @@
 /** The Services tab (owner 30 Nov: "we should probably have a tab for them to track all processes relevant to this
  * project running with bgrun"): every bgrun process whose folder or command lies in the project's folder or its repos,
  * or whose name carries the project's name. */
-import { execFile, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { execFileOff } from "./off-thread.ts";
 import { homedir } from "node:os";
 import path from "node:path";
 import { loadConfig } from "./config.ts";
 import { projectDirs } from "./repos-tab.ts";
+import { readPort, LOOPBACK } from "./project-port.ts";
+import { pidAlive, readSpecs, readState, readTailnet, type ServiceSpec } from "./services.ts";
 
-export type BgProc = { name: string; status: string; pid?: number; directory?: string; workdir?: string; command?: string; timestamp?: string };
-export type ServiceRow = { name: string; status: string; pid: number | null; since: string | null; directory: string; command: string };
+export type BgProc = { name: string; status: string; pid?: number; directory?: string; workdir?: string; command?: string; timestamp?: string; env?: Record<string, string> };
+export type ServiceRow = { name: string; status: string; pid: number | null; since: string | null; directory: string; command: string; address: string | null };
 
 let listCache: { at: number; rows: BgProc[] } | null = null;
 let listing = false;
@@ -23,7 +26,7 @@ export function bgrunList(now = Date.now()): BgProc[] {
   }
   if (!listing) {
     listing = true;
-    execFile(exe, ["--json"], { encoding: "utf8", windowsHide: true, timeout: 20_000, maxBuffer: 1 << 26 }, (_e, out) => {
+    void execFileOff(exe, ["--json"], { timeout: 20_000, maxBuffer: 1 << 26 }).then(({ stdout: out }) => {
       listing = false; let rows: BgProc[] = listCache?.rows ?? [];
       try { const j = JSON.parse(String(out || "[]")); if (Array.isArray(j)) rows = j; } catch {}
       listCache = { at: Date.now(), rows };
@@ -35,19 +38,58 @@ export function bgrunList(now = Date.now()): BgProc[] {
 const norm = (p: string) => path.resolve(p).replace(/[\\/]+$/, "").toLowerCase();
 const inside = (p: string, dir: string) => { const a = norm(p), b = norm(dir); return a === b || a.startsWith(b + path.sep) || a.startsWith(b + "/"); };
 
+let portCache: { at: number; byPid: Map<number, number[]> } | null = null, portListing = false;
+/** Listening TCP ports by process id, from netstat, at most once every 30 s and off the event loop. */
+export function listeningPorts(now = Date.now()): Map<number, number[]> {
+  if (process.env.NODE_ENV !== "test" && !portListing && (!portCache || now - portCache.at > 30_000)) {
+    portListing = true;
+    void execFileOff("netstat", process.platform === "win32" ? ["-ano", "-p", "TCP"] : ["-ltnp"], { timeout: 15_000, maxBuffer: 1 << 24 }).then(({ stdout: out }) => {
+      portListing = false; const byPid = new Map<number, number[]>();
+      for (const line of String(out || "").split("\n")) {
+        const m = /^\s*TCP\s+(?:127\.0\.0\.1|0\.0\.0\.0|\[::\]|\[::1\]):(\d+)\s+\S+\s+LISTENING\s+(\d+)/i.exec(line);
+        if (!m) continue;
+        const pid = Number(m[2]), port = Number(m[1]), list = byPid.get(pid) ?? [];
+        if (!list.includes(port)) list.push(port);
+        byPid.set(pid, list.sort((a, b) => a - b));
+      }
+      portCache = { at: Date.now(), byPid };
+    });
+  }
+  return portCache?.byPid ?? new Map();
+}
+/** Where a service answers (owner, 2 Dec: Services shows "address, up/down"): its PORT, a --port in its command, or
+ * the lowest port its process listens on. */
+export function serviceAddress(p: BgProc, ports: Map<number, number[]> = new Map()): string | null {
+  const port = p.env?.PORT ?? /(?:--port[ =]|PORT=)(\d{2,5})/.exec(p.command || "")?.[1] ?? /localhost:(\d{2,5})|127\.0\.0\.1:(\d{2,5})/.exec(p.command || "")?.slice(1).find(Boolean);
+  const listened = port ?? (p.status === "running" && p.pid ? ports.get(p.pid)?.[0] : undefined);
+  return listened && /^\d{2,5}$/.test(String(listened)) ? `http://${LOOPBACK}:${listened}` : null;
+}
+
 export function servicesFor(ray: string, dirs: string[], list: BgProc[]): ServiceRow[] {
   if (!/^[\w-]+$/.test(ray)) return [];
   // A ray name is letters, digits, _ and - only, so it needs no regex escaping.
   const word = new RegExp(`(^|[-_.])${ray}([-_.]|$)`, "i");
   const cmdHit = (c: string) => dirs.some((d) => c.toLowerCase().includes(d.toLowerCase()) || c.toLowerCase().includes(d.replaceAll("\\", "/").toLowerCase()));
+  const ports = listeningPorts();
   return list.filter((p) => {
     const dir = p.directory || p.workdir || "";
     return word.test(p.name) || (dir && dirs.some((d) => inside(dir, d))) || cmdHit(p.command || "");
   }).map((p) => ({ name: p.name, status: p.status, pid: p.pid || null, since: p.timestamp || null,
-    directory: p.directory || p.workdir || "", command: (p.command || "").slice(0, 300) }))
+    directory: p.directory || p.workdir || "", command: (p.command || "").slice(0, 300), address: serviceAddress(p, ports) }))
     .sort((a, b) => (a.status === "running" ? 0 : 1) - (b.status === "running" ? 0 : 1) || a.name.localeCompare(b.name));
 }
 
+/** The services the board runs for the project (.board/services.json), first, with their tailnet address. */
+export function boardServices(projectDir: string): ServiceRow[] {
+  let specs: ServiceSpec[] = []; try { specs = readSpecs(projectDir); } catch { return []; }
+  return specs.map((s) => {
+    const st = readState(projectDir, s.name), alive = pidAlive(st?.pid), port = s.env?.PORT ? Number(s.env.PORT) : readPort(projectDir);
+    return { name: s.name, status: st?.wanted === "down" ? "stopped" : alive ? "running" : st?.status === "crashed" ? "crashed" : "starting", pid: alive ? st!.pid : null,
+      since: st?.startedAt ?? null, directory: projectDir, command: s.command, address: readTailnet(projectDir, s.name)?.url ?? (port ? `http://${LOOPBACK}:${port}/` : null) };
+  });
+}
+
 export function projectServices(raysRoot: string, ray: string, codeRoot = loadConfig().codeRoot): ServiceRow[] {
-  return servicesFor(ray, projectDirs(raysRoot, ray, codeRoot), bgrunList());
+  const own = boardServices(path.join(raysRoot, ray));
+  return [...own, ...servicesFor(ray, projectDirs(raysRoot, ray, codeRoot), bgrunList()).filter((r) => !own.some((o) => o.name === r.name))];
 }

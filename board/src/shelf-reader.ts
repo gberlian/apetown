@@ -1,9 +1,9 @@
 /** Read keeper's read-only fleet shelf inventory without ever delaying a board request. */
-import { execFile } from "node:child_process";
+import { execOff } from "./off-thread.ts";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
-const execute = promisify(execFile);
+// 2 Dec: started on a worker thread; a process start blocked the board's event loop up to 1.4 s.
+const execute = execOff;
 const TTL = 15_000;
 export type ShelfRow = { ray: string; running: number; queued: number; shelf: number; floor: number;
   live: number; light: "red" | "amber" | "green" };

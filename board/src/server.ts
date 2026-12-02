@@ -19,6 +19,14 @@ import { handleHarnessRoutes, startHarness, isHarnessProject } from './harness-r
 import { handleTasksApi } from './harness/tasks-api.ts';
 import { handleThemes, readThemes, injectTheme } from './themes.ts';
 import { injectLocale } from './locale.ts';
+import { RouteCache } from './route-cache.ts';
+import { handleSharedApi } from './shared-api.ts';
+import { handleSkillsApi } from './project-skills.ts';
+import { catalog, handleRolesApi } from './harness/roles-api.ts';
+import { handleServicesApi } from './services-api.ts';
+import { activeServices, startServiceManager } from './services.ts';
+import { handleDocsList } from './docs-list.ts';
+import { startJobScanStore } from './jobs-cache-store.ts';
 const s=settings();
 const config=loadConfig();
 const decisions=new DecisionService(s.root);
@@ -27,6 +35,10 @@ const schedule=()=>{try{checks.schedule();}catch(e){console.error("Check schedul
 const scan=setInterval(schedule,60_000);scan.unref();
 schedule();
 startHarness(s.root);
+// Project services (.board/services.json) run as the board's children on the project's port and are kept alive.
+startServiceManager(s.root);
+const routeCache=new RouteCache({dir:path.join(installDir(),'route-cache'),build:async(q,remote)=>(await handleProjects(q,config,[],async()=>({}),remote,decisions,checks))??new Response('not found',{status:404})});
+if(process.env.NODE_ENV!=='test'){routeCache.preload();if(config.integrations.handoffQueues.enabled)startJobScanStore(installDir());setInterval(()=>void routeCache.warm(2*60_000),20_000).unref?.();}
 const companies=new Companies({root:s.root,dataDir:installDir(),actions:true,ownerToken:s.token,sharePort:s.sharePort,shareOrigin:s.shareOrigin});
 const stats=new StatsCache({raysRoot:s.root,claudeProjectsDir:s.claudeProjectsDir||path.join(home(),'.claude','projects'),dataDir:installDir()});
 async function request(req:import('node:http').IncomingMessage):Promise<Request>{
@@ -47,10 +59,12 @@ const server=createServer(async(req,res)=>{
     if(!req.url?.startsWith('/')||req.url.startsWith('//')||Object.keys(req.headers).some(k=>/^(tailscale-|x-forwarded-|forwarded$)/i.test(k))){res.writeHead(403).end();return;}
     if (![`${loopback}:${s.port}`,`${[127,0,0,1].join(".")}:${s.port}`,`[::1]:${s.port}`].includes(host || '')) {res.writeHead(403).end();return;}
     const u=new URL(req.url || '/',`http://${host}`); const p=u.pathname;
-    if(req.method!=='GET'&&req.method!=='HEAD')clearFolderMemo();
+    if(req.method!=='GET'&&req.method!=='HEAD'){clearFolderMemo();if(!/\/(?:chat|model|wake)$/.test(p))routeCache.invalidate();}
+    // The board listens on loopback only (Host checked above); a write must also come from a page it served.
+    const owner=()=>req.method==='GET'||req.method==='HEAD'||req.headers.origin===`http://${host}`;
     let r:Response; let harness:Response|null=null;
     if (p==='/health' && req.method==='GET') r=Response.json({ok:true,owned:req.headers.authorization===`Bearer ${s.token}`});
-    else if (p==='/shutdown' && req.method==='POST' && req.headers.authorization===`Bearer ${s.token}`) {r=Response.json({ok:true});res.once('finish',()=>{guest?.close();guest?.closeAllConnections();server.close();server.closeAllConnections();alt.close();alt.closeAllConnections();});}
+    else if (p==='/shutdown' && req.method==='POST' && req.headers.authorization===`Bearer ${s.token}`) {r=Response.json({ok:true});res.once('finish',()=>{setTimeout(()=>process.exit(0),1500).unref();guest?.close();guest?.closeAllConnections();server.close();server.closeAllConnections();alt.close();alt.closeAllConnections();});}
     else if(p==='/board/sharing'||p==='/api/companies'||p.startsWith('/api/companies/')){
       const q=await request(req);r=ownerRequest(q,req.socket.remoteAddress)?await companies.owner(q):new Response('forbidden',{status:403});
     } else if(p==='/board/notifications.js') r=new Response(NOTIFICATION_JS,{headers:{'content-type':'text/javascript'}});
@@ -61,7 +75,7 @@ const server=createServer(async(req,res)=>{
       r=(await handleDecisionsApi(await request(req),u,decisions,loopback,req.socket.remoteAddress))??new Response('not found',{status:404});
     } else if(p==='/api/board/themes') {
       r=req.method==='GET'||req.headers.origin===`http://${host}`?await handleThemes(await request(req),config):Response.json({error:'Forbidden'},{status:403});
-    } else if((/^\/api\/(?:rays|board\/project)\/[^/]+\/(?:wake|model|requests|harness-context)$/.test(p)||(/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/.test(p)&&!u.searchParams.has('legacy')&&isHarnessProject(s.root,p.split('/').at(-2)!)))&&(harness=await handleHarnessRoutes(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||''))))) {
+    } else if((/^\/api\/(?:rays|board\/project)\/[^/]+\/(?:wake|model|requests|harness-context)$/.test(p)||(/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/.test(p)&&!u.searchParams.has('legacy')&&isHarnessProject(s.root,p.split('/').at(-2)!)))&&(harness=await handleHarnessRoutes(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||'')),decisions))) {
       r=harness;
     } else if(req.method==='GET'&&(p==='/api/workers'||/^\/api\/rays\/[^/]+\/tasks(\/|$)/.test(p))) {
       r=handleTasksApi(await request(req),s.root,home())??new Response('not found',{status:404});
@@ -73,9 +87,22 @@ const server=createServer(async(req,res)=>{
       else r=new Response('forbidden',{status:403});
     } else if(/^\/api\/rays\/[^/]+\/usage$/.test(p)) {
       r=Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},p.split('/')[3]!):null);
-    } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/board/projects'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
+    } else if(p.startsWith('/api/board/shared/')) {
+      r=(await handleSharedApi(await request(req),config))??new Response('not found',{status:404});
+    } else if(/^\/api\/rays\/[\w.-]+\/skills$/.test(p)||p==='/api/board/defaults') {
+      r=(await handleSkillsApi(await request(req),s.root,owner,async()=>catalog(process.env.RAY_BOARD_MODELS_URL??'')))??new Response('not found',{status:404});
+    } else if(/^\/api\/rays\/[\w-]+\/roles$/.test(p)) {
+      r=(await handleRolesApi(await request(req),s.root,owner))??new Response('not found',{status:404});
+    } else if(/^\/api\/rays\/[\w.-]+\/services(\/|$)/.test(p)) {
+      r=(await handleServicesApi(await request(req),s.root,activeServices(),owner))??new Response('not found',{status:404});
+    } else if(/^\/api\/rays\/[\w.-]+\/docs$/.test(p)) {
+      r=handleDocsList(await request(req),s.root)??new Response('not found',{status:404});
+    } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services)$/.test(p)||p==='/api/board/projects'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
       const q=await request(req);
-      r=(await handleProjects(q,config,[],async()=>({}),req.socket.remoteAddress,decisions,checks))??new Response('not found',{status:404});
+      // Board and project data answer at once from the last built answer (kept on disk) and are rebuilt in the background.
+      r=req.method==='GET'&&/^\/api\/board(?:\/projects|\/project\/[^/]+)$/.test(p)&&process.env.NODE_ENV!=='test'
+        ?await routeCache.get(p+u.search,q,req.socket.remoteAddress)
+        :(await handleProjects(q,config,[],async()=>({}),req.socket.remoteAddress,decisions,checks))??new Response('not found',{status:404});
     } else if(p==='/board/stats' &&req.method==='GET')r=html((await stats.get()).html);
     else if((p==='/api/board/stats'||p==='/api/stats')&&req.method==='GET')r=new Response((await stats.get()).json,{headers:{'content-type':'application/json'}});
     else if(/^\/api\/board\/project\/[a-z][a-z0-9-]{0,63}\/usage$/.test(p)&&req.method==='GET'){const ray=p.split('/')[4]!;r=projectNames(s.root).includes(ray)?Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},ray):null):new Response('not found',{status:404});}

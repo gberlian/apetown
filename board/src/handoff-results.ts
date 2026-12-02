@@ -89,26 +89,29 @@ export function handoffResults(ctx: DomainContext, ray: string, jobs = readJobsF
       const launched = event?.launched ?? (j.ageMs === null ? null : ctx.now - j.ageMs);
       const estimatedRunning = event?.launched == null;
       const finishedAt = event?.kind === state && state !== "running" ? event.terminal : null;
-      const zip = isDir(path.join(base, `zip-${j.name}`));
-      const applied = state === "running" ? null : (markerApplies(base, j.name) || noteApplies(note, j.name));
-      const sortAt = finishedAt ?? stat(j.promptPath)?.mtimeMs ?? 0;
-      const result: HandoffResult = {
-        name: j.name, state,
-        minutesRunning: state === "running" && launched !== null
-          ? Math.max(0, Math.floor((ctx.now - launched) / 60_000)) : null,
-        estimatedRunning: state === "running" && estimatedRunning,
-        finishedAt, applied,
-        overdue: state === "done" && !applied && finishedAt !== null && ctx.now - finishedAt >= 6 * 3_600_000,
-        reason: state === "failed" ? (j.failureReason ?? event?.reason ?? null) : null,
-        reply: Boolean(j.replyPath && isFile(j.replyPath)),
-        zip,
+      // 2 Dec: the prompt's mtime is already known from the job's age; the file checks below run only for the few
+      // results shown (all running, 3 done, 3 failed), not for each of thousands of finished jobs.
+      const sortAt = finishedAt ?? (j.ageMs !== null ? ctx.now - j.ageMs : stat(j.promptPath)?.mtimeMs ?? 0);
+      const build = (): HandoffResult => {
+        const applied = state === "running" ? null : (markerApplies(base, j.name) || noteApplies(note, j.name));
+        return {
+          name: j.name, state,
+          minutesRunning: state === "running" && launched !== null
+            ? Math.max(0, Math.floor((ctx.now - launched) / 60_000)) : null,
+          estimatedRunning: state === "running" && estimatedRunning,
+          finishedAt, applied,
+          overdue: state === "done" && !applied && finishedAt !== null && ctx.now - finishedAt >= 6 * 3_600_000,
+          reason: state === "failed" ? (j.failureReason ?? event?.reason ?? null) : null,
+          reply: Boolean(j.replyPath && isFile(j.replyPath)),
+          zip: isDir(path.join(base, `zip-${j.name}`)),
+        };
       };
-      return { result, sortAt };
+      return { state, name: j.name, build, sortAt };
     });
 
   const recent = (state: HandoffResult["state"], count: number) => entries
-    .filter((e) => e.result.state === state)
-    .sort((a, b) => b.sortAt - a.sortAt || a.result.name.localeCompare(b.result.name))
-    .slice(0, count).map((e) => e.result);
+    .filter((e) => e.state === state)
+    .sort((a, b) => b.sortAt - a.sortAt || a.name.localeCompare(b.name))
+    .slice(0, count).map((e) => e.build());
   return [...recent("running", Infinity), ...recent("done", 3), ...recent("failed", 3)];
 }

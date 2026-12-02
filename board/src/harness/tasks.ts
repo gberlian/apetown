@@ -5,10 +5,14 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { projectDirs } from '../repos-tab.ts';
+import { readRoles } from './roles.ts';
 export type Status = 'planned'|'running'|'validating'|'fixing'|'done'|'applied'|'failed';
 export type Attachment = string | {repo:string; ref:string};
-export type Task = {id:string; title:string; role:string; card:string; status:Status; createdAt:string; worker?:string; conversation?:string; attempts:{at:string; sent:string; replyAt?:string; validation?:{exit:number;ms:number}}[]; doneAt?:string; appliedAt?:string; maxAttempts:3};
-export type Plan = {title:string; role:string; card:string; message:string; files:Attachment[]; validate:string};
+/** Tokens one executor attempt used (summed over its steps), its model and steps; ctxMax is the largest request. */
+export type AttemptUsage = {model:string; steps:number; input:number; output:number; cacheRead:number; cacheWrite:number; ctxMax:number};
+export type Task = {id:string; title:string; role:string; card:string; status:Status; createdAt:string; worker?:string; conversation?:string; attempts:{at:string; sent:string; replyAt?:string; validation?:{exit:number;ms:number}; usage?:AttemptUsage}[]; doneAt?:string; appliedAt?:string; maxAttempts:3; order?:number; inPlace?:boolean; precheck?:Precheck};
+export type Precheck = {at:string; exit:number; ms:number; output:string};
+export type Plan = {title:string; role:string; card:string; message:string; files:Attachment[]; validate:string; order?:number; precheck?:Precheck};
 const transitions: Record<Status,Status[]> = {planned:['running'],running:['validating'],validating:['fixing','done','failed'],fixing:['validating'],done:['applied'],applied:[],failed:[]};
 const read = (f:string) => fs.readFileSync(f,'utf8');
 const optional = (f:string) => {try{return read(f)}catch{return ''}};
@@ -24,13 +28,14 @@ function repoFor(root:string,ray:string,repo:string){const dirs=projectDirs(root
 export function createTask(root:string,ray:string,plan:Plan,now=new Date()):Task {
  if(typeof plan.validate!=='string'||!plan.validate.trim())throw Error('validation script required');
  for(const key of ['title','role','card','message'] as const)if(typeof plan[key]!=='string'||!plan[key].trim())throw Error(key+' required');
- const project=rootFor(root,ray);const rolesFile=path.join(project,'.board','roles.json');const roles=fs.existsSync(rolesFile)?JSON.parse(read(rolesFile)):{coder:['chatgpt'],research:['chatgpt'],review:['chatgpt']};
- if(!Object.hasOwn(roles,plan.role)||!Array.isArray(roles[plan.role])||!roles[plan.role].length)throw Error('unknown or unassigned role: '+plan.role);
+ const project=rootFor(root,ray);const roles=readRoles(project);
+ if(!Object.hasOwn(roles,plan.role))throw Error('unknown or unassigned role: '+plan.role+' (roles: '+Object.keys(roles).join(', ')+')');
+ if(plan.order!==undefined&&!Number.isFinite(Number(plan.order)))throw Error('order must be a number');
  if(!Array.isArray(plan.files))throw Error('files must be an array');for(const f of plan.files){if(typeof f==='string'){if(!relative(f))throw Error('invalid attachment path')}else if(f&&typeof f.repo==='string'&&typeof f.ref==='string'&&f.ref.trim()){repoFor(root,ray,f.repo)}else throw Error('invalid attachment')}
  const stamp=now.toISOString().slice(0,16).replace(/-/g,'').replace('T','-').replace(':','');const slug=plan.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,70)||'task';
  const base=path.join(project,'.board','tasks');fs.mkdirSync(base,{recursive:true});let id=stamp+'-'+slug;while(fs.existsSync(taskDir(root,ray,id)))id=stamp+'-'+slug+'-'+randomUUID().slice(0,8);
- const dir=taskDir(root,ray,id), temp=fs.mkdtempSync(path.join(base,'.planning-'));const t:Task={id,title:plan.title,role:plan.role,card:plan.card,status:'planned',createdAt:now.toISOString(),attempts:[],maxAttempts:3};
- try{atomicWrite(path.join(temp,'input.md'),plan.message);json(path.join(temp,'files.json'),plan.files);atomicWrite(path.join(temp,'validate.ts'),plan.validate);json(path.join(temp,'task.json'),t);fs.renameSync(temp,dir)}finally{fs.rmSync(temp,{recursive:true,force:true})}return t;
+ const dir=taskDir(root,ray,id), temp=fs.mkdtempSync(path.join(base,'.planning-'));const t:Task={id,title:plan.title,role:plan.role,card:plan.card,status:'planned',createdAt:now.toISOString(),attempts:[],maxAttempts:3,...(plan.order!==undefined?{order:Number(plan.order)}:{}),...(plan.precheck?{precheck:{...plan.precheck,output:String(plan.precheck.output).slice(-4000)}}:{})};
+ try{atomicWrite(path.join(temp,'input.md'),plan.message);json(path.join(temp,'files.json'),plan.files);atomicWrite(path.join(temp,'validate.ts'),plan.validate);json(path.join(temp,'task.json'),t);if(plan.precheck)fs.writeFileSync(path.join(temp,'progress.jsonl'),JSON.stringify({at:plan.precheck.at,kind:'validation',text:`check before the work: exit ${plan.precheck.exit} in ${plan.precheck.ms} ms (it must fail)\n${String(plan.precheck.output).slice(-2000)}`})+'\n');fs.renameSync(temp,dir)}finally{fs.rmSync(temp,{recursive:true,force:true})}return t;
 }
 export function outputFiles(dir:string):string[]{const out:string[]=[];function walk(d:string,prefix:string){if(!fs.existsSync(d))return; if(fs.lstatSync(d).isSymbolicLink())throw Error('symlink output refused');for(const e of fs.readdirSync(d,{withFileTypes:true})){const rel=prefix+e.name;if(!relative(rel))throw Error('unsafe output path');if(e.isDirectory())walk(path.join(d,e.name),rel+'/');else if(e.isFile())out.push(rel);else throw Error('non-regular output refused')}}walk(dir,'');return out.sort()}
 export function taskDetail(root:string,ray:string,id:string){const task=readTask(root,ray,id),dir=taskDir(root,ray,id);return {task,input:optional(path.join(dir,'input.md')),files:JSON.parse(optional(path.join(dir,'files.json'))||'[]'),validate:optional(path.join(dir,'validate.ts')),attempts:task.attempts.map((a,i)=>{const n=i+1;return {...a,n,reply:optional(path.join(dir,'output',String(n),'reply.md')),log:optional(path.join(dir,'validation',n+'.log')),files:outputFiles(path.join(dir,'output',String(n),'files'))}}),diff:optional(path.join(dir,'diff.patch'))}}
@@ -61,4 +66,5 @@ export function liveRoles(home=workersHome(),now=Date.now()):string[]{return [..
 export function orphanTasks(root:string,ray:string,roles:readonly string[]=servedRoles(root,ray),now=Date.now()):Task[]{return listTasks(root,ray).filter(t=>t.status==='planned'&&!roles.includes(t.role)&&now-Date.parse(t.createdAt)>WORKER_FRESH_MS)}
 /** Roles a planned task can be served by: live heartbeating workers, plus roles that .board/roles.json gives to a
  * built-in local worker (any assignee other than the external "chatgpt" bridge, which needs a live worker). */
-export function servedRoles(root:string,ray:string,home=workersHome(),now=Date.now()):string[]{let builtin:string[]=[];try{const r=JSON.parse(read(path.join(rootFor(root,ray),'.board','roles.json')));builtin=Object.keys(r).filter(k=>Array.isArray(r[k])&&r[k].some((w:unknown)=>typeof w==='string'&&w.trim()&&w!=='chatgpt'))}catch{}return [...new Set([...liveRoles(home,now),...builtin])].sort()}
+/** Roles a planned task can be picked up for now: a built-in role (the board's own executor runs it) or an external role a live worker serves. */
+export function servedRoles(root:string,ray:string,home=workersHome(),now=Date.now()):string[]{let builtin:string[]=[];try{builtin=Object.entries(readRoles(rootFor(root,ray))).filter(([,v])=>v.provider!=='external').map(([k])=>k)}catch{}return [...new Set([...liveRoles(home,now),...builtin])].sort()}

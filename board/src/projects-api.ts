@@ -1,4 +1,5 @@
 import { createOnboardingProject } from "./onboard.ts";
+import { ownerRequest } from "./companies.ts";
 import { cardTabs, cardCheck, sourcePreview } from "./card-modal.ts";
 /** Routes for the projects list (/board/projects) and one project's page (/board/p/<ray>). Reads are open
  * to the shared read-only proxy; every write needs the local write guard and a loopback host. */
@@ -19,8 +20,8 @@ import { readShelf } from "./shelf-reader.ts";
 import { loadHandoffDetail } from "./handoff-detail.ts";
 import { DecisionService, safeImage, authorizeDecisionPost } from "./decisions.ts";
 import { renderDoc, safeUnder, serveDocAsset, DOC_STYLE } from "./docs-page.ts";
-import { builtPdf } from "./library.ts";
-import { projectsPage, projectPage } from "./projects-page.ts";
+import { builtPdf, primeProjectFiles } from "./library.ts";
+import { connectPage, projectsPage, projectPage } from "./projects-page.ts";
 import { parseGoals, readRayGoals } from "./goals.ts";
 import { CheckService } from "./checks.ts";
 import { EDIT_LOG, type OwnerEdit } from "./edits-summary.ts";
@@ -48,7 +49,7 @@ export function applyEdit(md: string, body: Record<string, unknown>): string {
     }
     case "result": {
       const key = body.key;
-      if (!["title", "result", "purpose", "now"].includes(String(key)) || text == null || !/^\d+$/.test(id)) throw new EditError("bad result edit");
+      if (!["title", "result", "purpose", "now", "off"].includes(String(key)) || text == null || !/^\d+$/.test(id)) throw new EditError("bad result edit");
       return setResultField(md, id, key as "title", text);
     }
     case "step":
@@ -124,6 +125,21 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     try { ray = decodeURIComponent(page[1]!); } catch { return new Response("invalid encoding", {status:400}); }
     if (!validRayName(ray) || !projectRays(config.raysRoot).includes(ray)) return new Response("not found", { status: 404 });
     return html(projectPage(ray, decisions.issueToken()));
+  }
+  // Owner 2 Dec: the shared places open as board-wide pages; the switcher keeps the project the owner came from.
+  const place = /^\/board\/(skills|workers|code|services)$/.exec(p);
+  if (place && req.method === "GET") {
+    const rays = projectRays(config.raysRoot), from = url.searchParams.get("p") ?? "";
+    const ray = validRayName(from) && rays.includes(from) ? from : rays.includes("coordinator") ? "coordinator" : rays[0];
+    if (!ray) return Response.redirect(new URL("/board/projects", url).toString(), 302);
+    return html(projectPage(ray, decisions.issueToken(), place[1]));
+  }
+  if (p === "/board/connect" && req.method === "GET") return html(connectPage());
+  if (p === "/api/projects/providers") {
+    const denied = localJobGuard(req, config, remoteAddress); if (denied) return denied;
+    if (!authorizeDecisionPost(req, url, decisions, config.host)) return json({error:"Invalid origin or page token; reload the page."},403);
+    const {providerStatus} = await import("./new-project.ts");
+    return json({providers: await providerStatus()});
   }
   if (p === "/api/projects/test-connection" || p === "/api/projects/create") {
     const denied = localJobGuard(req, config, remoteAddress); if (denied) return denied;
@@ -256,7 +272,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     // Browser ownership boundary; retain the existing local programmatic API for agents/tools.
     if ((req.headers.has("origin") || req.headers.has("sec-fetch-site")) &&
         !((body.op === "header" && ["vision","purpose"].includes(body.key)) ||
-          (body.op === "result" && ["result","purpose"].includes(body.key))))
+          (body.op === "result" && ["result","purpose","off"].includes(body.key))))
       return json({ error: "Execution is owned by the agent; only Result and Purpose are editable here" }, 403);
     let ownerEdit: OwnerEdit | undefined;
     try {
@@ -315,7 +331,10 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   const keeper = process.env.RAY_BOARD_KEEPER || config.integrations.ledger.path;
   const shelf = config.integrations.ledger.enabled && keeper && !keeper.endsWith(".json")
     ? await readShelf(config.raysRoot, Date.now(), keeper) : null;
-  const detail = projectDetail(config.raysRoot, ray, running, all[ray], led.jobs, led.error, canEdit, fleetLimit, shelf?.rays[ray]?.floor ?? null, decisions.list());
+  // 2 Dec: the documents a cold build would read in one blocking turn are read ahead without blocking. The page uses
+  // only its own project's decisions (listing every project's read each GOALS.md and decision on every build).
+  await primeProjectFiles(config.raysRoot, ray);
+  const detail = projectDetail(config.raysRoot, ray, running, all[ray], led.jobs, led.error, canEdit, fleetLimit, shelf?.rays[ray]?.floor ?? null, decisions.list([ray]));
   const checks = checkService ?? new CheckService(config.raysRoot, config.dataDir ?? path.join(config.raysRoot, ".checks-data"), Date.now,
     process.env.RAY_BOARD_DEMO === "1" || process.env.RAY_BOARD_DEMO === "true");
   const goals = readRayGoals(config.raysRoot, ray).goals;

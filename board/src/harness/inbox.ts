@@ -4,7 +4,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export type InboxKind = "owner" | "handoff" | "decision" | "wake" | "note";
+export type InboxKind = "owner" | "handoff" | "decision" | "wake" | "note" | "task";
 export type InboxItem = { at: string; kind: InboxKind; text?: string; ref?: string; notBefore?: string };
 
 export const harnessDir = (raysRoot: string, ray: string) => path.join(raysRoot, ray, ".board", "harness");
