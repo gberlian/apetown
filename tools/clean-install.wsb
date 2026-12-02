@@ -1,0 +1,20 @@
+<Configuration>
+  <Networking>Enable</Networking>
+  <vGPU>Disable</vGPU>
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>input</HostFolder>
+      <SandboxFolder>C:\CleanInstallInput</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>output</HostFolder>
+      <SandboxFolder>C:\CleanInstallOutput</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\CleanInstallInput\clean-install.ps1 -Guest</Command>
+  </LogonCommand>
+</Configuration>

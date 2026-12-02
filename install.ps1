@@ -1,4 +1,4 @@
-# PowerShell 5.1+ and 7+. Use a child runtime so its files can be removed after exit.
+﻿# PowerShell 5.1+ and 7+. Use a child runtime so its files can be removed after exit.
 $ErrorActionPreference = 'Stop'
 $source = $PSScriptRoot
 if ($args.Count -gt 0 -and $args[0] -eq '-Legacy') {
@@ -14,17 +14,33 @@ $managed = Join-Path $homeDir '.arpe'
 $bin = Join-Path $managed 'bin'
 $uninstall = ($args -contains '-Uninstall' -or $args -contains '--uninstall')
 $settingsFile = Join-Path $managed 'settings.json'
+# User PATH, not Machine PATH. Preserve unrelated entries. Tests can isolate it.
+function Update-Path([string]$value, [bool]$remove) {
+  $items = @($value -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ine $bin.TrimEnd('\') })
+  if (-not $remove) { $items = @($bin) + $items }
+  return ($items -join ';')
+}
+function Update-UserPath([bool]$remove) {
+  if ($env:RAY_TEST_NO_USER_PATH -ne '1') {
+    $old = [Environment]::GetEnvironmentVariable('Path','User')
+    [Environment]::SetEnvironmentVariable('Path',(Update-Path $old $remove),'User')
+  }
+  $env:Path = Update-Path $env:Path $remove
+}
 if ($uninstall -and -not (Test-Path -LiteralPath $settingsFile)) {
   if (Test-Path -LiteralPath (Join-Path $managed '.bootstrap-owned')) { Remove-Item -LiteralPath $managed -Recurse -Force }
+  if (-not (Test-Path -LiteralPath $managed)) { Update-UserPath $true }
   Write-Output 'No installed board'; exit 0
 }
 if ((Test-Path -LiteralPath $managed) -and -not (Test-Path -LiteralPath $settingsFile) -and -not (Test-Path -LiteralPath (Join-Path $managed '.bootstrap-owned'))) { throw 'Existing unmanaged installation directory' }
+$entry = Join-Path $source 'board/src/install.ts'
+if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) { throw "Installer source missing: $entry. Extract the full source archive first." }
 $runtimeArgs = @()
 if ($env:RAY_RUNTIME -eq 'node') {
-  $runtime = (Get-Command node -ErrorAction Stop).Source
+  $runtime = (Get-Command node -CommandType Application -ErrorAction Stop).Source
   $runtimeArgs = @('--experimental-strip-types','--disable-warning=ExperimentalWarning')
 } else {
-  $existing = Get-Command bun -ErrorAction SilentlyContinue
+  $existing = Get-Command bun -CommandType Application -ErrorAction SilentlyContinue
   if ($existing) { $runtime = $existing.Source }
   elseif (Test-Path -LiteralPath (Join-Path $managed 'bun/bin/bun.exe')) { $runtime = Join-Path $managed 'bun/bin/bun.exe' }
   elseif (Test-Path -LiteralPath (Join-Path $homeDir '.bun/bin/bun.exe')) { $runtime = Join-Path $homeDir '.bun/bin/bun.exe' }
@@ -34,10 +50,19 @@ if ($env:RAY_RUNTIME -eq 'node') {
     $archive = Join-Path ([IO.Path]::GetTempPath()) ('diamond-bun-' + [Guid]::NewGuid().ToString('N') + '.zip')
     $staging = $archive + '.dir'
     try {
-      $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x64-baseline' }
+      $nativeArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+      $arch = switch ($nativeArch) {
+        'ARM64' { 'aarch64' }
+        'AMD64' { 'x64' }
+        default { throw "Unsupported Windows architecture: $nativeArch" }
+      }
       $asset = "bun-windows-$arch"
       Write-Output 'Installing Bun into the managed installation directory...'
-      Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/oven-sh/bun/releases/latest/download/$asset.zip" -OutFile $archive -TimeoutSec 180
+      $oldProgress = $ProgressPreference
+      try {
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/oven-sh/bun/releases/latest/download/$asset.zip" -OutFile $archive -TimeoutSec 180
+      } finally { $ProgressPreference = $oldProgress }
       Expand-Archive -LiteralPath $archive -DestinationPath $staging
       $target = Join-Path $managed 'bun/bin'; New-Item -ItemType Directory -Force -Path $target | Out-Null
       Copy-Item -LiteralPath (Join-Path $staging "$asset/bun.exe") -Destination $target
@@ -45,18 +70,8 @@ if ($env:RAY_RUNTIME -eq 'node') {
     } finally { Remove-Item -LiteralPath $archive,$staging -Recurse -Force -ErrorAction SilentlyContinue }
   }
 }
-& $runtime @runtimeArgs (Join-Path $source 'board/src/install.ts') @args
+& $runtime @runtimeArgs $entry @args
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-# User PATH, not Machine PATH. Preserve unrelated entries. Tests can isolate it.
-function Update-Path([string]$value, [bool]$remove) {
-  $items = @($value -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ine $bin.TrimEnd('\') })
-  if (-not $remove) { $items = @($bin) + $items }
-  return ($items -join ';')
-}
-if ($env:RAY_TEST_NO_USER_PATH -ne '1') {
-  $old = [Environment]::GetEnvironmentVariable('Path','User')
-  [Environment]::SetEnvironmentVariable('Path',(Update-Path $old $uninstall),'User')
-}
-$env:Path = Update-Path $env:Path $uninstall
+Update-UserPath $uninstall
 if ($uninstall -and (Test-Path -LiteralPath $managed)) { Remove-Item -LiteralPath $managed -Recurse -Force }
 exit 0
