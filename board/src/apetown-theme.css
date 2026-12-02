@@ -139,13 +139,12 @@ html[lang="ru"] .col.done h3 > span:first-child::after    { content: "Готов
 .card:hover { background: var(--field) !important; border-color: var(--edge) !important; }
 .card .t { display: block; color: var(--text) !important; }
 .col.done .card .t { color: var(--mute) !important; }
-.col.running .card { border-left: 3px solid var(--busy) !important; }
+/* Design rule: no coloured left bars on cards; the column heading says the state. */
 .card .outs { display: block !important; float: none !important; margin: 6px 0 0 !important; text-align: right; }
 .card .outs i { font-size: 12px !important; color: var(--dim) !important; font-style: normal; background: transparent !important; padding: 0 !important; }
 .card .m { display: block !important; font-size: 12px; color: var(--dim) !important; }
-/* «Сейчас» — как в исходнике, полоса акцента слева. */
-.rnow { margin: 12px 0 0 !important; padding: 10px 12px !important; border: 0 !important; border-left: 3px solid var(--busy) !important;
-        border-radius: 0 var(--r-md) var(--r-md) 0 !important; background: var(--card) !important; color: var(--text) !important; font-size: 14px !important; line-height: 1.5; }
+.rnow { margin: 12px 0 0 !important; padding: 10px 12px !important; border: 0 !important;
+        border-radius: var(--r-md) !important; background: var(--card) !important; color: var(--text) !important; font-size: 14px !important; line-height: 1.5; }
 .rnow b { color: var(--text); font-weight: 600; }
 
 /* Чат справа: переписка по центру своей колонки, как в Claude. */

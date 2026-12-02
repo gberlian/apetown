@@ -19,8 +19,8 @@ export type SkillInfo = { name: string; description: string };
 export type ProjectSkill = SkillInfo & { on: boolean; source: "default" | "project"; missing?: boolean };
 export type RoleDefault = { provider: "claude" | "codex" | "chatgpt"; model: string };
 
-export const SEED_SKILLS = ["bgrun", "tradjs", "frontend-design", "no-vibe-coded-websites", "sqlite-zod-orm", "git-workflow",
-  "research-pdf", "github-readme", "measure-fn", "plain-talk", "honesty"] as const;
+/** Until defaults are saved, every skill in the skills folder is on for new projects. */
+export const SEED_SKILLS: readonly string[] = [];
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 export function skillsDir(env = process.env): string {
@@ -72,7 +72,7 @@ const bools = (v: unknown): Record<string, boolean> => {
 export function skillDefaults(env = process.env): Record<string, boolean> {
   const s = readSettings(env) as any;
   if (s && s.skillDefaults) return bools(s.skillDefaults);
-  return Object.fromEntries(SEED_SKILLS.map((n) => [n, true]));
+  return Object.fromEntries([...SEED_SKILLS, ...folderSkills(skillsDir(env)).map((s) => s.name)].map((n) => [n, true]));
 }
 export function roleDefaults(env = process.env): Record<string, RoleDefault> {
   const s = readSettings(env) as any, out: Record<string, RoleDefault> = {};
