@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { reap, startWatcher } from './lib/reaper.mjs';
 import { createServer } from 'node:net';
 const repo = fileURLToPath(new URL('../',import.meta.url));
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -14,6 +15,8 @@ test('packed npm CLI starts and stops the board', {timeout:300000}, async () => 
   const server = createServer();
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'localhost',resolve);});
   const port = server.address().port; await new Promise(resolve=>server.close(resolve));
+  // The board is detached from this test: a reaper outside the test's process tree stops it if the runner is killed.
+  startWatcher(process.pid,temp,port);
   const env = {...process.env, HOME:home, USERPROFILE:home, RAY_BOARD_PORT:String(port), RAY_NO_BROWSER:'1', RAY_TEST_NO_USER_PATH:'1', RAY_RESTORE_MANUAL:'1', npm_config_cache:path.join(temp,'cache'), npm_config_offline:'true', npm_config_audit:'false', npm_config_fund:'false'};
   delete env.RAYS_ROOT; delete env.BUN_INSTALL;
   function run(args,cwd=temp,check=true) {
@@ -39,6 +42,8 @@ test('packed npm CLI starts and stops the board', {timeout:300000}, async () => 
     console.log('PASS board stopped');
   } finally {
     if(tgz) {const cleanup=run(['exec','--yes','--package',tgz,'--','apetown','uninstall','--purge'],temp,false); if(cleanup.status!==0) console.error('Cleanup:',cleanup.stderr);}
+    const left = await reap(temp, port);
     rmSync(temp,{recursive:true,force:true});
+    assert.deepEqual({left:left.left,open:left.open},{left:[],open:false},'the run left processes behind');
   }
 });

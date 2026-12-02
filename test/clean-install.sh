@@ -6,7 +6,15 @@ unset RAYS_ROOT RAY_BOARD_PORT BUN_INSTALL
 export RAY_NO_BROWSER=1 RAY_RESTORE_MANUAL=1
 # A free port avoids interfering with a developer's running board.
 export RAY_BOARD_PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"localhost",()=>{console.log(s.address().port);s.close()})')
-cleanup(){ bash "$REPO/install.sh" --uninstall --purge >/dev/null 2>&1 || true; rm -rf "$TMP"; }
+if command -v node >/dev/null; then JS=node; else JS=bun; fi
+REAPER="$REPO/test/lib/reaper.mjs"
+# The kit board is detached from this script, so a killed run never reaches the EXIT trap: a reaper outside this
+# process group waits for the script to end and stops whatever still runs from $TMP (Windows pid under Git Bash).
+SELF=$(cat /proc/$$/winpid 2>/dev/null || echo $$)
+if command -v setsid >/dev/null; then setsid "$JS" "$REAPER" watch "$SELF" "$TMP" "$RAY_BOARD_PORT" >/dev/null 2>&1 < /dev/null &
+else nohup "$JS" "$REAPER" watch "$SELF" "$TMP" "$RAY_BOARD_PORT" >/dev/null 2>&1 < /dev/null & fi
+cleanup(){ code=$?; bash "$REPO/install.sh" --uninstall --purge >/dev/null 2>&1 || true
+  "$JS" "$REAPER" now "$TMP" "$RAY_BOARD_PORT" || code=1; rm -rf "$TMP"; exit $code; }
 trap cleanup EXIT
 start=$SECONDS
 bash "$REPO/install.sh"

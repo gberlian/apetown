@@ -6,6 +6,12 @@ $env:HOME = Join-Path $tmp 'home with spaces'; New-Item -ItemType Directory -For
 $env:RAYS_ROOT = $null; $env:RAY_TEST_NO_USER_PATH = $null
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0); $listener.Start(); $env:RAY_BOARD_PORT = [string]$listener.LocalEndpoint.Port; $listener.Stop()
 $exe = (Get-Process -Id $PID).Path
+# A kit board is detached from this script, so a killed run (a check timeout) never reaches its finally block. A reaper
+# started outside this process tree waits for this script to end and then stops whatever still runs from $tmp.
+$reaper = Join-Path $PSScriptRoot 'lib/reaper.mjs'
+$js = (Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if (-not $js) { $js = (Get-Command bun -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+if ($js) { $null = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$js`" `"$reaper`" watch $PID `"$tmp`" $env:RAY_BOARD_PORT" } }
 $installer = Join-Path $repo 'install.ps1'
 $watch = [Diagnostics.Stopwatch]::StartNew()
 function Install-Run([string[]]$flags) {
@@ -79,6 +85,9 @@ try {
 } finally {
   if (Test-Path -LiteralPath (Join-Path $env:HOME '.arpe')) { & $exe -NoProfile -ExecutionPolicy Bypass -File $installer -Uninstall -Purge }
   [Environment]::SetEnvironmentVariable('Path',$oldUserPath,'User')
+  $boardPort = $env:RAY_BOARD_PORT
   $env:HOME=$oldHome; $env:Path=$oldPath; $env:RAYS_ROOT=$oldRoot; $env:RAY_BOARD_PORT=$oldPort; $env:RAY_TEST_NO_USER_PATH=$oldTest
+  # Stop anything still running from this run's folder (board, share listener, their children) and prove the port is free.
+  if ($js) { & $js $reaper now $tmp $boardPort; if ($LASTEXITCODE -ne 0) { Write-Error 'clean-install left processes running' } }
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
