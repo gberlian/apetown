@@ -97,6 +97,27 @@ The managed installation lives in `~/.arpe` and keeps the local board's settings
 
 Use `--root PATH` and `--port PORT` when installing to choose a different project root or port. PowerShell uses `-Root` and `-Port`. Set `RAY_NO_BROWSER=1` when you want commands to print the board URL without opening a browser.
 
+### Board behavior settings
+
+A fresh board uses the following local improvements. They are enabled unless explicitly set to `false` in the optional `features` object in `~/.arpe/settings.json` (use the home directory selected by the installer on Windows). Add the object to the existing settings rather than replacing the file. Restart the board after changing these values; reinstalling preserves the object.
+
+```json
+{
+  "features": {
+    "serializedServices": true,
+    "adoptServiceOnExit": true,
+    "priorityChecks": true,
+    "settingsLanguage": true,
+    "lightweightNotifications": true
+  }
+}
+```
+
+- Services reconcile one project at a time and coalesce overlapping requests. Crash retries recheck the declared port and adopt an identifiable existing listener rather than launching another copy. Declare only ports intended for board management: an adopted process is managed like a launched service. Port lookup uses the operating system's utilities (`netstat` on Windows, `lsof` on macOS/Linux, or `ss` on Linux if `lsof` is unavailable). An unknown listener is not adopted and retries retain their backoff. Turning off `adoptServiceOnExit` disables this extra retry check, not the existing startup adoption.
+- **Run check** has a separate single manual-check slot, so the two scheduled check slots do not block a new manual check. Requests for a check already pending join that check instead of executing it twice. The schedule and history format are unchanged.
+- The language control lives in Settings → Board (or the page's Settings dialog); English is the default. A page without a settings dialog keeps the header switch. Set `settingsLanguage` to `false` to retain both controls.
+- The notification bell loads pending decisions and decisions awaiting application for visible projects, refreshes once a minute while the page is visible, and preserves the last successful list on a temporary error. It no longer downloads all project details. Set `lightweightNotifications` to `false` to restore the older decisions, tasks, insights and replies menu.
+
 To uninstall while no managed agent session is running:
 
 ```sh

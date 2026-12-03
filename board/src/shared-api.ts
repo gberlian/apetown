@@ -71,6 +71,7 @@ export async function handleSharedApi(req: Request, config: BoardConfig): Promis
   if (!m) return null;
   if (req.method !== "GET") return json({ error: "GET required" }, 405);
   try {
+    if (m[1] === "waiting" && config.features?.lightweightNotifications) return json({ projects: boardProjects(config.raysRoot) });
     if (m[1] === "skills") return json(sharedSkills(config.raysRoot));
     if (m[1] === "workers") return json(await sharedWorkers(config));
     if (m[1] === "code") return json(sharedCode(config.raysRoot));

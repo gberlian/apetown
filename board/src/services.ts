@@ -9,6 +9,7 @@ import { connect } from "node:net";
 import path from "node:path";
 import { ensurePort, readPort, LOOPBACK } from "./project-port.ts";
 import { tailnetEnabled, tailscaleTailnet, type Tailnet } from "./tailnet.ts";
+import type { BoardFeatures } from "./config.ts";
 import { rmSync } from "node:fs";
 
 export type ServiceSpec = { name: string; command: string; cwd?: string; env?: Record<string, string> };
@@ -82,19 +83,36 @@ export function logTail(file: string, lines = 20): string[] {
   } catch { return []; }
 }
 
-/** The process id listening on a local TCP port, or null (netstat, off the event loop). */
-export function portOwner(port: number): Promise<number | null> {
-  return new Promise((resolve) => {
-    const win = process.platform === "win32";
-    execFile(win ? "netstat" : "lsof", win ? ["-ano", "-p", "TCP"] : ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { encoding: "utf8", windowsHide: true, timeout: 15_000, maxBuffer: 1 << 24 }, (_e, out) => {
-      const text = String(out || "");
-      if (!win) { const n = Number(text.trim().split("\n")[0]); return resolve(n > 0 ? n : null); }
-      // Only local bindings: Tailscale Serve listens on the same port number on the tailnet address (tailscaled),
-      // and adopting that pid would make a later stop kill Tailscale.
-      const re = new RegExp(`^\\s*TCP\\s+(?:127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::\\]|\\[::1\\]):${port}\\s+\\S+\\s+LISTENING\\s+(\\d+)`, "im");
-      const m = re.exec(text); resolve(m ? Number(m[1]) : null);
-    });
+/** The process id listening on a local TCP port, or null (OS utilities, off the event loop). */
+export async function portOwner(port: number): Promise<number | null> {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  const run = (exe: string, args: string[]) => new Promise<string>(resolve => {
+    execFile(exe, args, { encoding: "utf8", windowsHide: true, timeout: 15_000, maxBuffer: 1 << 24 }, (error, out) => resolve(error ? "" : String(out || "")));
   });
+  const local = (address: string) => [LOOPBACK, [0,0,0,0].join("."), "*", "[::]", "[::1]"].some(host => address === `${host}:${port}`);
+  const unique = (values: number[]) => { const pids = [...new Set(values.filter(pid => Number.isInteger(pid) && pid > 0))]; return pids.length === 1 ? pids[0]! : null; };
+  if (process.platform === "win32") {
+    const out = await run("netstat", ["-ano", "-p", "TCP"]);
+    return unique(out.split(/\r?\n/).flatMap(line => {
+      const [proto, address, , state, pid] = line.trim().split(/\s+/);
+      return proto === "TCP" && address && local(address) && state === "LISTENING" ? [Number(pid)] : [];
+    }));
+  }
+  // Field output includes the binding as well as the PID; do not adopt a non-local tailnet listener.
+  const out = await run("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpn"]);
+  let pid = 0; const owners: number[] = [];
+  for (const line of out.split(/\r?\n/)) {
+    if (line.startsWith("p")) pid = Number(line.slice(1));
+    if (line.startsWith("n") && local(line.slice(1))) owners.push(pid);
+  }
+  if (out || process.platform !== "linux") return unique(owners);
+  // Many Linux installations have iproute2 but not lsof. No additional package is required.
+  const ss = await run("ss", ["-H", "-ltnp", `sport = :${port}`]);
+  return unique(ss.split(/\r?\n/).flatMap(line => {
+    const parts = line.trim().split(/\s+/);
+    if (parts[0] !== "LISTEN" || !parts[3] || !local(parts[3])) return [];
+    return [...line.matchAll(/pid=(\d+)/g)].map(m => Number(m[1]));
+  }));
 }
 
 export function portListening(port: number, timeoutMs = 600): Promise<boolean> {
@@ -114,15 +132,17 @@ function shellArgs(command: string): [string, string[]] {
   return existsSync(bash) ? [bash, ["-c", sh]] : [process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `(${command}) >>"%SERVICE_LOG%" 2>&1`]];
 }
 
-type Entry = { ray: string; dir: string; spec: ServiceSpec; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; crashes: number };
+type Entry = { ray: string; dir: string; spec: ServiceSpec; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; crashes: number; nextRestarts?: number };
+
+type ManagerOptions = { pollMs?: number; maxBackoffMs?: number; baseBackoffMs?: number; rays?: () => string[]; tailnet?: Tailnet | null; serializedServices?: boolean; adoptServiceOnExit?: boolean; probe?: typeof portListening; owner?: typeof portOwner };
 
 export class ServiceManager {
   private entries = new Map<string, Entry>();
   private tick?: ReturnType<typeof setInterval>;
   readonly raysRoot: string;
-  readonly opts: { pollMs?: number; maxBackoffMs?: number; baseBackoffMs?: number; rays?: () => string[]; tailnet?: Tailnet | null };
+  readonly opts: ManagerOptions;
   // Plain fields, not parameter properties: the board also runs under Node with type stripping only.
-  constructor(raysRoot: string, opts: { pollMs?: number; maxBackoffMs?: number; baseBackoffMs?: number; rays?: () => string[]; tailnet?: Tailnet | null } = {}) { this.raysRoot = raysRoot; this.opts = opts; }
+  constructor(raysRoot: string, opts: ManagerOptions = {}) { this.raysRoot = raysRoot; this.opts = opts; }
   private tailnetBusy = new Set<string>();
   private closed = false;
 
@@ -151,7 +171,27 @@ export class ServiceManager {
   async syncAll() { for (const ray of this.rays()) { try { await this.sync(ray); } catch {} } }
 
   /** Brings one project's running services in line with its services.json. */
-  async sync(ray: string): Promise<void> {
+  private syncRunning = new Map<string, Promise<void>>();
+  private syncQueued = new Map<string, Promise<void>>();
+  sync(ray: string): Promise<void> {
+    if (!this.opts.serializedServices) return this.syncNow(ray);
+    const running = this.syncRunning.get(ray);
+    if (running) {
+      let queued = this.syncQueued.get(ray);
+      if (!queued) {
+        queued = running.catch(() => {}).then(() => { this.syncQueued.delete(ray); return this.sync(ray); });
+        this.syncQueued.set(ray, queued);
+      }
+      return queued;
+    }
+    const work = this.syncNow(ray).finally(() => this.syncRunning.delete(ray));
+    this.syncRunning.set(ray, work);
+    return work;
+  }
+  private current(e: Entry): boolean {
+    return !this.closed && this.entries.get(this.key(e.ray, e.spec.name)) === e && readState(e.dir,e.spec.name)?.wanted !== "down";
+  }
+  private async syncNow(ray: string): Promise<void> {
     if (this.closed) return;
     const dir = this.projectDir(ray);
     const specs = readSpecs(dir);
@@ -173,15 +213,16 @@ export class ServiceManager {
       // retried each minute for ever (five demo services, 50+ restarts each, a spawn per minute while memory was short).
       // A port that already answers is adopted: the process listening on it becomes the service's pid.
       const port = specPort(dir, spec);
-      if (port && !e.child && await portListening(port)) {
-        const owner = await portOwner(port);
-        if (owner) { saveState(dir, { name: spec.name, pid: owner, wanted: "up", status: "running", restarts: 0, startedAt: new Date().toISOString(), lastExit: st?.lastExit ?? null, signature: signature(spec) }); continue; }
-      }
+      // A timer-driven retry checks the port again only when exit adoption is enabled.
+      // Ordinary syncs keep the kit's existing startup adoption behavior.
+      if (port && !e.child && (e.nextRestarts === undefined || this.opts.adoptServiceOnExit) && await this.adopt(e, port, st)) continue;
+      if (!this.current(e) || ((this.opts.serializedServices || this.opts.adoptServiceOnExit) && (e.child || e.timer))) continue;
       if (st && st.status !== "stopped" && st.startedAt && st.pid && !e.child) {
         // adopted process died while we were not watching it: counts as a crash
         this.scheduleRestart(e, st, `exited (pid ${st.pid} gone)`); continue;
       }
-      this.launch(e, st?.restarts ?? 0);
+      const restarts = e.nextRestarts ?? st?.restarts ?? 0; e.nextRestarts = undefined;
+      this.launch(e, restarts);
     }
     await this.tailnetSync(ray, dir, specs);
   }
@@ -217,7 +258,19 @@ export class ServiceManager {
     return false;
   }
 
+  private async adopt(e: Entry, port: number, st: ServiceState | null): Promise<boolean> {
+    if (!(await (this.opts.probe ?? portListening)(port))) return false;
+    const owner = await (this.opts.owner ?? portOwner)(port);
+    if (!owner || owner === process.pid || !pidAlive(owner) || !this.current(e) || e.child || e.timer) return false;
+    saveState(e.dir, { name: e.spec.name, pid: owner, wanted: "up", status: "running", restarts: this.opts.adoptServiceOnExit ? st?.restarts ?? 0 : 0, startedAt: new Date().toISOString(), lastExit: st?.lastExit ?? null, signature: signature(e.spec) });
+    if (this.opts.adoptServiceOnExit) {
+      e.crashes = 0; e.nextRestarts = undefined;
+      try { appendFileSync(logFile(e.dir,e.spec.name), `--- port ${port} already served by pid ${owner}: adopted\n`); } catch {}
+    }
+    return true;
+  }
   private launch(e: Entry, restarts: number) {
+    if (!this.current(e) || ((this.opts.serializedServices || this.opts.adoptServiceOnExit) && e.child)) return;
     const { dir, spec } = e;
     mkdirSync(servicesDir(dir), { recursive: true });
     const port = readPort(dir);
@@ -232,19 +285,24 @@ export class ServiceManager {
     e.child = child;
     const st: ServiceState = { name: spec.name, pid: child.pid ?? null, wanted: "up", status: "running", restarts, startedAt: stamp, lastExit: readState(dir, spec.name)?.lastExit ?? null, signature: signature(spec) };
     saveState(dir, st);
-    child.on("error", (err) => { try { writeFileSync(logFile(dir, spec.name), `start error: ${err.message}\n`, { flag: "a" }); } catch {} });
+    child.on("error", (err) => {
+      try { writeFileSync(logFile(dir, spec.name), `start error: ${err.message}\n`, { flag: "a" }); } catch {}
+      if ((this.opts.serializedServices || this.opts.adoptServiceOnExit) && this.current(e) && e.child === child) {
+        e.child = undefined; this.scheduleRestart(e, readState(dir,spec.name), `failed to start: ${err.message}`);
+      }
+    });
     child.on("exit", (code, signal) => {
       if (this.closed || e.child !== child) return;
       e.child = undefined;
       const now = readState(dir, spec.name);
-      if (!now || now.pid !== child.pid) return;
+      if (!now || now.pid !== (child.pid ?? null)) return;
       if (now.wanted === "down") { saveState(dir, { ...now, pid: null, status: "stopped", lastExit: `exit ${code ?? signal}` }); return; }
       this.scheduleRestart(e, now, `exit ${code ?? signal}`);
     });
   }
 
   private scheduleRestart(e: Entry, st: ServiceState | null, why: string) {
-    if (this.closed) return;
+    if (!this.current(e)) return;
     const up = st?.startedAt ? Date.now() - Date.parse(st.startedAt) : 0;
     if (up > 60_000) e.crashes = 0;
     e.crashes++;
@@ -252,12 +310,16 @@ export class ServiceManager {
     const restarts = (st?.restarts ?? 0) + 1;
     saveState(e.dir, { name: e.spec.name, pid: null, wanted: "up", status: "crashed", restarts: st?.restarts ?? 0, startedAt: st?.startedAt ?? null, lastExit: `${why} at ${new Date().toISOString()}; restart in ${Math.round(delay / 1000)} s`, signature: signature(e.spec) });
     try { writeFileSync(logFile(e.dir, e.spec.name), `--- ${why}; restart in ${delay} ms\n`, { flag: "a" }); } catch {}
-    e.timer = setTimeout(() => { e.timer = undefined; const now = readState(e.dir, e.spec.name); if (now?.wanted !== "down" && this.entries.get(this.key(e.ray, e.spec.name)) === e) this.launch(e, restarts); }, delay);
+    e.timer = setTimeout(() => { e.timer = undefined; const now = readState(e.dir, e.spec.name); if (now?.wanted !== "down" && this.current(e)) {
+      if (this.opts.serializedServices || this.opts.adoptServiceOnExit) { e.nextRestarts = restarts; void this.sync(e.ray).catch(() => {}); }
+      else this.launch(e, restarts);
+    } }, delay);
     e.timer.unref?.();
   }
 
   private halt(e: Entry, why: string) {
     if (e.timer) { clearTimeout(e.timer); e.timer = undefined; }
+    e.nextRestarts = undefined;
     const st = readState(e.dir, e.spec.name);
     e.child = undefined;
     if (st?.pid) killTree(st.pid);
@@ -281,7 +343,7 @@ export class ServiceManager {
     if (!readSpecs(dir).some((s) => s.name === name)) throw new Error(`no service ${name} in ${ray}`);
     const st = readState(dir, name);
     if (st) saveState(dir, { ...st, wanted: "up", ...(st.pid && pidAlive(st.pid) ? {} : { status: "stopped", pid: null }) });
-    const e = this.entries.get(this.key(ray, name)); if (e) { e.crashes = 0; if (e.timer) { clearTimeout(e.timer); e.timer = undefined; } }
+    const e = this.entries.get(this.key(ray, name)); if (e) { e.crashes = 0; e.nextRestarts = undefined; if (e.timer) { clearTimeout(e.timer); e.timer = undefined; } }
     await this.sync(ray);
     return readState(dir, name)!;
   }
@@ -315,5 +377,5 @@ export async function servicesStatus(projectDir: string, lines = 20): Promise<{ 
 /** The manager running in this process (the board), if any; harness tools call it directly when it is here. */
 let active: ServiceManager | null = null;
 export const activeServices = () => active;
-export function startServiceManager(raysRoot: string): ServiceManager { active ??= new ServiceManager(raysRoot, { tailnet: tailnetEnabled() ? tailscaleTailnet() : null }).start(); return active; }
+export function startServiceManager(raysRoot: string, features?: Partial<BoardFeatures>): ServiceManager { active ??= new ServiceManager(raysRoot, { serializedServices:features?.serializedServices, adoptServiceOnExit:features?.adoptServiceOnExit, tailnet: tailnetEnabled() ? tailscaleTailnet() : null }).start(); return active; }
 export function setActiveServices(m: ServiceManager | null) { active = m; }

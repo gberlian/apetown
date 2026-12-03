@@ -211,7 +211,11 @@ export class CheckService {
   readonly raysRoot: string;
   readonly dataDir: string;
   private clock: () => number;
-  constructor(raysRoot: string, dataDir: string, clock: () => number = Date.now, demo = false) {
+  private priorityChecks: boolean;
+  private manualActive = false;
+  private manualWaiters: (() => void)[] = [];
+  constructor(raysRoot: string, dataDir: string, clock: () => number = Date.now, demo = false, priorityChecks = false) {
+    this.priorityChecks = priorityChecks;
     this.raysRoot = raysRoot; this.dataDir = dataDir; this.clock = clock;
     this.historyPath = path.join(dataDir, "checks-history.json");
     this.demo = demo;
@@ -344,8 +348,13 @@ export class CheckService {
       else this.active--;
     };
   }
-  private async runTask(ray: string, id: string, spec: CheckSpec, scheduled: boolean): Promise<CheckRecord> {
-    const release = await this.slot();
+  private async manualSlot(): Promise<() => void> {
+    if (this.manualActive) await new Promise<void>(resolve => this.manualWaiters.push(resolve));
+    else this.manualActive = true;
+    return () => { const next = this.manualWaiters.shift(); if (next) next(); else this.manualActive = false; };
+  }
+  private async runTask(ray: string, id: string, spec: CheckSpec, scheduled: boolean, owner: boolean): Promise<CheckRecord> {
+    const release = await (owner && this.priorityChecks ? this.manualSlot() : this.slot());
     try {
       const key = keyFor(ray, id), now = this.clock();
       // 2 Dec: the attempt is noted in memory and written with the result (one 5 MB history write per check instead
@@ -367,7 +376,7 @@ export class CheckService {
       return result;
     } finally { release(); }
   }
-  run(ray: string, id: string, scheduled = false): Promise<CheckRecord> {
+  run(ray: string, id: string, scheduled = false, owner = false): Promise<CheckRecord> {
     const goal = this.goal(ray, id);
     const spec = parseCheckDeclaration(goal.checkDeclarations?.join("\n") ?? "");
     if (!spec) throw new CheckError(404, "check_not_declared");
@@ -378,7 +387,7 @@ export class CheckService {
     const prior = this.read().attempts[key] ?? 0;
     if (scheduled && this.clock() - prior < CHECK_INTERVAL_MS)
       throw new CheckError(429, "check_cooldown", CHECK_INTERVAL_MS - (this.clock() - prior));
-    const task = this.runTask(ray, id, spec, scheduled);
+    const task = this.runTask(ray, id, spec, scheduled, owner && !scheduled);
     this.pending.set(key, task);
     void task.finally(() => this.pending.delete(key)).catch(() => {});
     return task;
@@ -414,7 +423,7 @@ export async function handleChecksApi(req: Request, url: URL, service: CheckServ
   const goal = url.searchParams.get("goal") ?? "";
   if (!validRay(ray) || !validGoal(goal)) return Response.json({ error: "invalid_ray_or_goal" }, { status: 400 });
   try {
-    const result = await service.run(ray, goal);
+    const result = await service.run(ray, goal, false, true);
     return Response.json(result, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const status = e instanceof CheckError ? e.status : 500;

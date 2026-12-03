@@ -5,7 +5,11 @@ import { existsSync, readFileSync } from 'node:fs';
 export const home = () => path.resolve(process.env.HOME || process.env.USERPROFILE || homedir());
 export const installDir = () => path.join(home(), '.arpe');
 export const loopback = 'localhost';
-export type Settings = {integrations?: Partial<Integrations>; codeRoot?: string; root: string; port: number; sharePort?: number; shareOrigin?: string; claudeProjectsDir?: string; usageProxyDb?: string; usageProxyPrices?: string; runtime: string; runtimeArgs: string[]; token: string; ownsRoot: boolean; agent: string};
+export type BoardFeatures = { serializedServices: boolean; adoptServiceOnExit: boolean; priorityChecks: boolean; settingsLanguage: boolean; lightweightNotifications: boolean };
+export function boardFeatures(value?: Partial<BoardFeatures>): BoardFeatures {
+  return { serializedServices: value?.serializedServices !== false, adoptServiceOnExit: value?.adoptServiceOnExit !== false, priorityChecks: value?.priorityChecks !== false, settingsLanguage: value?.settingsLanguage !== false, lightweightNotifications: value?.lightweightNotifications !== false };
+}
+export type Settings = {features?: Partial<BoardFeatures>;integrations?: Partial<Integrations>; codeRoot?: string; root: string; port: number; sharePort?: number; shareOrigin?: string; claudeProjectsDir?: string; usageProxyDb?: string; usageProxyPrices?: string; runtime: string; runtimeArgs: string[]; token: string; ownsRoot: boolean; agent: string};
 export function settings(): Settings {
   const file = path.join(installDir(), 'settings.json');
   if (!existsSync(file)) throw new Error('Run the arpe installer first.');
@@ -24,7 +28,7 @@ export type Integrations = {
 };
 export type BoardConfig = {
   raysRoot: string; codeRoot: string; claudeProjectsDir: string; dataDir: string;
-  port: number; host: string; integrations: Integrations; actions: boolean; proxyOrigin?: string;
+  features?: BoardFeatures; port: number; host: string; integrations: Integrations; actions: boolean; proxyOrigin?: string;
 };
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,5 +41,5 @@ export function loadConfig(): BoardConfig {
   const off = (): OptionalSource => ({enabled:false});
   return {raysRoot:s?.root ?? path.join(home(),'rays'), codeRoot:s?.codeRoot ?? path.join(home(),'code'),
     claudeProjectsDir:s?.claudeProjectsDir ?? path.join(home(),'.claude','projects'), dataDir:installDir(),
-    host:loopback,port:s?.port ?? 5195,actions:true,integrations:{handoffQueues:off(),usageProxy:source(i.usageProxy),restarter:off(),diskStatus:off(),codexGate:off(),ledger:off(),chatAsk:off(),openWith:'off'}};
+    features:boardFeatures(s?.features),host:loopback,port:s?.port ?? 5195,actions:true,integrations:{handoffQueues:off(),usageProxy:source(i.usageProxy),restarter:off(),diskStatus:off(),codexGate:off(),ledger:off(),chatAsk:off(),openWith:'off'}};
 }

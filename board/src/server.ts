@@ -10,7 +10,7 @@ import { DecisionService, handleDecisionsApi, MAX_JSON_BYTES } from './decisions
 import { CheckService, handleChecksApi } from './checks.ts';
 import { handleProjects } from './projects-api.ts';
 import { loadConfig } from './config.ts';
-import { NOTIFICATION_JS } from './decision-notifications.ts';
+import { notificationScript } from './decision-notifications.ts';
 import { settings, loopback, installDir, home } from './config.ts';
 import { clearFolderMemo, listProjects, projectNames } from './projects.ts';
 import { projectsPage, projectPage } from './projects-page.ts';
@@ -30,13 +30,13 @@ import { startJobScanStore } from './jobs-cache-store.ts';
 const s=settings();
 const config=loadConfig();
 const decisions=new DecisionService(s.root);
-const checks=new CheckService(s.root,installDir());
+const checks=new CheckService(s.root,installDir(),Date.now,false,config.features?.priorityChecks);
 const schedule=()=>{try{checks.schedule();}catch(e){console.error("Check scheduler:",e);}};
 const scan=setInterval(schedule,60_000);scan.unref();
 schedule();
 startHarness(s.root);
 // Project services (.board/services.json) run as the board's children on the project's port and are kept alive.
-startServiceManager(s.root);
+startServiceManager(s.root,config.features);
 const routeCache=new RouteCache({dir:path.join(installDir(),'route-cache'),build:async(q,remote)=>(await handleProjects(q,config,[],async()=>({}),remote,decisions,checks))??new Response('not found',{status:404})});
 if(process.env.NODE_ENV!=='test'){routeCache.preload();if(config.integrations.handoffQueues.enabled)startJobScanStore(installDir());setInterval(()=>void routeCache.warm(2*60_000),20_000).unref?.();}
 const companies=new Companies({root:s.root,dataDir:installDir(),actions:true,ownerToken:s.token,sharePort:s.sharePort,shareOrigin:s.shareOrigin});
@@ -67,7 +67,7 @@ const server=createServer(async(req,res)=>{
     else if (p==='/shutdown' && req.method==='POST' && req.headers.authorization===`Bearer ${s.token}`) {r=Response.json({ok:true});res.once('finish',()=>{setTimeout(()=>process.exit(0),1500).unref();guest?.close();guest?.closeAllConnections();server.close();server.closeAllConnections();alt.close();alt.closeAllConnections();});}
     else if(p==='/board/sharing'||p==='/api/companies'||p.startsWith('/api/companies/')){
       const q=await request(req);r=ownerRequest(q,req.socket.remoteAddress)?await companies.owner(q):new Response('forbidden',{status:403});
-    } else if(p==='/board/notifications.js') r=new Response(NOTIFICATION_JS,{headers:{'content-type':'text/javascript'}});
+    } else if(p==='/board/notifications.js') r=new Response(notificationScript(config.features?.lightweightNotifications),{headers:{'content-type':'text/javascript'}});
     else if(p==='/api/checks/run') {
       if(req.headers.origin!==`http://${host}`)r=Response.json({error:'Forbidden'},{status:403});
       else r=(await handleChecksApi(await request(req),u,checks))!;
@@ -128,7 +128,7 @@ const server=createServer(async(req,res)=>{
     else if(p==='/board/doc-asset') r=serveDocAsset(s.root,u.searchParams.get('path')||'');
     else r=new Response('not found',{status:404});
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
-    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true)),{status:r.status,headers});}
+    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true),config.features?.settingsLanguage),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});res.end(Buffer.from(await r.arrayBuffer()));
   } catch(e){console.error(e);if(!res.headersSent)res.writeHead((e as {status?:number})?.status===413?413:500);res.end((e as {status?:number})?.status===413?'Request too large':'board error');}
 });

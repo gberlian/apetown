@@ -59,8 +59,12 @@
   // A visible EN · RU switch in the top bar of every page, and the same choice in Settings.
   function mount() {
     const nav = document.querySelector('nav.top');
+    const board = window.__boardSettingsLanguage && document.getElementById('settings-board');
+    const settings = board || document.querySelector('#settings form,#theme-settings');
+    const settingsOnly = window.__boardSettingsLanguage && settings;
     let sw = document.querySelector('.lang-switch');
-    if (nav && !sw) {
+    if (settingsOnly && sw) { sw.remove(); sw = null; }
+    if (nav && !sw && !settingsOnly) {
       sw = document.createElement('span'); sw.className = 'lang-switch'; sw.dataset.noTranslate = ''; sw.setAttribute('role','group'); sw.setAttribute('aria-label','Language');
       for (const [value, text, title] of [['en','EN','English'],['ru','RU','Русский']]) {
         const b = document.createElement('button'); b.type = 'button'; b.dataset.lang = value; b.textContent = text; b.title = title;
@@ -72,12 +76,11 @@
       if (!grow && settings) settings.after(sw);
     }
     if (sw) for (const b of sw.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.lang === language));
-    const settings = document.querySelector('#settings form,#theme-settings');
     if (settings && !settings.querySelector('[data-language]')) {
       const label = document.createElement('label'); label.dataset.language = ''; label.append(document.createTextNode('Language'));
       const select = document.createElement('select'); select.setAttribute('aria-label','Language'); select.dataset.noTranslate = '';
       for (const [value,text] of [['en','English'],['ru','Русский']]) { const option = document.createElement('option'); option.value=value; option.textContent=text; select.append(option); }
-      label.append(select); settings.prepend(label);
+      label.append(select); if (board) board.append(label); else settings.prepend(label);
       select.addEventListener('change', () => choose(select.value));
     }
     const select = document.querySelector('[data-language] select'); if (select && select.value !== language) select.value = language;

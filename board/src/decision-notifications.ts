@@ -28,7 +28,8 @@ export const NOTIFICATION_JS = String.raw`(() => {
   const readAll = document.createElement("button"); readAll.type = "button"; readAll.textContent = "Mark all read"; readAll.className = "mark-all-read";
   readAll.addEventListener("click", () => { loadSeen(); for (const row of rows.filter(x => !scope || x.ray === scope)) seen[row.key] = true; try { localStorage.setItem("board-notifications-read-v1",JSON.stringify(seen)); } catch {} render(); });
   const items = document.createElement("div"); items.className = "items"; panel.append(filters, readAll, items); menu.append(summary, panel); header.append(menu);
-  const names = {all:"All", decisions:"Decisions", tasks:"Tasks", insights:"Insights", replies:"Replies"};
+  const lightweight = window.__boardLightweightNotifications === true;
+  const names = lightweight ? {all:"All", decisions:"Decisions"} : {all:"All", decisions:"Decisions", tasks:"Tasks", insights:"Insights", replies:"Replies"};
   let selected = "all", rows = [], failures = [];
   let seen = {};
   function loadSeen() {
@@ -68,6 +69,22 @@ export const NOTIFICATION_JS = String.raw`(() => {
   // fetched one after another.
   async function refresh() {
     const request = ++refreshId, next = [], errors = [];
+    if (lightweight) {
+      try {
+        const [d, w] = await Promise.all(["/api/decisions", "/api/board/shared/waiting"].map(async url => {
+          const response = await fetch(url, {cache:"no-store"}); if (!response.ok) throw Error(url); return response.json();
+        }));
+        if (request !== refreshId) return;
+        if (!Array.isArray(d.items) || !Array.isArray(w.projects)) throw Error("Invalid notification response");
+        const board = new Set(w.projects);
+        for (const x of d.items) if ((x.state === "pending" || x.applicationPending) && x.decision && board.has(x.ray)) next.push({type:"decisions",key:"decision:"+x.ray+":"+x.id,ray:x.ray,id:x.id,title:x.decision.title,date:x.decision.createdAt,href:x.card || x.decision.questions ? "/board/p/"+encodeURIComponent(x.ray)+"?decision="+encodeURIComponent(x.id) : "/board/decisions?ray="+encodeURIComponent(x.ray)+"&id="+encodeURIComponent(x.id)});
+        rows = next.sort((a,b)=>String(b.date || "").localeCompare(String(a.date || ""))); failures = [];
+        loadSeen(); const live = new Set(rows.map(r=>r.key)); let pruned = false;
+        for (const key of Object.keys(seen)) if (key.startsWith("decision:") && !live.has(key)) { delete seen[key]; pruned = true; }
+        if (pruned) try { localStorage.setItem("board-notifications-read-v1", JSON.stringify(seen)); } catch {}
+      } catch { if (request !== refreshId) return; failures = ["decisions"]; }
+      render(); return;
+    }
     try {
       const r = await fetch("/api/decisions", {cache:"no-store"}); if (!r.ok) throw Error(); const data = await r.json();
       for (const x of data.items.filter(x => (x.state === "pending" || x.applicationPending) && x.decision)) next.push({type:"decisions",key:"decision:"+x.ray+":"+x.id,ray:x.ray,id:x.id,title:x.decision.title,date:x.decision.createdAt,href:x.card || x.decision.questions ? "/board/p/"+encodeURIComponent(x.ray)+"?decision="+encodeURIComponent(x.id) : "/board/decisions?ray="+encodeURIComponent(x.ray)+"&id="+encodeURIComponent(x.id)});
@@ -96,4 +113,7 @@ export const NOTIFICATION_JS = String.raw`(() => {
   summary.addEventListener("click", () => { if (!menu.open) replaceLayers(menu); });
   menu.addEventListener("toggle",()=>{if(menu.open){replaceLayers(menu);refresh();}});
   refresh();
+  if (lightweight) setInterval(() => { if (document.visibilityState !== "hidden") refresh(); }, 60000);
 })();`;
+
+export function notificationScript(lightweight = false): string { return `window.__boardLightweightNotifications=${lightweight};\n` + NOTIFICATION_JS; }
