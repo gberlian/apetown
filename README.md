@@ -1,129 +1,204 @@
 <p align="center">
-  <img src="docs/branding/apetown-sun.svg" width="220" alt="Apetown">
+  <img src="docs/branding/apetown-sun.svg" width="160" alt="Apetown sun">
 </p>
 
-<h1 align="center">Apetown</h1>
+# Apetown
 
-<p align="center">
-  <b>Your projects keep moving while you are away.</b><br>
-  Write what you want and why. An agent plans the work, hands the hard parts to workers, and shows you the proof.
-</p>
+**A local workspace for planning, delegating, and checking work with Claude or Codex.**
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
-  <a href="https://bun.sh"><img src="https://img.shields.io/badge/runtime-Bun-black" alt="Runtime: Bun"></a>
-</p>
+Tell Apetown what you want to accomplish and why it matters. Its Planner turns that into projects and cards, assigns work to agents, and asks you when a decision needs your judgment. The board shows the work, what each check found, and which decisions are still open. The plan and evidence live in files in your workspace.
 
-<!-- coin: address pending -->
+## What problem does it solve?
 
-Every project is a folder with one file, `GOALS.md`: the results you want, why each one matters, a plan of small cards under it, and a check that proves the result holds. The board shows all your projects on one page.
+| When you're working with agents | What you can do in Apetown |
+| --- | --- |
+| A new chat needs the whole project explained again. | Open a workspace with a shared plan, saved decisions, and resume notes. |
+| Several people or agents could work on the project. | Give a worker a card with acceptance criteria, or start a separate chat on its own branch. |
+| An agent says the work is done and you want to see why. | Open the card and read the check, its output, and the evidence attached to it. |
+| Work stops for a decision you need to make. | Pick up the question in Decisions, choose an option or write a note, and let the Planner continue from your answer. |
+| A project has a local service to try. | Open it from Services and check its port, command, status, and logs in the workspace. |
 
-Each project has its own agent. When you write to it, or once an hour on its own, it reads the project, takes the next card and works on it. Small steps it does itself. Long ones, like research or a large piece of code, it sends to a worker with a test the result must pass, then checks what comes back before it marks the card done:
+## How the pieces fit together
 
-> **Pricing page live** · 2 of 4 done · check passes<br>
-> Running: *Write the comparison table* (a worker is on it, test attached).<br>
-> Waiting on you: "Should the yearly plan be the default?"
+```mermaid
+flowchart LR
+    Owner[You] -->|Vision and purpose| Board[Workspace board]
+    Board --> Plan[GOALS.md]
+    Plan --> Planner[Planner chat]
+    Planner -->|A card and its check| Worker[Worker]
+    Worker -->|Changes and handoff| Check[Run validation]
+    Check -->|Verdict and output| Board
+    Planner -->|Question with choices| Decisions[Decisions]
+    Decisions -->|Your answer| Planner
+    Board --> Service[Managed service]
+```
 
-When the agent needs your judgement, the question waits in one inbox with its options. Everything it does is files and commits in a repository you own.
+Your workspace is a local folder that Apetown can reopen. The board is its interface. The Planner starts from the workspace's goals and current cards. Work completed by a worker comes back with a handoff and validation output, which gives the Planner something concrete to review before continuing.
+
+## Core concepts
+
+### Workspace
+
+A workspace has a vision, a purpose, its board, and its files. Switch workspaces from the top left. The Board, Services, Documents, Decisions, Code, Workers, Skills, and Settings pages show the selected workspace. The right pane holds its chats.
+
+### Projects and results
+
+A project is a direction of work inside the workspace. Each numbered result in `GOALS.md` describes what that project should deliver, why it matters, what work it needs, how to check it, and where it stands now. A workspace for a translation app could have one project for offline translation and another for a voice interface.
+
+### Cards and validation
+
+A card is a piece of work with a specific outcome. Acceptance criteria describe what should hold. A validation script checks it, for example by running tests or opening a local service. A worker task starts with a check that fails against the current workspace. The board runs the check again after the work and keeps its output with the task.
+
+| Where the card appears | What it means |
+| --- | --- |
+| **Failing** | A recorded check found a problem. Open the card to see the failure. |
+| **Running** | A worker, chat, or job is actively working on the card. |
+| **Passing** | The board recorded a passing outcome. Read the proof on the card. |
+| **Needs you** or **Queued** | The work is waiting for a decision, a worker, or a turn to start. |
+
+Use **Rerun validation** on a worker card to run its saved script again. The board also offers **Run check** for project checks. Both are useful after a service restart or a change to the underlying code.
+
+### Planner, workers, and separate chats
+
+The **Planner** is the workspace conversation about goals, priorities, decisions, and handoffs. Ask it to add a result, break down a card, explain what is waiting, or rerun a saved check. It can respond to new evidence and completed work as well as messages from you.
+
+A **worker** takes a task assigned to a role. The task includes the card, the brief, and a check. The built-in executor works in the workspace. If its check fails, the next attempt receives the failure output. When it passes, the Planner can review the evidence and continue with the next card.
+
+Use **New chat** when you want a separate conversation in the same workspace. Give it a name and choose a model. It starts from the workspace's latest commit and works on its own Git branch, so you can inspect what changed before bringing it back.
+
+### Decisions, documents, and tools
+
+**Decisions** are questions that need a person. They have a title, options, and space for a note. Answer in the Decisions page and the Planner can pick up the answer on its next turn. The choice is recorded so it can be read again later.
+
+**Documents** are the workspace's Markdown files for specs, plans, and research. **Code** shows repositories and commits. **Skills** shows the reusable instructions available in the workspace. In chat, expand a tool step to see what ran and its output.
+
+Open a reply's timestamp for the turn details. The board shows which tools belong to which step, how long they took, and any usage or request details that were captured. Availability depends on the provider. The tool list and the final reply are useful at different points. While work is running, the list tells you what's happening. After work stops, the reply explains the outcome.
+
+### Services
+
+A **service** is a long-running process such as a web app or an API. Declare its command and working directory, then use **Services** to open, restart, or inspect it. Service logs and a card's validation output answer different questions. The log tells you what the process reported. The check tells you whether it met the card's expectations.
 
 ## Quick start
 
-```sh
-git clone https://github.com/gberlian/apetown.git && cd apetown && bash install.sh
-```
+### macOS or Linux
 
-On Windows: `git clone https://github.com/gberlian/apetown.git; cd apetown; powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`.
-
-The board opens at `http://localhost:5195/board`. Choose **New project**, write the mission in one line, pick Claude or Codex (your own login), and the agent starts on the first card.
-
-## Install
-
-On macOS or Linux, with Git, Bash, curl, and unzip:
+You need Git, Bash, `curl`, and `unzip`. The installer uses Bun and sets up the local board.
 
 ```sh
-git clone https://github.com/gberlian/apetown.git
+git clone --branch master-4 https://github.com/gberlian/apetown.git
 cd apetown
 bash install.sh
 export PATH="$HOME/.arpe/bin:$PATH"
 ```
 
-The installer finds or downloads Bun and starts the local board, normally at `http://localhost:5195/board`. The `export` command makes `apetown` (and its short alias `arpe`) available in the current Bash or zsh session. A new terminal picks up the installed PATH entry.
+Run the `export` in your current terminal if `apetown` is unavailable after install. The executable is inside `~/.arpe/bin`. Open a new terminal to pick up a PATH entry installed in your shell profile.
 
-On Windows, with Git and PowerShell 5.1 or later:
+### Windows
+
+Use Git and PowerShell 5.1 or later.
 
 ```powershell
-git clone https://github.com/gberlian/apetown.git
+git clone --branch master-4 https://github.com/gberlian/apetown.git
 cd apetown
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Open a new terminal to use `apetown` (or the short alias `arpe`). Run `apetown board` to open the board later.
+Open a new terminal for the `apetown` command. `arpe` is also available as an alias on both platforms.
 
-The board has an **EN · RU** switch in its top bar.
+### Open a workspace
 
-## Commands
+1. Open the [local board](http://localhost:5195/board) or run `apetown board`.
+2. Use **New project** on the project list to create a workspace. Give it a name, mission, and purpose. For example, use “Publish one page that tells neighbors when our club meets and how to join.”
+3. Choose Claude or Codex, sign in with your own account if prompted, and pick the language for replies.
+4. Open the Planner chat and watch the first project appear. Read the first card's acceptance criteria. If there's a question for you, open **Decisions** and answer it there.
+5. When work comes back, open the card's proof and try the service it produced. Ask the Planner to adjust the work or run the check again if you need another pass.
+
+## A complete workflow
+
+Say you want a page for a club's weekly meetings. The Planner can turn that request into a project with a few concrete cards. Someone has to confirm the schedule and contact details, so those go into a decision. A worker can build the page once the answer is available. A check can confirm the page opens and shows the agreed day and join link. When the page passes, you can open it under **Services** and see the proof on the card.
+
+The same loop works for a running application. A useful card for a group voice assistant is “Wait for a pause before speaking.” Its acceptance criteria can say that the assistant listens for about a minute, contributes only at a lull, and yields if someone starts speaking again. The worker gets a specific behavior to implement. The board gets a test it can rerun after a change to the timing or microphone handling.
+
+### Follow a handoff
+
+1. Open the running card to see which worker took it and what its validator measures.
+2. Read the worker's tool steps or check output when you need to see where it got stuck.
+3. If it needs an answer, read the question and its choices in **Decisions**. Leave a note if the right answer depends on a detail the options miss.
+4. When the card passes, check the proof and open the service yourself. Use **Rerun validation** if you change the service or suspect a regression.
+
+The local board can continue work between your messages while it's running. A worker handoff or a saved answer can wake the Planner. Use the pause control in the chat pane when you want a workspace to wait for you.
+
+## Command reference
 
 ```sh
-apetown board                    # Open the local board
-apetown board pricing-page       # Open a project
-apetown new pricing-page "A pricing page for the product"
-apetown open pricing-page        # Open the board and start the configured agent
-apetown list                     # List local projects
-apetown stop pricing-page        # Stop that project's managed agent session
-apetown restore                  # Restart the board and resume active projects where supported
+apetown board
+apetown new club-page "A public information page for our club"
+apetown board club-page
+apetown open club-page
+apetown list
+apetown stop club-page
+apetown restore
 ```
 
-Every command also works as `arpe`. The default project root is `~/rays`. Projects created by the terminal command include a starter `GOALS.md` and resume note. Creating a project from the board starts it on the built-in agent.
+| Command | What it does |
+| --- | --- |
+| `apetown board` | Open the local board. |
+| `apetown new NAME "MISSION"` | Create a workspace folder with a starter plan. |
+| `apetown board NAME` | Open a specific workspace on the board. |
+| `apetown open NAME` | Open the workspace and start its configured agent. |
+| `apetown list` | List the local workspace folders. |
+| `apetown stop NAME` | Stop that workspace's managed agent session. |
+| `apetown restore` | Restart the board and resume active sessions where supported. |
 
-## Where project information lives
+## On-disk layout
 
-Apetown keeps the project in ordinary files. A project created with the CLI includes these starting points:
+`~/rays` is the default workspace root. You'll see `ray` in some filenames and installer options. The workspace is the folder the board opens, and its numbered projects are recorded as results in `GOALS.md`.
 
 ```text
-~/rays/pricing-page/
-├── GOALS.md          Vision, purpose, results, plans, and checks
-├── plans/            Resume context and project notes
-├── decisions/        Questions and saved answers
-├── insights/         Context worth retaining
-├── handoffs/         Work prepared for another agent
-└── docs/             Project documents and recorded changes
+~/rays/club-page/
+├── GOALS.md       Vision, purpose, projects, cards, and checks
+├── README.md      Context for people and agents opening the workspace
+├── plans/        Resume notes and work in progress
+├── decisions/    Questions and saved answers
+├── docs/         Workspace documents
+├── handoffs/     Work prepared for another agent
+├── insights/     Findings the workspace should retain
+└── .board/       Local tasks, chat state, services, and runtime records
 ```
 
-The actual files depend on how the project was created and what work has been recorded. The board reads this project context and presents it in the browser. Keep sensitive project information in locations appropriate for your environment before sharing a project or sending a handoff.
+The folders are created as they are needed. Work and commits can be reviewed with Git. Decide what you want in version control when you set up the workspace, especially for local service configuration and provider credentials.
 
-## Files and configuration
+## Configuration and maintenance
 
-The managed installation lives in `~/.arpe` and keeps the local board's settings and log. Project files live under the project root. The default board port is 5195.
+| Setting | Where to change it |
+| --- | --- |
+| Workspace root and board port | Pass `--root PATH` and `--port PORT` to `install.sh`, or `-Root` and `-Port` to `install.ps1`. |
+| Provider and workspace defaults | Open **Settings** in the board. |
+| Managed installation | Look under `~/.arpe` for settings, binaries, and the local board log. |
+| Open the browser automatically | Set `RAY_NO_BROWSER=1` when you want commands to print the board URL. |
 
-Use `--root PATH` and `--port PORT` when installing to choose a different project root or port. PowerShell uses `-Root` and `-Port`. Set `RAY_NO_BROWSER=1` when you want commands to print the board URL without opening a browser.
+An optional `features` object in `~/.arpe/settings.json` controls `serializedServices`, `adoptServiceOnExit`, `priorityChecks`, `settingsLanguage`, and `lightweightNotifications`. These are on by default. Add settings to the existing JSON object and restart the board for changes to take effect.
 
-### Board behavior settings
+### Troubleshooting
 
-A fresh board uses the following local improvements. They are enabled unless explicitly set to `false` in the optional `features` object in `~/.arpe/settings.json` (use the home directory selected by the installer on Windows). Add the object to the existing settings rather than replacing the file. Restart the board after changing these values; reinstalling preserves the object.
+| What you see | Where to look |
+| --- | --- |
+| `apetown` is missing in the terminal you used to install it. | Run the PATH export from the install steps, or open a new terminal. |
+| Neither provider is ready when you create a workspace. | Open **Sign in**, connect Claude or Codex, then check the provider again. |
+| A card has been sitting in Queued. | Open **Workers** to see which role can pick it up. Look in the Planner chat for a missing role or pending decision. |
+| Your local app doesn't load. | Check the command, port, and logs in **Services**, then rerun the card's validation. |
+| The default board port is in use. | Install with `--port PORT` on Bash or `-Port PORT` on PowerShell and use the URL the installer prints. |
 
-```json
-{
-  "features": {
-    "serializedServices": true,
-    "adoptServiceOnExit": true,
-    "priorityChecks": true,
-    "settingsLanguage": true,
-    "lightweightNotifications": true
-  }
-}
-```
-
-- Services reconcile one project at a time and coalesce overlapping requests. Crash retries recheck the declared port and adopt an identifiable existing listener rather than launching another copy. Declare only ports intended for board management: an adopted process is managed like a launched service. Port lookup uses the operating system's utilities (`netstat` on Windows, `lsof` on macOS/Linux, or `ss` on Linux if `lsof` is unavailable). An unknown listener is not adopted and retries retain their backoff. Turning off `adoptServiceOnExit` disables this extra retry check, not the existing startup adoption.
-- **Run check** has a separate single manual-check slot, so the two scheduled check slots do not block a new manual check. Requests for a check already pending join that check instead of executing it twice. The schedule and history format are unchanged.
-- The language control lives in Settings → Board (or the page's Settings dialog); English is the default. A page without a settings dialog keeps the header switch. Set `settingsLanguage` to `false` to retain both controls.
-- The notification bell loads pending decisions and decisions awaiting application for visible projects, refreshes once a minute while the page is visible, and preserves the last successful list on a temporary error. It no longer downloads all project details. Set `lightweightNotifications` to `false` to restore the older decisions, tasks, insights and replies menu.
-
-To uninstall while no managed agent session is running:
+Run the repository checks from the source checkout.
 
 ```sh
-bash install.sh --uninstall
+bun install --cwd board
+bun test board/src
+bash test/no-private.sh
 ```
 
-On Windows, run `.\install.ps1 -Uninstall`. Uninstall preserves project files. Adding `--purge` or `-Purge` permanently deletes the installer-created project root and its contents.
+To remove the managed installation, run `bash install.sh --uninstall` or `.\install.ps1 -Uninstall`. The standard uninstall preserves workspace folders. The installer help describes the separate purge option and what it deletes.
 
-Apetown is released under the MIT license.
+## License
+
+Apetown is released under the [MIT license](LICENSE).
