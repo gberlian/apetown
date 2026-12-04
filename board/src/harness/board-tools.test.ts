@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Confined, executeTool } from "./tool-execution.ts";
@@ -51,6 +51,23 @@ test("card_mark done needs proof and writes an indented proof line; card_list sh
   assert.match(list, /\[~\] Ship it/);
   assert.equal((list.match(/\[~\]/g) ?? []).length, 1);
   assert.equal((await p.call("card_mark", { result: 1, card: "Nope", mark: "open" })).isError, true);
+});
+
+test("planning a card with acceptance stores the criteria and the check scope", async () => {
+  const p = project();
+  try {
+    const criteria = "The README documents the start command.\nA fresh invocation returns HTTP 200.";
+    await p.call("card_acceptance", { result:1, card:"Build the tool", acceptance:criteria });
+    const plan = { title:"Implement startup", role:"dev", card:"Build the tool", message:"Implement startup", files:[], validate:"process.exit(1)" };
+    const missing = await p.call("plan_task", plan);
+    assert.equal(missing.isError, true);
+    assert.match(missing.content, /checks the card's acceptance criteria/);
+    const recorded = await p.call("plan_task", { ...plan, checks:"Reads the README and requests the started service." });
+    assert.equal(recorded.isError, undefined, recorded.content);
+    const task = JSON.parse(recorded.content);
+    assert.equal(task.acceptance, criteria);
+    assert.equal(task.checks, "Reads the README and requests the started service.");
+  } finally { rmSync(p.root, { recursive:true, force:true }); }
 });
 
 test("result_now replaces only that result's Now line", async () => {

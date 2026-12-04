@@ -17,7 +17,7 @@
     if (!nav) {
       nav = document.createElement("nav");
       nav.className = "top arpe-top";
-      nav.innerHTML = '<a href="/board">Projects</a><a href="/board/decisions">Decisions</a><a href="/board/docs">Documents</a>' +
+      nav.innerHTML = '<a href="/board">Projects</a>' +
         '<a href="/board/stats">Statistics</a><span class="grow"></span><a href="/board/sharing">Sharing</a>';
       document.body.insertBefore(nav, document.body.firstChild);
       var cur = nav.querySelector('a[href="' + (page === "list" ? "/board" : P) + '"]');
@@ -25,7 +25,7 @@
     }
     nav.classList.add("arpe-nav");
 
-    if (!nav.querySelector(".arpe-lead")) {
+    if (!nav.matches(".project-top") && !nav.querySelector(".arpe-lead")) {
       var chev = function (d) {
         return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="' + d + '"/></svg>';
       };

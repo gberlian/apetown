@@ -3,24 +3,39 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { ensurePort } from "./project-port.ts";
-import { servicesStatus, type ServiceManager } from "./services.ts";
+import { readSpecs, readState, serviceLogs, servicesStatus, type ServiceManager } from "./services.ts";
+import { bgrunLogs, projectServices } from "./services-tab.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-export const SERVICES_ROUTE = /^\/api\/rays\/([\w.-]+)\/services(?:\/([\w.-]+)\/(start|stop|restart))?$/;
+export const SERVICES_ROUTE = /^\/api\/rays\/([\w.-]+)\/services(?:\/([a-z0-9][\w.-]*)\/(start|stop|restart|logs))?$/i;
 
 export async function handleServicesApi(req: Request, raysRoot: string, manager: ServiceManager | null, owner: () => boolean): Promise<Response | null> {
-  const m = new URL(req.url).pathname.match(SERVICES_ROUTE);
+  const url = new URL(req.url);
+  const m = url.pathname.match(SERVICES_ROUTE);
   if (!m) return null;
   const [, ray, name, action] = m;
   const dir = path.join(raysRoot, ray!);
   if (!existsSync(dir)) return json({ error: "no such project" }, 404);
+  if (action === "logs" && req.method === "GET") {
+    const stream = url.searchParams.get("stream") ?? "history";
+    if (stream !== "history" && stream !== "stdout" && stream !== "stderr") return json({ error: "Unknown log stream." }, 400);
+    try {
+      if (readSpecs(dir).some(s => s.name === name)) {
+        const notice = stream !== "history" && !readState(dir, name!)?.separateLogs
+          ? "Open History for output captured before separate streams were enabled." : undefined;
+        return json({ output: serviceLogs(dir, name!, stream).join("\n"), notice });
+      }
+      if (!projectServices(raysRoot, ray!).some(s => s.name === name)) return json({ error: "Service not found." }, 404);
+      return json({ output: await bgrunLogs(name!, stream) });
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "Could not read logs." }, 500); }
+  }
   if (!action && req.method === "GET") {
     try {
       const s = await servicesStatus(dir, 20);
       return json({ ray, port: s.port ?? (ensurePort(dir)), services: s.services });
     } catch (e) { return json({ error: e instanceof Error ? e.message : String(e) }, 400); }
   }
-  if (action && req.method === "POST") {
+  if (action && action !== "logs" && req.method === "POST") {
     if (!owner()) return json({ error: "owner only" }, 403);
     if (!manager) return json({ error: "services are not run by this board process" }, 503);
     try {

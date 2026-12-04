@@ -127,10 +127,12 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     return html(projectPage(ray, decisions.issueToken()));
   }
   // Owner 2 Dec: the shared places open as board-wide pages; the switcher keeps the project the owner came from.
-  const place = /^\/board\/(skills|workers|code|services)$/.exec(p);
+  const place = /^\/board\/(skills|workers|code|services|docs|decisions|settings)$/.exec(p);
   if (place && req.method === "GET") {
-    const rays = projectRays(config.raysRoot), from = url.searchParams.get("p") ?? "";
-    const ray = validRayName(from) && rays.includes(from) ? from : rays.includes("coordinator") ? "coordinator" : rays[0];
+    const library = place[1] === "docs" || place[1] === "decisions";
+    const rays = projectRays(config.raysRoot);
+    const from = url.searchParams.get("p") ?? (library ? url.searchParams.get("project") ?? url.searchParams.get("ray") : null) ?? "";
+    const ray = validRayName(from) && rays.includes(from) ? from : library ? undefined : rays.includes("coordinator") ? "coordinator" : rays[0];
     if (!ray) return Response.redirect(new URL("/board/projects", url).toString(), 302);
     return html(projectPage(ray, decisions.issueToken(), place[1]));
   }
@@ -234,7 +236,11 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     const id = url.searchParams.get("id") ?? "";
     const item = decisions.list([ray], [id]).find(x => x.ray === ray && x.id === id);
     if (!item?.decision) return json({error:"decision not found"},404);
-    if (url.searchParams.get("format") === "json") return json(item);
+    if (url.searchParams.get("format") === "json") {
+      const response = json(item);
+      if (canEdit) response.headers.set("x-decision-token", decisions.issueToken());
+      return response;
+    }
     const d = item.decision;
     const esc = (v: string) => v.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
     const imageUrl = (img: string) => `/api/board/project/${encodeURIComponent(ray)}/decision-image?path=${encodeURIComponent(img)}`;

@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "jsx-ai": "^0.22.0"
+    "jsx-ai": "^0.22.0",
+    "markdown-it": "^15.0.3",
+    "puppeteer-core": "^26.0.0"
   }
 }

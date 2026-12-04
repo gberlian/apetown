@@ -25,9 +25,9 @@ function mdFiles(base: string, rel: string, kind: DocKind, out: Found[], dirs: s
   try { dirs.push(rel + ":" + statSync(abs).mtimeMs); } catch {}
   for (const e of entries) {
     if (e.name.startsWith(".")) continue;
-    const childRel = rel + "/" + e.name;
+    const childRel = rel === "." ? e.name : rel + "/" + e.name;
     if (e.isDirectory()) { if (deep && !skip.has(childRel)) mdFiles(base, childRel, kind, out, dirs, deep, skip, depth + 1); continue; }
-    if (!e.isFile() || !/\.md$/i.test(e.name) || /^README/i.test(e.name)) continue;
+    if (!e.isFile() || !/\.md$/i.test(e.name) || /^README/i.test(e.name) || (rel === "." && /^GOALS\.md$/i.test(e.name))) continue;
     try { const st = statSync(path.join(abs, e.name)); out.push({ rel: childRel, abs: path.join(abs, e.name), kind, mtime: st.mtimeMs, size: st.size }); } catch {}
   }
 }
@@ -54,6 +54,7 @@ export function docsList(root: string, ray: string, now = Date.now()): DocItem[]
   if (!RAY.test(ray)) return [];
   const base = path.join(root, ray);
   const found: Found[] = [], dirs: string[] = [];
+  mdFiles(base, ".", "document", found, dirs, false, new Set());
   mdFiles(base, "docs", "document", found, dirs, true, new Set(["docs/changes", "docs/reference", "docs/internal"]));
   mdFiles(base, "docs/changes", "note", found, dirs, false, new Set());
   mdFiles(base, "docs/changes/chat", "note", found, dirs, false, new Set());

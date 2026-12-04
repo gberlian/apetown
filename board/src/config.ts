@@ -3,7 +3,7 @@ import path from 'node:path';
 import { homedir } from 'node:os';
 import { existsSync, readFileSync } from 'node:fs';
 export const home = () => path.resolve(process.env.HOME || process.env.USERPROFILE || homedir());
-export const installDir = () => path.join(home(), '.arpe');
+export const installDir = () => process.env.APETOWN_TEST_DIR || path.join(home(), '.arpe');
 export const loopback = 'localhost';
 export type BoardFeatures = { serializedServices: boolean; adoptServiceOnExit: boolean; priorityChecks: boolean; settingsLanguage: boolean; lightweightNotifications: boolean };
 export function boardFeatures(value?: Partial<BoardFeatures>): BoardFeatures {

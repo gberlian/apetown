@@ -1,15 +1,16 @@
 /** The board chat for a harness project: turns.jsonl as chat turns, plus the inbox items still waiting. */
 import { existsSync, readFileSync } from "node:fs";
+import { listTasks } from "./tasks.ts";
 import { costLine, turnUsd } from "./prices.ts";
-import { inflight, pending } from "./inbox.ts";
-import { isRunning, runningStarted, pausedFile, turnsFile } from "./runner.tsx";
+import { inflightToolsFile, queued, readInflight } from "./inbox.ts";
+import { isRunning, runningStarted, pausedFile, turnsFile, type LiveTurnTools } from "./runner.tsx";
 import { readConfig } from "./provider.ts";
 import path from "node:path";
 
 type ChatTurn = { role: "owner" | "session" | "peer"; at: string; text: string; from?: string; source?: string;
-  costLine?: string;
-  tools?: ChatTool[]; steps?: ChatStep[]; facts?: ChatFact[] };
-type ChatTool = { name: string; tool?: string; description: string; ok: boolean; input?: unknown; result?: string; status?: string; startedAt?: string; durationMs?: number | null };
+  costLine?: string; turnId?: string; provider?: string;
+  tools?: ChatTool[]; steps?: ChatStep[]; facts?: ChatFact[]; live?: boolean };
+type ChatTool = { name: string; tool?: string; description: string; ok: boolean | null; input?: unknown; result?: string; status?: string; startedAt?: string; endedAt?: string; durationMs?: number | null };
 /** Owner 1 Dec "step 1, 4 at once ... should be designed as a tree": a turn's tools come grouped by model step
  * (turn.steps); turn.tools stays the flat list for older readers. */
 export type ChatStep = { index: number; ms: number | null; tools: ChatTool[]; usage?: { input: number; cached: number; output: number } };
@@ -22,7 +23,7 @@ export function stripFooter(answer: string): string {
   return String(answer ?? "").split(/\r?\n/).filter((l) => !/^\s*(\*\*)?(Cards|Decisions for you)(\*\*)?\s*:/i.test(l)).join("\n").trim();
 }
 
-export function turnFacts(tools: readonly { tool?: string; ok: boolean; input?: unknown; result?: string }[]): ChatFact[] {
+export function turnFacts(tools: readonly { tool?: string; ok: boolean | null; input?: unknown; result?: string }[]): ChatFact[] {
   const out: ChatFact[] = []; let goals = false;
   const short = (v: unknown, n = 70) => { const s = String(v ?? "").replace(/\s+/g, " ").trim().replace(/^\*\s*/, ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
   for (const x of tools) {
@@ -52,7 +53,8 @@ export function splitMessage(message: string): { text: string; events: ChatEvent
     const lines = sec.split(/\r?\n/), head = lines[0]!.trim(), body = lines.slice(1);
     if (head === "From the owner") {
       const filled = body.filter((l) => l.trim());
-      owner.push(filled.length && filled.every((l) => stamp.test(l)) ? filled.map((l) => l.replace(stamp, "")).join("\n\n") : body.join("\n").trim());
+      if (filled.length && filled.every(l => stamp.test(l))) owner.push(...filled.map(l => l.replace(stamp, "")));
+      else owner.push(body.join("\n").trim());
     } else if (head === "Since the last turn") {
       for (const l of body) {
         const m = /^- \d{4}-\d{2}-\d{2} \d{2}:\d{2} ([\w-]+)(?: \(([^)]*)\))?: ?(.*)$/.exec(l); if (!m) continue;
@@ -64,7 +66,11 @@ export function splitMessage(message: string): { text: string; events: ChatEvent
     } else owner.push(("## " + sec).trim());
   }
   if (!sections.length && message) owner.push(message);
-  return { text: owner.join("\n\n").trim(), events };
+  const startup = /^start: (?:the board is empty; its vision and purpose are set\. Add result 1 with one result_add call|read your README and GOALS\. GOALS holds only the owner’s vision|read your README and GOALS, then begin the \[~\] card)/;
+  return {
+    text: owner.filter(text => !startup.test(text)).join("\n\n").trim(),
+    events: events.filter(event => event.kind !== "start"),
+  };
 }
 
 /** Owner 1 Dec "why dont we have title for tools", 2 Dec "each one should have title generated to explain what it does":
@@ -129,6 +135,7 @@ function derivedTitle(name: string, a: any): string {
     case "card_mark": return (mark === "done" || mark === "x" ? "Mark done" : mark === "running" || mark === "~" ? "Start" : "Reopen") + (a.card ? ": " + cut(a.card) : " a card");
     case "card_list": return a.result ? "Read the cards of result " + a.result : "Read all cards";
     case "result_add": return "Add result" + (a.title ? ": " + cut(a.title) : "");
+    case "validate_task": return "Rerun task validation";
     case "result_now": return "Update where result " + (a.result ?? "") + " stands";
     case "ask_decision": return "Ask you" + (a.title ? ": " + cut(a.title) : " a decision");
     case "decision_answer_read": return "Read your answer" + (a.id ? " to " + cut(a.id, 40) : "");
@@ -146,44 +153,76 @@ function derivedTitle(name: string, a: any): string {
   }
 }
 
+function chatTool(x: LiveTurnTools["steps"][number]["tools"][number], at: string): ChatTool {
+  const start = x.startedMs == null ? null : Date.parse(at) + x.startedMs;
+  let input: unknown;
+  try { input = JSON.parse(x.args); } catch { input = x.args ?? null; }
+  return {
+    name: toolTitle(x.name, String(x.args ?? ""), x.title), tool: x.name,
+    ok: x.pending ? null : !x.error, input, durationMs: x.ms ?? null,
+    ...(start != null && Number.isFinite(start) ? { startedAt: new Date(start).toISOString(),
+      ...(x.ms != null ? { endedAt: new Date(start + x.ms).toISOString() } : {}) } : {}),
+    result: typeof x.out === "string" ? x.out : x.pending ? undefined : "(output not recorded)",
+    status: x.pending ? "running" : x.error ? "error" : "success",
+    description: x.ms != null ? `${x.ms} ms` : "",
+  };
+}
+export function readLiveTools(root: string, ray: string, pid: number): LiveTurnTools | null {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return null;
+  try { return JSON.parse(readFileSync(inflightToolsFile(root, ray, pid), "utf8")); } catch { return null; }
+}
+
 export function harnessChat(raysRoot: string, ray: string, limit = 200) {
   const turns: ChatTurn[] = [];
   const f = turnsFile(raysRoot, ray);
   const rows = existsSync(f) ? readFileSync(f, "utf8").split(/\r?\n/).filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : [];
   for (const t of rows) {
+    if (t.error || t.reason === "error") continue;
     const input = splitMessage(t.message);
-    turns.push({ role: "owner", at: t.at, text: input.text, events: input.events } as any);
-    let stepAt = Date.parse(t.at);
+    if (input.text || input.events.length) turns.push({ role: "owner", at: t.at, turnId: t.at, provider: t.provider, text: input.text, events: input.events });
     const steps: ChatStep[] = (t.steps ?? []).map((s: any, si: number) => {
-      const at = new Date(stepAt).toISOString(); stepAt += s.ms ?? 0;
-      return { index: s.index ?? si, ms: s.ms ?? null, tools: (s.tools ?? []).map((x: any): ChatTool => ({ name: toolTitle(x.name, String(x.args ?? ""), x.title), tool: x.name, ok: !x.error,
-        input: (() => { try { return JSON.parse(x.args); } catch { return x.args ?? null; } })(), startedAt: at, durationMs: x.ms ?? null,
-        result: typeof x.out === "string" ? x.out : "(output not kept for turns before 1 Dec 17:45)", status: x.error ? "error" : "success",
-        description: x.ms != null ? `${x.ms} ms` : "" })),
+      return { index: s.index ?? si, ms: s.ms ?? null, tools: (s.tools ?? []).map((tool: LiveTurnTools["steps"][number]["tools"][number]) => chatTool(tool, t.at)),
         ...(s.usage && typeof s.usage === "object" ? { usage: { input: Number(s.usage.input) || 0, cached: Number(s.usage.cached) || 0, output: Number(s.usage.output) || 0 } } : {}) };
     });
     const tools = steps.flatMap((s) => s.tools);
-    turns.push({ role: "session", at: new Date(Date.parse(t.at) + (t.ms ?? 0)).toISOString(), tools, steps, facts: turnFacts(tools),
+    turns.push({ role: "session", at: new Date(Date.parse(t.at) + (t.ms ?? 0)).toISOString(), tools, steps, turnId: t.at, provider: t.provider, facts: turnFacts(tools),
       text: t.error ? `The turn failed: ${t.error}` : (stripFooter(t.answer) || `(no answer; stopped: ${t.reason})`), costLine: costLine(t) });
   }
   // The owner's words stay in view while the turn that took them runs (a stranger lost sight of their message, 1 Dec).
-  for (const i of inflight(raysRoot, ray)) if (i.kind === "owner") turns.push({ role: "owner", from: i.kind, at: i.at, text: i.text, source: "the agent is working on it" });
-  for (const i of pending(raysRoot, ray)) turns.push({ role: i.kind === "owner" ? "owner" : "peer", from: i.kind, at: i.at, text: i.text, source: "queued for the next turn" });
+  const active = readInflight(raysRoot, ray);
+  for (const i of active?.items ?? []) if (i.kind === "owner") turns.push({ role: "owner", from: i.kind, at: i.at, text: i.text ?? "", source: "the agent is working on it" });
+  const live = active && readLiveTools(raysRoot, ray, active.pid);
+  if (live && isRunning(ray) && !rows.some(t => t.at === live.at)) {
+    const steps = live.steps.filter(Boolean).map(step => ({
+      index: step.index, ms: null, tools: step.tools.map(tool => chatTool(tool, live.at)),
+    }));
+    const tools = steps.flatMap(step => step.tools);
+    if (tools.length) turns.push({ role: "session", at: live.at, text: "", live: true, provider: live.provider, steps, tools });
+  }
+  for (const i of queued(raysRoot, ray)) if (i.kind !== "start") turns.push({ role: i.kind === "owner" ? "owner" : "peer", from: i.kind, at: i.at, text: i.text, source: i.notBefore && Date.parse(i.notBefore) > Date.now() ? "retry scheduled" : "queued for the next turn" });
   const shown = turns.slice(-limit);
   const running = isRunning(ray);
   // Owner 1 Dec: the context figures and the wake-up countdown with Pause sit above the input for harness projects too.
-  const last = rows.at(-1), u = last?.usage ?? {};
+  const last = rows.at(-1);
   const today = new Date().toISOString().slice(0, 10);
-  const todayTokens = rows.filter((t) => String(t.at).startsWith(today)).reduce((a, t) => a + (t.usage?.inputTokens ?? 0) + (t.usage?.cacheReadTokens ?? 0) + (t.usage?.cacheWriteTokens ?? 0) + (t.usage?.outputTokens ?? 0), 0);
-  const lastCtx = [...(last?.steps ?? [])].reverse().find((st: any) => st.ctx)?.ctx;
-  const priced = rows.filter((t) => String(t.at).startsWith(today)).map((t) => turnUsd({ ...t, provider: t.provider ?? readConfig(raysRoot, ray)?.provider }));
-  const todayUsd = priced.length && priced.every((x) => x !== null) ? priced.reduce((a: number, x) => a + (x ?? 0), 0) : priced.length ? null : 0;
-  const usage = last ? { todayUsd, subscription: readConfig(raysRoot, ray)?.auth !== "apikey", contextTokens: lastCtx ?? Math.round(((u.inputTokens ?? 0) + (u.cacheReadTokens ?? 0) + (u.cacheWriteTokens ?? 0)) / Math.max(1, (last.steps ?? []).length)), todayTokens } : null;
+  const todayRows = rows.filter(t => String(t.at).startsWith(today));
+  const inputTokens = (t: any) => (t.usage?.inputTokens ?? 0) +
+    (t.provider === "codex" ? 0 : (t.usage?.cacheReadTokens ?? 0) + (t.usage?.cacheWriteTokens ?? 0));
+  const todayTokens = todayRows.reduce((a, t) => a + inputTokens(t) + (t.usage?.outputTokens ?? 0), 0);
+  const lastCtx = last?.provider === "codex" ? null :
+    [...(last?.steps ?? [])].reverse().find((st: any) => st.ctx)?.ctx ??
+      (last ? Math.round(inputTokens(last) / Math.max(1, (last.steps ?? []).length)) : null);
+  const priced = todayRows.map(t => turnUsd({ ...t, provider: t.provider ?? readConfig(raysRoot, ray)?.provider }));
+  const todayUsd = priced.length && priced.every(x => x !== null) ? priced.reduce((a: number, x) => a + (x ?? 0), 0) : priced.length ? null : 0;
+  const usage = last ? { todayUsd, subscription: readConfig(raysRoot, ray)?.auth !== "apikey", contextTokens: lastCtx, todayTokens } : null;
   const cfg = readConfig(raysRoot, ray), paused = existsSync(pausedFile(raysRoot, ray));
   let lastWake = 0; try { lastWake = JSON.parse(readFileSync(path.join(path.dirname(f), "seen.json"), "utf8")).lastWake ?? 0; } catch {}
   const wakeMs = (cfg?.wakeMinutes ?? 60) * 60_000, since = last ? new Date(Date.parse(last.at) + (last.ms ?? 0)).toISOString() : undefined;
   const started = runningStarted(ray);
+  const activeTask = !running ? listTasks(raysRoot, ray).find(t => ["running", "validating", "fixing"].includes(t.status)) : undefined;
   const activity = running ? { state: "running", text: "working on a turn", since: started ? new Date(started).toISOString() : undefined }
+    : activeTask ? { state: "worker", paused, title: activeTask.title, status: activeTask.status,
+      taskId: activeTask.id, attempt: activeTask.attempts.length, maxAttempts: activeTask.maxAttempts }
     : { state: "idle", paused, since, wakeAt: wakeMs > 0 && lastWake ? lastWake + wakeMs : undefined };
   return { ray, turns: shown, start: turns.length - shown.length, end: turns.length, total: turns.length, before: null,
     session: "harness", activity, usage, harness: true };

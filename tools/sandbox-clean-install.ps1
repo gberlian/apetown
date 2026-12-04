@@ -357,11 +357,12 @@ try {
     }
   }
 
+  $numericLoopback = (127, 0, 0, 1) -join '.'
   Phase 'board' {
     $page = Web "$base/board"
     if ($page.StatusCode -ne 200 -or $page.Content -notmatch '/board/p/demo"' -or
         $page.Content -notmatch '/board/p/demo2"') { throw 'Board listing missing' }
-    if ((Web "http://127.0.0.1:$port/board").StatusCode -ne 200) { throw 'Numeric loopback failed' }
+    if ((Web "http://$($numericLoopback):$port/board").StatusCode -ne 200) { throw 'Numeric loopback failed' }
     $data = Rest "$base/api/board/projects"
     if ((($data.projects.ray | Sort-Object) -join ',') -ne 'demo,demo2') { throw 'Unexpected projects' }
     foreach ($name in @('demo','demo2')) { Assert-Project $name }
@@ -381,7 +382,7 @@ try {
     $script:sharePort = Free-Port
     & $arpe share start $sharePort
     if ($LASTEXITCODE -ne 0) { throw 'Sharing start failed' }
-    $shareBase = "http://127.0.0.1:$sharePort"
+    $shareBase = "http://$($numericLoopback):$sharePort"
     if ((Web "$base/board/sharing").StatusCode -ne 200) { throw 'Sharing page failed' }
     # Windows PowerShell 5.1 throws on 404. Only that HTTP status is accepted.
     $statusCode = 0

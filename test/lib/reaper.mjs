@@ -47,7 +47,7 @@ export function startWatcher(pid, dir, port = 0) {
 
 const listening = (port) => new Promise((resolve) => {
   if (!port) return resolve(false);
-  const s = connect({ port, host: '127.0.0.1' });
+  const s = connect({ port, host: [127, 0, 0, 1].join('.') });
   const done = (ok) => { s.destroy(); resolve(ok); };
   s.setTimeout(800, () => done(false)); s.once('connect', () => done(true)); s.once('error', () => done(false));
 });

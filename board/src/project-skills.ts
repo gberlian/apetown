@@ -69,13 +69,18 @@ const bools = (v: unknown): Record<string, boolean> => {
   return out;
 };
 
+function workspaceSettingsEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const root = env.APETOWN_WORKSPACE_ROOT;
+  return root ? { ...env, RAY_SETTINGS: path.join(root, ".board", "defaults.json") } : env;
+}
+
 export function skillDefaults(env = process.env): Record<string, boolean> {
-  const s = readSettings(env) as any;
+  const s = readSettings(workspaceSettingsEnv(env)) as any;
   if (s && s.skillDefaults) return bools(s.skillDefaults);
   return Object.fromEntries([...SEED_SKILLS, ...folderSkills(skillsDir(env)).map((s) => s.name)].map((n) => [n, true]));
 }
 export function roleDefaults(env = process.env): Record<string, RoleDefault> {
-  const s = readSettings(env) as any, out: Record<string, RoleDefault> = {};
+  const s = readSettings(workspaceSettingsEnv(env)) as any, out: Record<string, RoleDefault> = {};
   const raw = s?.roleDefaults && typeof s.roleDefaults === "object" ? s.roleDefaults : null;
   if (raw) for (const [role, v] of Object.entries(raw as Record<string, any>)) {
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(role) || !v) continue;
@@ -90,7 +95,7 @@ export function newProjectRoles(env = process.env): Record<string, RoleSpec | { 
   return Object.fromEntries(Object.entries(roleDefaults(env)).map(([r, d]) => [r, d.provider === "chatgpt" ? { provider: "chatgpt" as const } : { provider: d.provider, model: d.model.replace(/^codex:/, "") }]));
 }
 export function writeDefaults(patch: { skills?: unknown; roles?: unknown }, env = process.env): void {
-  const file = settingsFile(env), cur = (readSettings(env) ?? {}) as any;
+  const file = settingsFile(workspaceSettingsEnv(env)), cur = (readSettings(workspaceSettingsEnv(env)) ?? {}) as any;
   const next = { ...cur };
   if (patch.skills !== undefined) next.skillDefaults = { ...skillDefaults(env), ...bools(patch.skills) };
   if (patch.roles !== undefined) {

@@ -1,9 +1,8 @@
 /** The harness tools (SPEC "Tools"): confined to the project folder and the repos its README lists. */
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { CanonicalToolCall } from "jsx-ai";
-import { createTask, applyTask, listTasks, readTask } from "./tasks.ts";
+import { createTask, applyTask, listTasks, readTask, spawnAsync } from "./tasks.ts";
 import { runValidation } from "./executor.ts";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
@@ -17,8 +16,9 @@ export async function precheck(raysRoot: string, ray: string, validate: string, 
   finally { rmSync(dir, { recursive: true, force: true }); }
 }
 import { projectDirs } from "../repos-tab.ts";
-import { askDecision, cardAdd, resultAdd, cardList, cardMark, decisionAnswerRead, insightWrite, noteToProject, resultNow, rpmReport, scratchDir, statusWrite } from "./board-tools.ts";
-import { imageAttachment, jobStatus, pageTarget, runBackground, screenshot, webFetch } from "./extra-tools.ts";
+import { askDecision, cardAcceptance, cardAdd, resultAdd, cardList, cardMark, decisionAnswerRead, insightWrite, noteToProject, resultNow, rpmReport, resolveTaskCard, scratchDir, statusWrite } from "./board-tools.ts";
+import { imageAttachment, pageTarget, screenshot, webFetch } from "./extra-tools.ts";
+import { jobStatus, runBackground, type JobOwner } from "./background-jobs.ts";
 import type { MessageAttachment } from "jsx-ai";
 import { serviceAdd, serviceRestart, statusText } from "./service-tools.ts";
 import { skillRead } from "./skills.ts";
@@ -30,7 +30,11 @@ export class Confined {
   readonly roots: string[];
   readonly raysRoot: string;
   readonly ray: string;
-  constructor(raysRoot: string, ray: string) { this.raysRoot = raysRoot; this.ray = ray; this.roots = projectDirs(raysRoot, ray); }
+  constructor(raysRoot: string, ray: string, readonly jobOwner?: JobOwner, roots = projectDirs(raysRoot, ray)) {
+    this.raysRoot = raysRoot;
+    this.ray = ray;
+    this.roots = roots;
+  }
   resolve(p: string): string {
     const abs = path.resolve(path.isAbsolute(p) ? p : path.join(this.roots[0]!, p));
     const low = abs.toLowerCase();
@@ -39,20 +43,14 @@ export class Confined {
   }
 }
 
-function runCommand(command: string, cwd: string, timeoutMs = 120_000): Promise<string> {
-  return new Promise((resolve) => {
-    const shell = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
-    // The harness's own jsx-ai settings (relay, login, cache) must not leak into the commands it runs: the jsx-ai
-    // project's tests failed 8 of 192 under them (30 Nov, found by the harness itself).
-    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_")));
-    const p = spawn(existsSync(shell) || process.platform !== "win32" ? shell : "bash", ["-lc", command], { cwd, windowsHide: true, env });
-    let out = "";
-    const add = (b: Buffer) => { out += b.toString("utf8"); if (out.length > OUT_MAX * 4) out = out.slice(-OUT_MAX * 2); };
-    p.stdout.on("data", add); p.stderr.on("data", add);
-    const timer = setTimeout(() => { p.kill(); out += "\n(timed out)"; }, timeoutMs);
-    p.on("close", (code) => { clearTimeout(timer); resolve(`exit ${code}\n${tail(out)}`); });
-    p.on("error", (e) => { clearTimeout(timer); resolve(`failed to start: ${e.message}`); });
-  });
+async function runCommand(command: string, cwd: string, signal?: AbortSignal): Promise<ToolOutput> {
+  const gitBash = "C:/Program Files/Git/bin/bash.exe";
+  const shell = process.platform === "win32" && existsSync(gitBash) ? gitBash : "bash";
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_")));
+  const { status, stdout, stderr, error } = await spawnAsync(shell, ["-lc", command], { cwd, env, timeout: 120_000, max: OUT_MAX * 4, signal });
+  const code = error?.message.endsWith(" timed out") ? 124 : status ?? 1;
+  const detail = tail(stdout + stderr);
+  return { content: [`exit ${code}`, detail, error?.message].filter(Boolean).join("\n"), ...(code !== 0 ? { isError: true } : {}) };
 }
 
 const isGoals = (root: string, f: string) => path.resolve(f).toLowerCase() === path.join(root, "GOALS.md").toLowerCase();
@@ -66,11 +64,12 @@ function guardBoardFile(root: string, f: string): void {
   if (tool) throw new Error(`${rel} is a board file: use ${tool} instead of editing it by hand`);
 }
 
-export async function executeTool(c: Confined, call: CanonicalToolCall): Promise<ToolOutput> {
+export async function executeTool(c: Confined, call: CanonicalToolCall, signal?: AbortSignal): Promise<ToolOutput> {
   const a = call.args as Record<string, unknown>;
   const root = c.roots[0]!;
   try {
     switch (call.name) {
+      case "card_acceptance": return { content: await cardAcceptance(root, a as Parameters<typeof cardAcceptance>[1]) };
       case "card_add": return { content: await cardAdd(root, a as any) };
       case "result_add": return { content: await resultAdd(root, a as any) };
       case "card_mark": return { content: await cardMark(root, a as any) };
@@ -92,22 +91,34 @@ export async function executeTool(c: Confined, call: CanonicalToolCall): Promise
       case "service_restart": return { content: await serviceRestart(c.raysRoot, c.ray, a.name) };
       case "service_status": return { content: await statusText(root, a.name ? String(a.name) : undefined, Math.min(Math.max(Number(a.lines ?? 20) || 20, 1), 200)) };
       case "skill_read": return { content: skillRead(root, String(a.name ?? ""), undefined, a.file ? String(a.file) : undefined) };
-      case "run_background": return { content: runBackground(root, String(a.command ?? ""), c.resolve(String(a.cwd ?? root))) };
+      case "run_background": return { content: runBackground(root, String(a.command ?? ""), c.resolve(String(a.cwd ?? root)), c.jobOwner) };
       case "job_status": return { content: jobStatus(root, a.id, a.lines) };
+      case "validate_task": {
+        const { recheckTask } = await import("./executor.ts");
+        const result = await recheckTask(c.raysRoot, c.ray, String(a.id ?? ""));
+        return { content: JSON.stringify(result), isError: result.exit !== 0 };
+      }
       case "plan_task": {
         // Demo fleet 2 Dec: a planner planned the same task twice (one turn apart) and the role built it twice.
         const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
         const twin = listTasks(c.raysRoot, c.ray).find((t) => ["planned", "running", "validating", "fixing"].includes(t.status) && norm(t.title) === norm(a.title));
         if (twin) return { content: `not planned: task ${twin.id} "${twin.title}" is already ${twin.status}; it wakes you when it passes or fails`, isError: true };
+        const { card } = resolveTaskCard(root, String(a.card ?? ""));
+        const checks = typeof a.checks === "string" ? a.checks.trim() : "";
+        if (checks.length > 2000) return { content: "Describe the checks in 2000 characters or less.", isError: true };
+        if (card.acceptance && !checks) return { content: "Describe how validate.ts checks the card's acceptance criteria:\n" + card.acceptance, isError: true };
         // Owner 1 Dec "check the check": validate.ts must fail before any work, or the task or the check is wrong.
         if (typeof a.validate === "string" && a.validate.trim()) {
           const pre = await precheck(c.raysRoot, c.ray, a.validate);
           if (pre.exit === 0) return { content: `not planned: the check already passes, so the task or the check is wrong. validate.ts exited 0 before any work was done:
 ${pre.output.slice(-2000)}`, isError: true };
-          const t = createTask(c.raysRoot,c.ray,{title:a.title,role:a.role,card:a.card,message:a.message,files:typeof a.files === "string" ? JSON.parse(a.files) : a.files,validate:a.validate,precheck:{at:pre.at,exit:pre.exit,ms:pre.ms,output:pre.output},...(a.order !== undefined && a.order !== "" ? {order:Number(a.order)} : {})} as any);
+          if (pre.exit !== 1 || /^(?:CANNOT CHECK:|error:|SyntaxError:)/im.test(pre.output)) {
+            return { content: "not planned: validate.ts could not run. Fix the check and submit it again:\n" + pre.output.slice(-2000), isError: true };
+          }
+          const t = createTask(c.raysRoot,c.ray,{title:a.title,role:a.role,card:a.card,acceptance:card.acceptance,checks,message:a.message,files:typeof a.files === "string" ? JSON.parse(a.files) : a.files,validate:a.validate,precheck:{at:pre.at,exit:pre.exit,ms:pre.ms,output:pre.output},...(a.order !== undefined && a.order !== "" ? {order:Number(a.order)} : {})} as any);
           return { content: JSON.stringify({ ...t, precheck: `validate.ts fails before the work, as it should (exit ${pre.exit})` }) };
         }
-        return {content: JSON.stringify(createTask(c.raysRoot,c.ray,{title:a.title,role:a.role,card:a.card,message:a.message,files:typeof a.files === "string" ? JSON.parse(a.files) : a.files,validate:a.validate} as any))};
+        return {content: JSON.stringify(createTask(c.raysRoot,c.ray,{title:a.title,role:a.role,card:a.card,acceptance:card.acceptance,checks,message:a.message,files:typeof a.files === "string" ? JSON.parse(a.files) : a.files,validate:a.validate} as any))};
       }
       case "apply_task": {
         // 1 Dec: a wake turn applied four tasks still running; a task that is not done is refused without side effects.
@@ -146,7 +157,7 @@ ${pre.output.slice(-2000)}`, isError: true };
       }
       case "run": {
         const cwd = c.resolve(String(a.cwd ?? c.roots[0]));
-        return { content: await runCommand(String(a.command ?? ""), cwd) };
+        return runCommand(String(a.command ?? ""), cwd, signal);
       }
       default: return { content: `unknown tool ${call.name}`, isError: true };
     }

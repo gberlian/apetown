@@ -5,7 +5,7 @@ import { parseGoals } from "./goals.ts";
 import { parseAssignment } from "./pickup.ts";
 
 export type Mark = " " | "x" | "~";
-export type Step = { index: number; mark: Mark; must: boolean; text: string; who: string | null; dur: string | null; owners: string[]; duration: string | null; shared: boolean; raw: string; proof?: string; proofs: string[]; decision?: string };
+export type Step = { index: number; mark: Mark; must: boolean; text: string; who: string | null; dur: string | null; owners: string[]; duration: string | null; shared: boolean; raw: string; proof?: string; proofs: string[]; decision?: string; acceptance?: string };
 export type RpmResult = { id: string; title: string; result: string; purpose: string; now: string; steps: Step[]; off?: boolean };
 export type Rpm = { name: string; vision: string; purpose: string; roles: string; week: string; results: RpmResult[] };
 export type HeaderKey = "vision" | "purpose" | "roles";
@@ -48,11 +48,11 @@ function sections(lines: string[]): { id: string; start: number; end: number }[]
   if (out.length && out.at(-1)!.end < 0) out.at(-1)!.end = lines.length;
   return out;
 }
-const metadata = /^\s+(proof|decision):\s*(\S.*)$/i;
+export const stepMetadata = /^\s+(proof|decision|acceptance):\s*(\S.*)$/i;
 const decisionId = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 function metadataEnd(lines: string[], line: number): number {
   let end = line + 1;
-  while (metadata.test(lines[end] ?? "")) end++;
+  while (stepMetadata.test(lines[end] ?? "")) end++;
   return end;
 }
 function stepLines(lines: string[], s: { start: number; end: number }): number[] {
@@ -75,11 +75,12 @@ export function parseRpm(md: string, ray: string): Rpm {
       const m = STEP.exec(lines[i]!)!;
       const step = parseStep(m[3]!, n, (m[2]!.toLowerCase() as Mark));
       for (let j = i + 1; j < metadataEnd(lines, i); j++) {
-        const [, key, value] = metadata.exec(lines[j]!)!;
+        const [, key, value] = stepMetadata.exec(lines[j]!)!;
         if (key!.toLowerCase() === "proof") {
           step.proofs.push(value!.trim());
           step.proof = step.proofs.join("\n");
         }
+        if (key!.toLowerCase() === "acceptance") step.acceptance = [step.acceptance, value!.trim()].filter(Boolean).join("\n");
         if (key!.toLowerCase() === "decision" && decisionId.test(value!.trim())) step.decision = value!.trim();
       }
       return step;

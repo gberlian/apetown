@@ -61,7 +61,7 @@ export function serveRenderLibs(codeRoot: string): Response {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
-export function renderDiffHtml(o: { title: string; meta: string[]; message?: string; extraHtml?: string; files: DiffFile[]; note?: string; raw?: string }): string {
+export function renderDiffHtml(o: { title: string; meta: string[]; message?: string; extraHtml?: string; files: DiffFile[]; embedded?: boolean; note?: string; raw?: string }): string {
   const adds = o.files.reduce((a, f) => a + f.adds, 0), dels = o.files.reduce((a, f) => a + f.dels, 0);
   // JSON inside <script type=application/json>: escape "<" so no tag can close the script early.
   const data = JSON.stringify(o.files).replace(/</g, "\\u003c");
@@ -96,7 +96,7 @@ tr.gap td { background:var(--diff-gap); color:var(--mute); font-family:var(--fon
 .imgs { padding:0 18px; } .pair { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .pair img { max-width:100%; border:1px solid var(--rule); } figure { margin:12px 0; } figcaption { color:var(--mute); }
 .note { padding:8px 18px; color:var(--busy); }
 </style>
-<nav><a href="/board">board</a><a href="/board/jobs">all jobs</a></nav>
+${o.embedded ? "" : '<nav><a href="/board">Board</a></nav>'}
 <header><h1>${esc(o.title)}</h1>${o.meta.map((m) => `<div class="meta">${esc(m)}</div>`).join("")}
 ${o.message ? `<p class="msg">${esc(o.message)}</p>` : ""}<div class="sum">${o.files.length} files · <span class="p">+${adds}</span> <span class="m">−${dels}</span></div></header>
 ${o.note ? `<div class="note">${esc(o.note)}</div>` : ""}

@@ -1,22 +1,17 @@
+import { isReplyLanguage, type ReplyLanguage } from "./harness/reply-language.ts";
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { buildOnboardingDecisions, publishDecision } from './onboarding-decisions.ts';
 import { newProjectRoles } from './project-skills.ts';
 
-export type HarnessConfig = { provider: 'claude' | 'codex'; auth: 'relay' | 'oauth' | 'apikey'; model: string };
+export type HarnessConfig = { provider: 'claude' | 'codex'; auth: 'relay' | 'oauth' | 'apikey'; model: string; replyLanguage?: ReplyLanguage };
 export type Connection = { ok: boolean; model: string; detail: string };
 export type NewProjectDeps = {
   testConnection: (cfg: HarnessConfig) => Promise<Connection>;
-  enqueue: (root: string, ray: string, item: {at: string; kind: 'owner'; text: string; ref: string}) => unknown;
+  enqueue: (root: string, ray: string, item: {at: string; kind: 'start'; ref: string}) => unknown;
   startHarness: (root: string, ray: string) => unknown;
 };
-/** Owner 2 Dec: the board never invents a first result or purpose. GOALS.md starts with the owner's vision only (the
- * purpose stays empty until the owner gives it); the first turn writes result 1 from the owner's own words. */
-export const FIRST_MESSAGE = 'start: read your README and GOALS. GOALS holds only the owner’s vision; the purpose is empty. The board has asked three onboarding decisions: vision, purpose and roles. Read their answers as they arrive and reflect the owner’s choices in GOALS. When they are in, write result 1 in GOALS.md from the owner’s vision and purpose (in the owner’s words, nothing invented) with its plan, then wait for the board’s research-priorities decision and investigate the selected field question before beginning the [~] card. Do not duplicate the board’s questions.';
-/** Owner 1 Dec: an objective with a purpose starts on an empty board (vision and purpose only) and the first turn plans
- * the first task with its validation for the dev role at once; no onboarding questions. */
-export const OBJECTIVE_MESSAGE = 'start: the board is empty; its vision and purpose are set. Add result 1 with one result_add call, and in the same step plan the first task or two for the dev role with plan_task, each linked to its card, each with a concrete validate.ts (fetch the port, check the process, run the tests). Do not ask the owner first.';
 export function validProjectName(name: unknown): name is string {
   return typeof name === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(name) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(name);
 }
@@ -38,7 +33,9 @@ export function validateProject(root: string, body: unknown) {
   if (b.provider !== 'claude' && b.provider !== 'codex') throw new Error('Choose Claude or Codex.');
   const auth = b.auth ?? 'oauth';
   if (auth !== 'oauth' && !(b.provider === 'claude' && (b.auth === 'relay' || b.auth === 'apikey'))) throw new Error('Choose a supported sign-in method.');
-  const cfg: HarnessConfig = { provider: b.provider, auth: auth as HarnessConfig['auth'], model: '' };
+  const replyLanguage = b.replyLanguage;
+  if (replyLanguage !== undefined && !isReplyLanguage(replyLanguage)) throw new Error('Choose a supported reply language.');
+  const cfg: HarnessConfig = { provider: b.provider, auth: auth as HarnessConfig['auth'], model: '', ...(isReplyLanguage(replyLanguage) ? { replyLanguage } : {}) };
   return { name, mission: vision, purpose, cfg };
 }
 async function dependencies(): Promise<NewProjectDeps> {
@@ -110,7 +107,7 @@ export async function createNewProject(root: string, body: unknown, deps?: NewPr
     git(temp,'add','--all'); git(temp,'commit','-m','Initialize project');
     validateProject(root,body);
     fs.renameSync(temp,key); temp=undefined; published=true;
-    await d.enqueue(root,name,{at:new Date().toISOString(),kind:'owner',text:purpose ? OBJECTIVE_MESSAGE : FIRST_MESSAGE,ref:'new-project'});
+    await d.enqueue(root,name,{at:new Date().toISOString(),kind:'start',ref:'new-project'});
     undo = addRegistry(root,name);
     // The runner may return a long-lived loop; do not await that loop.
     const running = d.startHarness(root,name);

@@ -58,6 +58,7 @@
     "board/src/harness/inbox.ts",
     "board/src/harness/prices.ts",
     "board/src/harness/provider.ts",
+    "board/src/harness/codex-models.ts",
     "board/src/harness/runner.ts",
     "board/src/harness/runner.tsx",
     "board/src/harness/tasks-api.ts",

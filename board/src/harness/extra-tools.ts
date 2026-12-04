@@ -1,7 +1,7 @@
 /** Harness tools a Claude Code session has and the harness lacked: fetching a web page, looking at an image,
- * screenshotting a page, and long commands in the background. Everything they write goes to .board/scratch. */
+ * and screenshotting a page. Screenshots go to .board/scratch. */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { MessageAttachment } from "jsx-ai";
@@ -87,38 +87,3 @@ export async function screenshot(root: string, target: string, a: { width?: unkn
 }
 export const pageTarget = (url: string, resolve: (p: string) => string) =>
   /^https?:\/\//i.test(url) ? url : /^file:/i.test(url) ? fail("give the file as a project path, not a file: URL") : pathToFileURL(resolve(url)).href;
-
-/** Background jobs: the shell writes the log and, at the end, the exit code, so a board restart loses nothing. */
-const jobsDir = (root: string) => { const d = path.join(scratchDir(root), "jobs"); mkdirSync(d, { recursive: true }); return d; };
-export function runBackground(root: string, command: string, cwd: string): string {
-  if (!command.trim()) fail("command must not be empty");
-  const id = `job-${stamp()}-${Math.random().toString(36).slice(2, 6)}`, dir = jobsDir(root);
-  const log = path.join(dir, `${id}.log`), exit = path.join(dir, `${id}.exit`);
-  writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ id, command, cwd, started: new Date().toISOString() }) + "\n");
-  const shell = process.platform === "win32" && existsSync("C:/Program Files/Git/bin/bash.exe") ? "C:/Program Files/Git/bin/bash.exe" : "bash";
-  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_"))), HARNESS_JOB_LOG: log, HARNESS_JOB_EXIT: exit, HARNESS_JOB_CMD: command };
-  const p = spawn(shell, ["-lc", '( eval "$HARNESS_JOB_CMD" ) >"$HARNESS_JOB_LOG" 2>&1 </dev/null; echo $? >"$HARNESS_JOB_EXIT"'], { cwd, env, detached: true, stdio: "ignore", windowsHide: true });
-  p.unref();
-  writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ id, command, cwd, started: new Date().toISOString(), pid: p.pid }) + "\n");
-  return `started ${id} (pid ${p.pid}); check it with job_status ${id}`;
-}
-function tailOf(file: string, bytes = 6000): string {
-  try {
-    const size = statSync(file).size, fd = openSync(file, "r"), n = Math.min(size, bytes), buf = Buffer.alloc(n);
-    try { readSync(fd, buf, 0, n, size - n); } finally { closeSync(fd); }
-    return (size > n ? "…" : "") + buf.toString("utf8");
-  } catch { return ""; }
-}
-export function jobStatus(root: string, id?: unknown, lines?: unknown): string {
-  const dir = jobsDir(root);
-  const state = (j: string) => { const e = path.join(dir, `${j}.exit`); return existsSync(e) ? `exit ${readFileSync(e, "utf8").trim()}` : "running"; };
-  if (!id) {
-    const jobs = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().slice(-15).map((f) => {
-      const j = JSON.parse(readFileSync(path.join(dir, f), "utf8")); return `${j.id}: ${state(j.id)}, started ${j.started}: ${String(j.command).slice(0, 100)}`; });
-    return jobs.join("\n") || "no background jobs";
-  }
-  const j = String(id); if (!/^job-[\w-]+$/.test(j) || !existsSync(path.join(dir, `${j}.json`))) fail(`no job ${j}`);
-  const n = Math.min(Math.max(Number(lines ?? 40) || 40, 1), 400);
-  const out = tailOf(path.join(dir, `${j}.log`), 16_000).split(/\r?\n/).slice(-n).join("\n");
-  return `${j}: ${state(j)}\n${out}`;
-}

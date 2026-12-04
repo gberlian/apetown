@@ -1,3 +1,4 @@
+import type { ReplyLanguage } from "./reply-language.ts";
 /** Which login a project's turns use (SPEC "One project, one provider"). .board/harness.json:
  * { "provider": "claude" | "codex", "auth": "relay" | "oauth" | "apikey", "model": "..." }.
  * Claude: the Anthropic Messages API, signed with this machine's Claude Code login, straight to Anthropic when auth is
@@ -6,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-export type HarnessConfig = { provider: "claude" | "codex"; auth: "relay" | "oauth" | "apikey"; model: string; wakeMinutes?: number };
+export type HarnessConfig = { provider: "claude" | "codex"; auth: "relay" | "oauth" | "apikey"; model: string; wakeMinutes?: number; replyLanguage?: ReplyLanguage };
 export type Connection = { ok: boolean; model: string; detail: string };
 
 export const RELAY = process.env.HARNESS_RELAY_URL || "";

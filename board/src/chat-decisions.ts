@@ -37,6 +37,7 @@ export function withDecisions<T extends Page>(page: T, items: readonly InboxItem
     return x;
   };
   const turns = page.turns.map((t) => {
+    for (const match of String(t.text ?? "").matchAll(/\b(?:d-\d{8}T\d{6}-[\w-]+|oa-[a-z0-9-]+-[0-9a-f]{10,})\b/g)) add(match[0]);
     for (const f of t.facts ?? []) if (f.kind === "decision" && f.ref) add(f.ref);
     if (t.events?.length) {
       const events = t.events.map((e: any) => {

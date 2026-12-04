@@ -70,6 +70,7 @@
     for(const control of panel.querySelectorAll('input,select')) control.disabled=!boot.writable;
   }
   function mount() {
+    if (boot.embedded) return;
     let dialog=document.getElementById('settings');
     if(!dialog) {
       dialog=element('dialog','',document.body);dialog.id='theme-settings';

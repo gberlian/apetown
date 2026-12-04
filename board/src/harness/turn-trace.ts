@@ -1,0 +1,48 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { requestPrice } from "../chat-requests.ts";
+import { harnessDir } from "./inbox.ts";
+import type { TurnRecord } from "./runner.tsx";
+
+export type RuntimeCapture = { request?: string; response?: string; requestOmitted?: boolean; responseOmitted?: boolean; runtimeRequest?: boolean };
+const maxCaptureBytes = 2 * 1024 * 1024;
+
+export const traceFile = (root: string, ray: string, at: string) =>
+  path.join(harnessDir(root, ray), "traces", Date.parse(at) + ".json");
+
+export function capturePayload(target: RuntimeCapture, side: "request" | "response", value: unknown) {
+  const omitted = side === "request" ? "requestOmitted" : "responseOmitted";
+  try {
+    const json = JSON.stringify(value, null, 2);
+    if (json && Buffer.byteLength(json) <= maxCaptureBytes) { target[side] = json; return; }
+  } catch {}
+  target[omitted] = true;
+}
+
+export function inspectTurn(root: string, ray: string, t: TurnRecord) {
+  let captures: RuntimeCapture[] = [];
+  try { captures = JSON.parse(readFileSync(traceFile(root, ray, t.at), "utf8")); } catch {}
+  return turnDetails(t, captures);
+}
+
+export function turnDetails(t: Omit<TurnRecord, "usage" | "ms" | "reason"> & { usage?: TurnRecord["usage"]; ms?: number }, captures: RuntimeCapture[]) {
+  const u = t.usage;
+  const cached = u?.cacheReadTokens ?? 0, written = u?.cacheWriteTokens ?? 0;
+  const fresh = t.provider === "codex" ? Math.max(0, (u?.inputTokens ?? 0) - cached - written) : u?.inputTokens ?? 0;
+  // Codex counts reasoning in output; the reasoning count is a breakdown.
+  const output = (u?.outputTokens ?? 0) + (t.provider === "codex" ? 0 : u?.thinkingTokens ?? 0);
+  const standard = requestPrice(t.model, fresh, cached, written, output, u ?? {});
+  // Published standard and long-context API rates, USD per million tokens.
+  // A native Codex turn reports aggregate usage, so its individual requests' tiers are unknown.
+  const estimate = !u ? null : t.provider === "codex" && t.model === "gpt-5.6-sol"
+    ? [(fresh * 4 + cached * .4 + written * 5 + output * 20) / 1e6,
+      (fresh * 8 + cached * .8 + written * 10 + output * 30) / 1e6]
+    : standard.priceKnown ? [standard.price] : null;
+  return {
+    at: t.at, ms: t.ms, provider: t.provider, model: t.model, auth: t.auth,
+    input: u ? { fresh, cached, written, total: fresh + cached + written } : null, output: u ? output : null, reasoning: u?.thinkingTokens, estimate,
+    inputMessage: t.message, reply: t.answer, error: t.error,
+    modelResponseBoundaries: t.provider === "claude",
+    steps: (t.steps ?? []).map((step, i) => ({ ...step, capture: captures[i] ?? null })),
+  };
+}

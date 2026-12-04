@@ -107,7 +107,13 @@ export function parseGoals(markdown: string, ray: string): RayGoals {
   for (const g of goals) {
     g.checkState = recordedCheck(g.now);
     const plan = (g.plan ?? "").split("\n");
-    const missing = plan.filter((line, i) => /^[-*+]\s+\[x\]/i.test(line) && !/^proof:\s*\S/i.test(plan[i + 1] ?? "") && !(/^decision:\s*\S/i.test(plan[i + 1] ?? "") && /^proof:\s*\S/i.test(plan[i + 2] ?? "")));
+    const missing = plan.filter((line, i) => {
+      if (!/^[-*+]\s+\[x\]/i.test(line)) return false;
+      for (let j = i + 1; /^(?:proof|decision|acceptance):/i.test(plan[j] ?? ""); j++) {
+        if (/^proof:\s*\S/i.test(plan[j]!)) return false;
+      }
+      return true;
+    });
     if (missing.length) {
       g.proofIssues = missing.map(line => "done without proof: " + line.replace(/^[-*+]\s+\[x\]\s*/i, ""));
       g.checkState = "fail";

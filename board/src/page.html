@@ -467,7 +467,7 @@ function strip(o) {
   return o ? meter("5h", o.fivePct, hhmm(o.fiveReset)) + meter("7d", o.sevenPct, day(o.sevenReset)) +
     fig("$" + Math.round(o.todayUsd), "today") + fig(o.calls.toLocaleString(), "calls") +
     fig(o.errorsHour, "errors last hour", o.errorsHour ? "bad" : "") + fig(o.live, "live", o.live ? "on" : "") +
-    `<nav><a href="/board/projects">Projects</a><a href="/board/docs">docs</a><a href="/board/stats">stats</a><a href="/board/jobs">jobs</a><a href="/board/handoffs">handoffs</a><a href="/stream">stream</a><a href="/chat">chat</a><a href="${proxy}">requests</a></nav>` : "";
+    `<nav><a href="/board/projects">Projects</a><a href="/board/stats">stats</a><a href="/board/jobs">jobs</a><a href="/board/handoffs">handoffs</a><a href="/stream">stream</a><a href="/chat">chat</a><a href="${proxy}">requests</a></nav>` : "";
 }
 // Stopped keepers in red (heartbeat older than 12 min); nothing when all are alive.
 function keeperStrip(keepers) {
@@ -1045,7 +1045,7 @@ async function load() {
     lastBoard = d;
     const inbox = document.getElementById("decision-inbox"), stats = d.decisions || {};
     inbox.hidden = !(stats.pending || stats.errors);
-    if (!inbox.hidden) inbox.innerHTML = `<a href="/board/decisions"><strong>${stats.pending || 0} decisions</strong>` +
+    if (!inbox.hidden) inbox.innerHTML = `<a href="/board/projects"><strong>${stats.pending || 0} decisions across projects</strong>` +
       `<span>${stats.oldestAgeMs == null ? "" : "oldest " + mins(stats.oldestAgeMs)}` +
       `${stats.errors ? ` · ${stats.errors} invalid file${stats.errors === 1 ? "" : "s"}` : ""}</span></a>`;
     if (!dragging) document.getElementById("b").innerHTML = d.cells.map(row).join("") + stoppedMarkup(d.stopped);

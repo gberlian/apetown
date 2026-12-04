@@ -1,0 +1,38 @@
+import { validName } from "./projects.ts";
+import { ChatError, createProjectChat, listProjectChats, projectChatContext, projectChatTurnDetails, projectChatView, queueProjectChat, updateProjectChatModel } from "./harness/project-chats.ts";
+import { projectModelOptions } from "./harness-routes.ts";
+import { readConfig } from "./harness/provider.ts";
+
+export const PROJECT_CHAT_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chats(?:\/([a-z0-9-]+)(?:\/(context|model|turns)(?:\/([a-z0-9-]+))?)?)?$/;
+
+export async function handleProjectChats(req: Request, root: string, names: string[], trusted: boolean) {
+  const [, ray, id, section, turnId] = PROJECT_CHAT_ROUTE.exec(new URL(req.url).pathname)!;
+  if (!ray || !validName(ray) || !names.includes(ray)) return Response.json({ error: "Workspace not found." }, { status: 404 });
+  if (req.method !== "GET" && req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
+  if (req.method === "POST" && !trusted) return Response.json({ error: "Forbidden" }, { status: 403 });
+  const cfg = readConfig(root, ray);
+  try {
+    if (req.method === "GET") {
+      if (!id) return Response.json({ enabled: !!cfg, chats: listProjectChats(root, ray) });
+      if (!section) return Response.json(await projectChatView(root, ray, id));
+      throw new ChatError("Not found.", 404);
+    }
+    if (id && section === "context" && !turnId) return Response.json(projectChatContext(root, ray, id));
+    if (id && section === "turns" && turnId) return Response.json(projectChatTurnDetails(root, ray, id, turnId));
+    const input = await req.json().catch(() => null);
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new ChatError("Invalid request.");
+    if (id && !section) return Response.json(queueProjectChat(root, ray, id, input), { status: 202 });
+    if (section && (section !== "model" || !id || turnId)) throw new ChatError("Not found.", 404);
+    if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
+    const model = input.model ?? "default";
+    if (model !== "default" && !(await projectModelOptions(cfg.provider, cfg.model)).some(option => option.id === model)) {
+      throw new ChatError("Unknown model.", 400);
+    }
+    if (id) return Response.json(updateProjectChatModel(root, ray, id, model));
+    return Response.json(await createProjectChat(root, ray, { ...input, model }), { status: 201 });
+  } catch (error) {
+    if (error instanceof ChatError) return Response.json({ error: error.message }, { status: error.status });
+    console.error("Project chat:", error);
+    return Response.json({ error: "Could not load or save this chat." }, { status: 500 });
+  }
+}

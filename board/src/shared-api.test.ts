@@ -23,6 +23,10 @@ test("shared Skills: the library with defaults, which projects use each, per-pro
     assert.equal((by.oldone as any).missing, true);
     assert.deepEqual(d.projects.map((p) => p.ray), ["alpha", "beta"]);
     assert.equal(d.projects[0]!.on.bgrun, false);
+    const scoped = sharedSkills(root, env, "alpha");
+    assert.deepEqual(scoped.projects.map(p => p.ray), ["alpha"]);
+    assert.deepEqual(scoped.skills.find(skill => skill.name === "tradjs")?.projects, ["alpha"]);
+    assert.equal(scoped.projects[0]?.on.bgrun, false);
     assert.deepEqual(sharedServices(root).projects, []); // no empty sections
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

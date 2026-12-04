@@ -8,15 +8,16 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { atomicWrite, listTasks, readTask, spawnAsync, taskDir, updateTask, type AttemptUsage, type Status, type Task } from "./tasks.ts";
+import { waitForAttemptJobs } from "./background-jobs.ts";
 import { builtIn, readRoles, type RoleSpec } from "./roles.ts";
 
-export type Progress = { at: string; n?: number; kind: "status" | "text" | "tool" | "tool_end" | "validation" | "error"; text: string };
+export type Progress = { at: string; n?: number; callId?: string; tool?: string; input?: string; failed?: boolean; kind: "status" | "text" | "tool" | "tool_end" | "validation" | "error"; text: string };
 export type Verdict = { exit: number; ms: number; output: string };
 export type AttemptInput = { root: string; ray: string; task: Task; folder: string; n: number; prompt: string; validate: string; role: { provider: "claude" | "codex"; model: string }; progress: (p: Omit<Progress, "at" | "n">) => void };
 export type ExecutorDeps = {
   attempt: (a: AttemptInput) => Promise<{ text: string; usage?: AttemptUsage }>;
   validate?: (folder: string, output: string) => Promise<Verdict>;
-  markCard?: (projectDir: string, card: string, mark: "running" | "done" | "open", proof?: string) => Promise<string>;
+  markCard?: (projectDir: string, card: string, mark: "running" | "done" | "open", proof?: string, expectedAcceptance?: string) => Promise<string>;
   /** Called after every status change (the CLI prints it so the board wakes the project at once). */
   changed?: (task: Task) => void;
   alive?: (pid: number) => boolean;
@@ -65,6 +66,23 @@ export async function runValidation(folder: string, output: string, timeout = 60
   return { exit: timedOut ? 124 : r.status ?? 1, ms: Date.now() - t0, output: (r.stdout + r.stderr + (r.error ? "\n" + r.error.message : "")).slice(-20_000) };
 }
 
+/** Recheck delivered work without consuming a worker attempt or overwriting its proof. */
+export async function recheckTask(root: string, ray: string, id: string, validate = runValidation) {
+  const folder = taskDir(root, ray, id);
+  const task = readTask(root, ray, id);
+  if (!["done", "applied", "failed"].includes(task.status)) throw new Error("Wait for the worker to finish before rerunning validation.");
+  if (!claim(folder, "validation", process.pid, isAlive)) throw new Error("Validation is already running.");
+  try {
+    const latest = readTask(root, ray, id);
+    const output = path.join(folder, "output", String(latest.attempts.length || 1));
+    const result = { at: new Date().toISOString(), ...await validate(folder, output) };
+    updateTask(root, ray, id, { recheck: result });
+    return result;
+  } finally {
+    rmSync(path.join(folder, "claim"), { force: true });
+  }
+}
+
 function feedback(log: string, validate: string): string {
   return `Your previous attempt did not pass validation. Fix the work in place so validate.ts exits 0.\n\nValidation output (tail):\n${log.slice(-4000)}\n\nvalidate.ts:\n${validate}`;
 }
@@ -85,7 +103,7 @@ export async function executeTask(root: string, ray: string, id: string, deps: E
   };
   const card = async (mark: "running" | "done" | "open", proof?: string) => {
     if (!deps.markCard || !task.card) return;
-    try { log({ kind: "status", text: "card: " + (await deps.markCard(project, task.card, mark, proof)).split(/\r?\n/)[0] }); } catch (e) { log({ kind: "error", text: "card not moved: " + (e instanceof Error ? e.message : e) }); }
+    try { log({ kind: "status", text: "card: " + (await deps.markCard(project, task.card, mark, proof, mark === "done" ? task.acceptance ?? "" : undefined)).split(/\r?\n/)[0] }); } catch (e) { log({ kind: "error", text: "card not moved: " + (e instanceof Error ? e.message : e) }); }
   };
   const validate = readFileSync(path.join(folder, "validate.ts"), "utf8");
   try {
@@ -111,8 +129,10 @@ export async function executeTask(root: string, ray: string, id: string, deps: E
         task.attempts[n - 1] = attempt = { ...attempt, replyAt: new Date().toISOString(), ...(usage ? { usage } : {}) };
         set({ attempts: task.attempts });
       }
+      const jobErrors = await waitForAttemptJobs(project, task.id, text => log({ n, kind: "status", text }));
       if (task.status !== "validating") set({ status: "validating" });
       const v = await (deps.validate ?? runValidation)(folder, output);
+      if (jobErrors && v.exit !== 0) v.output += "\nBackground setup:\n" + jobErrors.slice(-1500);
       mkdirSync(path.join(folder, "validation"), { recursive: true });
       atomicWrite(path.join(folder, "validation", `${n}.log`), `exit: ${v.exit}\nms: ${v.ms}\n${v.output}`);
       log({ n, kind: "validation", text: `exit ${v.exit} in ${v.ms} ms\n${v.output.slice(-2000)}` });

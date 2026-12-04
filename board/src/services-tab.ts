@@ -8,17 +8,19 @@ import path from "node:path";
 import { loadConfig } from "./config.ts";
 import { projectDirs } from "./repos-tab.ts";
 import { readPort, LOOPBACK } from "./project-port.ts";
-import { pidAlive, readSpecs, readState, readTailnet, type ServiceSpec } from "./services.ts";
+import { pidAlive, readSpecs, readState, readTailnet, serviceCwd } from "./services.ts";
 
 export type BgProc = { name: string; status: string; pid?: number; directory?: string; workdir?: string; command?: string; timestamp?: string; env?: Record<string, string> };
-export type ServiceRow = { name: string; status: string; pid: number | null; since: string | null; directory: string; command: string; address: string | null };
+export type ServiceRow = { name: string; status: string; pid: number | null; since: string | null; directory: string; command: string; address: string | null;
+  restarts?: number; lastExit?: string | null; separateLogs?: boolean };
 
 let listCache: { at: number; rows: BgProc[] } | null = null;
 let listing = false;
+const bgrunExe = () => process.env.BGRUN_BIN || path.join(homedir(), ".bun", "bin", process.platform === "win32" ? "bgrun.exe" : "bgrun");
 /** bgrun --json, at most once every 30 s for the whole board, off the event loop (1 Dec: the blocking call froze the board 17 s). */
 export function bgrunList(now = Date.now()): BgProc[] {
   if (listCache && now - listCache.at < 30_000) return listCache.rows;
-  const exe = process.env.BGRUN_BIN || path.join(homedir(), ".bun", "bin", process.platform === "win32" ? "bgrun.exe" : "bgrun");
+  const exe = bgrunExe();
   if (process.env.NODE_ENV === "test") {
     const r = spawnSync(exe, ["--json"], { encoding: "utf8", windowsHide: true, timeout: 20_000, maxBuffer: 1 << 26 });
     let rows: BgProc[] = []; try { const j = JSON.parse(r.stdout || "[]"); if (Array.isArray(j)) rows = j; } catch {}
@@ -81,15 +83,23 @@ export function servicesFor(ray: string, dirs: string[], list: BgProc[]): Servic
 
 /** The services the board runs for the project (.board/services.json), first, with their tailnet address. */
 export function boardServices(projectDir: string): ServiceRow[] {
-  let specs: ServiceSpec[] = []; try { specs = readSpecs(projectDir); } catch { return []; }
+  let specs: ReturnType<typeof readSpecs>; try { specs = readSpecs(projectDir); } catch { return []; }
   return specs.map((s) => {
     const st = readState(projectDir, s.name), alive = pidAlive(st?.pid), port = s.env?.PORT ? Number(s.env.PORT) : readPort(projectDir);
     return { name: s.name, status: st?.wanted === "down" ? "stopped" : alive ? "running" : st?.status === "crashed" ? "crashed" : "starting", pid: alive ? st!.pid : null,
-      since: st?.startedAt ?? null, directory: projectDir, command: s.command, address: readTailnet(projectDir, s.name)?.url ?? (port ? `http://${LOOPBACK}:${port}/` : null) };
+      since: st?.startedAt ?? null, directory: serviceCwd(projectDir, s), command: s.command, address: readTailnet(projectDir, s.name)?.url ?? (port ? `http://${LOOPBACK}:${port}/` : null),
+      restarts: st?.restarts ?? 0, lastExit: st?.lastExit, separateLogs: st?.separateLogs };
   });
 }
 
 export function projectServices(raysRoot: string, ray: string, codeRoot = loadConfig().codeRoot): ServiceRow[] {
   const own = boardServices(path.join(raysRoot, ray));
   return [...own, ...servicesFor(ray, projectDirs(raysRoot, ray, codeRoot), bgrunList()).filter((r) => !own.some((o) => o.name === r.name))];
+}
+
+export async function bgrunLogs(name: string, stream: "stdout" | "stderr" | "history") {
+  const flags = stream === "history" ? [] : [`--log-${stream}`];
+  const result = await execFileOff(bgrunExe(), [name, "--logs", ...flags, "--lines", "100"], { timeout:4000, maxBuffer:256_000 });
+  if (result.status) throw new Error("The process manager could not read these logs.");
+  return result.stdout.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, "").trim();
 }

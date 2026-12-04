@@ -2,6 +2,7 @@
 /** One attempt of the built-in executor: a jsx-ai agent with the project's file and command tools (confined to the
  * project folder and its repos) whose goal is to make the task's validate.ts exit 0. It streams what it says and
  * which tools it calls into the task's progress.jsonl. */
+import { replyInstruction } from "./reply-language.ts";
 import path from "node:path";
 import { runAgent, type CanonicalToolCall, type ExtractedMessage } from "jsx-ai";
 import { callOptions, CLAUDE_CODE_LINE, readConfig, type HarnessConfig } from "./provider.ts";
@@ -17,16 +18,20 @@ export const EXECUTOR_INSTRUCTION = `
 You are a role executor on the owner's project board. You get one task: a title, a description and a validation
 script (validate.ts). Your goal is to make validate.ts exit 0 by doing the work for real, in place, in the project
 folder or its repos, with your tools. Never edit validate.ts and never fake what it checks.
-- Work step by step; use several tools in one step when they do not depend on each other.
+- Use the board's read_file, write_file, edit_file, and run tools for project files and commands. The native
+  Codex editor may be read-only. Use the board's project tools from the start.
+- Tell the planner briefly what you will deliver, then report only meaningful milestones, blockers, and what
+  was verified. Keep tool arguments and routine command output out of your messages.
 - You have at most 40 steps. Write the deliverable early (a first version by step 10, even rough), run the
   validation, then improve it: an attempt that ends without the file fails and all its work is lost. A source that
   does not answer after two tries is replaced by another one, not retried.
-- Run the validation yourself before you finish: the run tool with command \`bun validate.ts OUTPUT\` and cwd set to the
+- For a long setup command, start run_background and report the job ID. The board waits for your jobs before validating. Avoid looping on job_status.
+- Run the validation yourself before you finish when the prerequisites are ready: the run tool with command \`bun validate.ts OUTPUT\` and cwd set to the
   task folder (OUTPUT is given below). Fix and run it again until it exits 0.
 - A server or other long-lived process must keep running after you finish: declare it with service_add (the board
   runs it on the project port, given as PORT, and keeps it alive), then check it answers with service_status.
 - Commit nothing; the project session reviews and commits your work.
-- Finish with a short plain answer: what you built, where, and the validation result.`.trim();
+- Finish in three short lines covering the delivered change, the validation result, and anything still open.`.trim();
 
 function tools() {
   const all = HarnessTools() as any;
@@ -40,18 +45,30 @@ export async function agentAttempt(a: AttemptInput): Promise<{ text: string; usa
     ? { provider: "codex", auth: "oauth", model: a.role.model }
     : { provider: "claude", auth: harness?.provider === "claude" ? harness.auth : "relay", model: a.role.model };
   const opts = callOptions(cfg);
-  const confined = new Confined(a.root, a.ray);
+  const confined = new Confined(a.root, a.ray, { taskId: a.task.id, attempt: a.n });
   const output = path.join("output", String(a.n));
   const context = [
     `Project folder: ${confined.roots[0]}`, `Repos you may work in:\n${confined.roots.map((r) => "- " + r).join("\n")}`,
     `Task: ${a.task.title} (role ${a.task.role}, attempt ${a.n} of ${a.task.maxAttempts})`,
     `Task folder (validation cwd): ${a.folder}\nValidation command: bun validate.ts ${output.split(path.sep).join("/")}`,
+    ...(a.task.acceptance ? ["Card acceptance:\n" + a.task.acceptance] : []),
     `validate.ts:\n\`\`\`ts\n${a.validate}\n\`\`\``,
   ].join("\n\n");
-  const system = `${cfg.provider === "claude" ? CLAUDE_CODE_LINE + "\n\n" : ""}${EXECUTOR_INSTRUCTION}\n\n${context}`;
+  const system = `${cfg.provider === "claude" ? CLAUDE_CODE_LINE + "\n\n" : ""}${EXECUTOR_INSTRUCTION}${replyInstruction(harness?.replyLanguage)}\n\n${context}`;
   let buffer = "", timer: ReturnType<typeof setTimeout> | undefined;
   const flush = () => { if (timer) clearTimeout(timer); timer = undefined; if (buffer) { a.progress({ kind: "text", text: buffer }); buffer = ""; } };
-  const result = await runAgent({
+  const deadline = new AbortController();
+  const maxDurationMs = 25 * 60_000;
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    watchdog = setTimeout(() => {
+      const error = new Error("Worker attempt exceeded 25 minutes");
+      deadline.abort(error);
+      reject(error);
+    }, maxDurationMs + 5_000);
+  });
+  const attempt = runAgent({
+    signal: deadline.signal,
     history: [{ role: "user", content: a.prompt }],
     buildPrompt: (h: readonly ExtractedMessage[]) => (
       <prompt>
@@ -65,24 +82,26 @@ export async function agentAttempt(a: AttemptInput): Promise<{ text: string; usa
       </prompt>
     ),
     executeTool: async (call: CanonicalToolCall) => {
+      deadline.signal.throwIfAborted();
       if (!EXECUTOR_TOOLS.includes(call.name)) return { content: `tool ${call.name} is not available to a role executor`, isError: true };
-      const r = await executeTool(confined, call);
+      const r = await executeTool(confined, call, deadline.signal);
       const images = r.attachments?.length && cfg.provider === "codex" ? { attachments: r.attachments } : {};
       return { content: r.content, ...(r.isError ? { isError: true } : {}), ...images };
     },
     onEvent: (e: any) => {
+      if (deadline.signal.aborted) return;
       if (e.type === "text_delta") { buffer += e.delta; if (buffer.length > 400) flush(); else timer ??= setTimeout(flush, 500); return; }
-      if (e.type === "tool_start") { flush(); const args = JSON.stringify(e.call.args ?? {}); a.progress({ kind: "tool", text: `${e.call.name} ${args.length > 300 ? args.slice(0, 300) + "…" : args}` }); return; }
-      if (e.type === "tool_end") { const c = typeof e.result?.content === "string" ? e.result.content : JSON.stringify(e.result?.content ?? ""); a.progress({ kind: "tool_end", text: `${e.call.name}${e.result?.isError ? " failed" : ""}: ${c.slice(0, 600)}` }); return; }
+      if (e.type === "tool_start") { flush(); const args = JSON.stringify(e.call.args ?? {}); a.progress({ kind: "tool", callId: e.call.id, tool: e.call.name, input: args.slice(0, 8000), text: `${e.call.name} ${args.length > 300 ? args.slice(0, 300) + "…" : args}` }); return; }
+      if (e.type === "tool_end") { const c = typeof e.result?.content === "string" ? e.result.content : JSON.stringify(e.result?.content ?? ""); a.progress({ kind: "tool_end", callId: e.call.id, tool: e.call.name, failed: !!e.result?.isError, text: `${e.call.name}${e.result?.isError ? " failed" : ""}: ${c.slice(0, 8000)}` }); return; }
       if (e.type === "model_start") { flush(); return; }
     },
     callOptions: { ...opts, timeoutMs: 10 * 60_000 } as any,
     parallelToolCalls: true,
     nativeToolExecution: cfg.provider === "codex",
     maxSteps: 40,
-    maxDurationMs: 25 * 60_000,
+    maxDurationMs,
   } as any);
-  flush();
+  const result = await Promise.race([attempt, timedOut]).finally(() => { clearTimeout(watchdog); flush(); });
   // 2 Dec demo fleet: executor tokens were not recorded anywhere, so a project's cost was unknown.
   const ctx = (u: any) => (u?.inputTokens ?? 0) + (u?.cacheReadTokens ?? 0) + (u?.cacheWriteTokens ?? 0);
   const u = (result as any).usage ?? {};

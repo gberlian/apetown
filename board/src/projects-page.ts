@@ -1,6 +1,7 @@
+import { REPLY_LANGUAGES } from "./harness/reply-language.ts";
 import { CHAT_MARKDOWN_JS } from "./session-chat-render.ts";
+import { PROJECT_CHAT_CLIENT } from "./project-chat-client.ts";
 import { DOC_STYLE, DOC_RENDER_JS } from "./docs-page.ts";
-import { NOTIFICATION_TAG } from "./decision-notifications.ts";
 /** HTML for /board/projects and /board/p/<ray>. Same palette and type as /board: dense, few words. */
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
@@ -56,17 +57,24 @@ dialog .row { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; 
 .err { color:var(--hot); font-size:calc(13px * var(--font-scale)); flex:1; }
 /* Owner 2 Dec: one screen to start a project: what to build, why, which model answers, Create. */
 .onb { max-width:560px; margin:12vh auto 0; padding:0 16px; }
-dialog#dlg { width:min(560px, calc(100vw - 32px)); padding:20px 22px; } dialog#dlg .onb { margin:0; padding:0; max-width:none; }
+dialog#dlg { box-sizing:border-box; width:min(560px, calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:24px; } dialog#dlg .onb { margin:0; padding:0; max-width:none; }
 .onb h1 { font-size:calc(24px * var(--font-scale)); font-weight:600; margin:0 0 14px; }
 .onb textarea, .onb input { display:block; width:100%; box-sizing:border-box; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:6px; padding:9px 12px; font:inherit; }
 .onb textarea { font-size:calc(17px * var(--font-scale)); resize:vertical; min-height:3.2em; }
-.onb input[name=purpose] { margin-top:8px; }
+.onb-field { display:block; margin:0 0 16px; color:var(--soft); font-size:14px; }
+.onb-field > :is(input,textarea,select) { margin-top:6px; }
+.onb-field > span { color:var(--mute); }
+.onb-field select { box-sizing:border-box; width:100%; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:6px; font:inherit; padding:9px 12px; }
+.onb-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+@media (max-width:440px) { .onb-fields { grid-template-columns:1fr; gap:0; } }
 .onb-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-top:12px; color:var(--mute); font-size:calc(13px * var(--font-scale)); }
 .onb .onb-name { display:flex; align-items:center; gap:6px; margin:0; color:var(--mute); }
 .onb .onb-name input { width:200px; padding:3px 8px; font-size:calc(13px * var(--font-scale)); }
 .onb-prov { display:flex; gap:14px; flex:1; } .onb-prov span { white-space:nowrap; cursor:default; color:var(--mute); } .onb-prov i { font-style:normal; margin-left:4px; }
 .onb-prov .ok i { color:var(--done); } .onb-prov .no { color:var(--dim); } .onb-prov .no i { color:var(--hot); }
-.onb-prov span[data-pick] { cursor:pointer; } .onb-prov span[data-pick]:hover { color:var(--soft); } .onb-prov span.sel { color:var(--text); font-weight:600; }
+.onb-prov button { padding:5px 10px; border-radius:6px; }
+.onb-prov button[aria-pressed="true"] { color:var(--text); border-color:var(--done); }
+.onb-prov button:disabled { opacity:.65; }
 .onb-fix { color:var(--hot); }
 .onb .row { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; align-items:center; }
 .onb #create { background:var(--done); color:var(--ink); border:0; border-radius:6px; padding:7px 20px; font-weight:600; display:inline-flex; align-items:center; gap:8px; }
@@ -88,37 +96,53 @@ html, body { overflow-x:hidden; }
 @media (max-width: 900px) { .chat-resize { display:none; } }
 .chat header { display:flex; gap:10px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--rule); color:var(--mute); font-size:calc(13px * var(--font-scale)); }
 .chat header .grow { flex:1; }
-.side-tabs { display:flex; flex-wrap:wrap; gap:2px; min-width:0; } .side-tabs button { white-space:nowrap; background:none; border:0; border-bottom:2px solid transparent; color:var(--mute); font:inherit; font-size:calc(13px * var(--font-scale)); padding:4px 8px; cursor:pointer; } .side-tabs button[aria-current] { color:var(--text); border-bottom-color:var(--done); } .side-tabs i { font-style:normal; color:var(--dim); }
+.chat header select { min-width:0; max-width:100%; font:inherit; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:4px; padding:3px 6px; }
+.chat header button { flex:none; }
+.chat header:has(#workspace-chats:not([hidden])) .chat-title { display:none; }
+.chat.parallel-active :is(#chat-usage, .planner-brief, #chat-opts, #log, #lean-reply, #planner-model) { display:none; }
+#parallel-meta { display:flex; flex-wrap:wrap; align-items:baseline; gap:5px 10px; padding:6px 12px; font-size:12px; border-bottom:1px solid var(--rule); }
+#parallel-meta .checkout-location { min-width:0; flex:1 0 100%; display:flex; gap:6px; white-space:nowrap; overflow:auto; color:var(--mute); }
+#parallel-meta .checkout-location code { color:var(--soft); }
+#new-chat-dialog form { display:grid; gap:12px; padding:18px; width:min(360px, 80vw); }
+#new-chat-dialog :is(h2,p) { margin:0; }
+#new-chat-dialog label { display:grid; gap:4px; }
+#new-chat-dialog :is(input,select) { font:inherit; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:4px; padding:6px; }
+#new-chat-dialog output:empty, .card-chat-actions [data-card-chats]:empty { display:none; }
+.card-chat-actions, .card-chat-actions [data-card-chats] { display:flex; flex-wrap:wrap; gap:6px; }
+.card-chat-actions { margin-top:10px; }
+
+.side-tabs { display:flex; overflow-x:auto; flex-wrap:nowrap; scrollbar-width:thin; gap:2px; min-width:0; } .side-tabs button { white-space:nowrap; background:none; border:0; border-bottom:2px solid transparent; color:var(--mute); font:inherit; font-size:calc(13px * var(--font-scale)); padding:4px 8px; cursor:pointer; } .side-tabs button[aria-current] { color:var(--text); border-bottom-color:var(--done); } .side-tabs i { font-style:normal; color:var(--dim); }
 /* The project's state dot already sits beside its name in the top bar; a second one floated between the tab rows. */
 .chat header #sdot { display:none; } .side-tabs { row-gap:0; } .side-tabs button { padding:3px 7px; }
 .chat header label { white-space:nowrap; } .chat.lib-on header label, .chat.lib-on #older { display:none; }
 .doc-sort { display:flex; gap:4px; margin:0 0 8px; } .doc-sort button[aria-pressed="true"] { color:var(--text); border-color:var(--done); }
 .side-lib { overflow-y:auto; padding:8px 12px; flex:1; min-height:0; }
-/* Owner 2 Dec: the shared places (Settings, Skills, Workers, Code, Services) sit top left, styled like the side tabs. */
-.proj[hidden], main.shared[hidden] { display:none !important; }
-nav.top .places { position:relative; display:flex; align-items:center; }
-nav.top .places-btn { display:none; background:transparent; border:0; color:var(--mute); font-size:calc(17px * var(--font-scale)); cursor:pointer; padding:2px 6px; } nav.top .places-btn:hover { color:var(--text); }
-nav.top .places-btn span { font-size:calc(14px * var(--font-scale)); color:var(--text); margin-left:8px; } nav.top .places-btn span:empty { display:none; }
-nav.top .places-list { display:flex; gap:2px; align-items:center; }
-nav.top .places-list a, nav.top .places-list button { white-space:nowrap; background:none; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--mute); font:inherit; font-size:calc(13px * var(--font-scale)); padding:4px 8px; cursor:pointer; text-decoration:none; }
-nav.top .places-list a:hover, nav.top .places-list button:hover { color:var(--text); } nav.top .places-list a[aria-current] { color:var(--text); border-bottom-color:var(--done); }
-nav.top .places-list i { font-style:normal; color:var(--hot); }
-main.shared { height:calc(100vh - 48px); }
+.project-shell.proj { height:100dvh !important; }
+.project-shell .left-pane { display:flex; flex-direction:column; min-width:0; min-height:0; }
+.project-shell .main-pane { flex:1; }
+.project-shell main.shared { height:100%; }
+.project-nav-row { display:flex; align-items:center; padding-right:12px; border-bottom:1px solid var(--rule); background:var(--row); }
+.project-nav { display:flex; gap:2px; min-width:0; overflow-x:auto; padding:0 10px; scrollbar-width:thin; }
+.project-nav a { white-space:nowrap; color:var(--mute); border-bottom:2px solid transparent; padding:8px; text-decoration:none; }
+.project-nav a:hover { color:var(--text); background:var(--hover); }
+.project-nav a[aria-current] { color:var(--text); border-bottom-color:var(--done); }
+.project-nav i { font-style:normal; color:var(--hot); }
+.settings-page { max-width:640px; margin:0 auto; padding:18px 22px 40px; }
+.settings-page input:not([type=checkbox]) { box-sizing:border-box; max-width:50%; border:1px solid var(--rule); background:var(--ink); color:var(--text); border-radius:4px; padding:5px; font:inherit; }
+.side-tabs .worker-tab { display:inline-flex; flex:none; max-width:175px; min-width:0; align-items:center; }
+.side-tabs .worker-tab > [data-tab] { overflow:hidden; text-overflow:ellipsis; }
+.side-tabs .worker-tab > [data-close-chat]:hover { background:var(--hover); color:var(--text); }
+.chat header .add-chat { margin-left:auto; flex:none; }
+.worker-assignment { display:block; padding:8px 12px; }
+.worker-assignment select { max-width:100%; font:inherit; color:var(--text); background:var(--row); }
+@media (max-width:900px) { .project-shell.proj { height:auto !important; } }
 .shared-list { max-width:880px; margin:0 auto; padding:10px 18px 48px; height:100%; overflow-y:auto; box-sizing:border-box; }
 .shared-list h3.ray-h { margin:22px 0 4px; font-size:calc(14px * var(--font-scale)); font-weight:600; } .shared-list h3.ray-h:first-child { margin-top:6px; } .shared-list h3.ray-h a { color:var(--text); text-decoration:none; } .shared-list h3.ray-h a:hover { text-decoration:underline; }
 .shared-list .lrow .t small.used { color:var(--mute); } .shared-list .lrow .t small.used:empty { display:none; }
 .shared-list select { background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; max-width:60%; }
 .skills-for { display:block; margin:6px 0 10px; } .skills-for select { max-width:100%; }
 .role-add { display:flex; gap:6px; margin-top:22px; } .role-add input { flex:1; min-width:0; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; }
-.shared-list .repo { margin:8px 0 12px; } .shared-list .repo > b { color:var(--soft); font-weight:500; } .shared-list .srow { cursor:pointer; } .shared-list .more { margin-top:8px; }
-@media (max-width:600px) {
-  nav.top .places-btn { display:inline-block; }
-  nav.top .places-list { display:none; position:absolute; top:calc(100% + 6px); left:0; z-index:20; min-width:200px; flex-direction:column; align-items:stretch; background:var(--card); border:1px solid var(--rule); border-radius:6px; padding:4px; box-shadow:0 10px 30px var(--shadow); }
-  nav.top .places-list.open { display:flex; }
-  nav.top .places-list a, nav.top .places-list button { text-align:left; padding:8px 10px; border-bottom:0; border-radius:4px; font-size:calc(15px * var(--font-scale)); }
-  nav.top .places-list a[aria-current] { background:var(--row); }
-  main.shared { height:auto; } .shared-list { height:auto; padding:8px 16px 40px; }
-}
+.shared-list .repo { margin:8px 0 12px; } .shared-list .repo > b { color:var(--soft); font-weight:500; } .shared-list .more { margin-top:8px; }
 .chat-log { overflow-y:auto; padding:8px 12px; flex:1; min-height:0; }
 .lean-reply { padding:8px 12px; border-top:1px solid var(--rule); max-height:30%; overflow-y:auto; }
 .lean-reply p { margin:0 0 6px; white-space:pre-wrap; }
@@ -127,42 +151,58 @@ main.shared { height:calc(100vh - 48px); }
 .ex .turn { border-bottom:0; padding:0; }
 .ex .turn.owner, .ex .turn.peer { margin-bottom:6px; }
 .ex .turn.owner .msg, .ex .turn.peer .msg { color:var(--busy); font-size:calc(13px * var(--font-scale)); }
-.ex .turn.owner .tm, .ex .turn.peer .tm { display:none; }
-.ex .turn.session .tm { float:right; margin:0 0 0 10px; }
-.ex .turn.owner .msg h1, .ex .turn.owner .msg h2, .ex .turn.owner .msg h3 { font-size:inherit; margin:0; }
+.turn-meta { display:flex; justify-content:flex-end; min-height:18px; margin:0 0 3px; }
+.turn-meta .tm { padding:0 3px; margin:0; color:var(--mute); }
+.turn-meta button.tm { border:0; background:transparent; }
+.chat #log .msg a[data-worker-chat] { color:var(--text); text-underline-offset:3px; }
 .ex .ev { display:flex; flex-wrap:wrap; gap:4px 12px; color:var(--mute); font-size:calc(12px * var(--font-scale)); margin-bottom:2px; }
 .ex .ev span::before { content:"↳ "; color:var(--dim); }
 .ex .ev span.bad { color:var(--fail, #e5484d); }
-.ex:not(.open) .turn.owner .msg, .ex:not(.open) .turn.peer .msg { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.ex:not(.open) .turn.owner .msg > *, .ex:not(.open) .turn.peer .msg > * { display:inline; margin:0; }
-.ex:not(.open) .turn.session .msg { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; color:var(--soft); }
-.ex:not(.open) .turn.session .msg > * { display:inline; margin:0; }
-.ex:not(.open) .turn.session .msg > * + *::before { content:" "; }
-.ex:not(.open) .turn .tool { display:none; }
+.scroll-pane { box-sizing:border-box; min-width:0; max-height:min(34dvh, 240px); overflow:auto; }
+.scroll-pane:focus-visible { outline:2px solid var(--done); outline-offset:1px; }
+.ex .msg { max-height:min(35dvh, 265px); overflow:auto; overflow-wrap:anywhere; }
+.ex .msg pre { margin:4px 0; }
 .ctx-rows details { border-top:1px solid var(--rule); } .ctx-rows summary { display:flex; align-items:center; gap:8px; padding:7px 0; cursor:pointer; list-style:none; }
 .ctx-rows summary::-webkit-details-marker { display:none; } .ctx-rows .sw { width:10px; height:10px; border-radius:2px; flex:none; }
 .ctx-rows .n { margin-left:auto; color:var(--mute); font-variant-numeric:tabular-nums; } .ctx-rows pre { max-height:50vh; overflow:auto; margin:0 0 10px; }
-.ex:not(.open) { cursor:pointer; } .ex:not(.open):hover { background:var(--row); }
-.ex.open:not(.last) .turn.owner, .ex.open:not(.last) .turn.peer { cursor:pointer; }
 .ex .msg a.dec { color:var(--done); }
 .turn { padding:6px 0; border-bottom:1px solid var(--rule); } .turn .tm { color:var(--dim); font-size:calc(11px * var(--font-scale)); margin-right:6px; white-space:nowrap; } .turn > .msg > :first-child { margin-top:0; }
 .turn.owner .msg { color:var(--busy); } .turn .msg p { margin:3px 0; } .turn pre { white-space:pre-wrap; font-size:calc(12px * var(--font-scale)); color:var(--soft); }
-.turn .tm[data-ref] { cursor:pointer; } .turn .tm[data-ref]:hover { color:var(--text); text-decoration:underline; } .turn .tm.copied::after { content:' copied'; color:var(--done); }
+.trace h2 { margin:0 36px 6px 0; }
+.trace .trace-meta { color:var(--mute); margin:0 0 14px; }
+.trace dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:8px; margin:12px 0; }
+.trace dl div { background:var(--ink); border:1px solid var(--rule); border-radius:6px; padding:8px 10px; }
+.trace dt { color:var(--mute); font-size:12px; }
+.trace dd { margin:2px 0 0; }
+.trace-step, .trace-tool, .trace-payload { border-top:1px solid var(--rule); padding:8px 0; }
+.trace :is(h3,h4,h5), .content-group > h3 { margin:4px 0 6px; color:var(--soft); font-size:14px; overflow-wrap:anywhere; }
+.trace .trace-tool { padding:8px 10px; }
+.trace .trace-tools { border:1px solid var(--rule); border-radius:6px; }
+.trace .trace-tools pre { max-height:none; overflow:visible; }
+.trace .trace-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:10px; }
+.trace .trace-pair > * { min-width:0; }
+.trace-tool small { color:var(--mute); margin-left:6px; }
+.trace pre { margin:6px 0 10px; padding:10px; max-height:300px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--rule); border-radius:6px; background:var(--ink); }
+.trace .trace-copy { margin-top:12px; }
+.turn .tm[data-ref], .turn .tm[data-chat-turn] { cursor:pointer; } .turn .tm:is([data-ref],[data-chat-turn]):is(:hover,:focus-visible) { color:var(--text); text-decoration:underline; } .turn .tm.copied::after { content:' copied'; color:var(--done); }
 .turn .tool { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:pre-wrap; overflow-wrap:anywhere; }
-.turn .tool[data-read-tool] { cursor:pointer; border-radius:4px; } .turn .tool[data-read-tool]:hover { color:var(--text); } .turn .tool[data-read-tool]:focus-visible { outline:2px solid var(--done); outline-offset:1px; }
+.turn .tool[data-read-tool] { cursor:pointer; border-radius:4px; } .turn .tool[data-read-tool]:hover { color:var(--text); background:var(--hover); } .turn .tool[data-read-tool]:focus-visible { outline:2px solid var(--done); outline-offset:1px; }
 .turn .tool.bad { color:var(--fail, #e5484d); } .turn .res { display:none; }
-.turn .tree { margin-top:4px; font-size:calc(12px * var(--font-scale)); color:var(--mute); }
-.turn .tree summary, .turn .tstep summary { cursor:pointer; list-style:none; width:fit-content; } .turn .tree summary::-webkit-details-marker, .turn .tstep summary::-webkit-details-marker { display:none; }
-.turn .tree summary::before, .turn .tstep summary::before { content:"▸"; display:inline-block; width:12px; color:var(--dim); } .turn .tree[open] > summary::before, .turn .tstep[open] > summary::before { content:"▾"; }
-.turn .tree summary:hover, .turn .tstep summary:hover { color:var(--text); } .turn .tree .bad { color:var(--fail, #e5484d); }
-.turn .tsteps { margin:2px 0 0 5px; padding-left:10px; border-left:1px solid var(--rule); } .turn .tstep .trow { margin-left:12px; }
-.turn .trow { display:flex; gap:10px; padding:1px 0 1px 12px; white-space:nowrap; } .turn .tstep { padding:1px 0; }
+.turn .tool-activity { margin:4px 0 6px; font-size:calc(12px * var(--font-scale)); color:var(--mute); min-width:0; }
+.turn .tool-activity .bad { color:var(--fail, #e5484d); }
+.turn .tsteps { max-height:140px; margin-top:3px; border-left:1px solid var(--rule); padding-left:5px; }
+.turn .tstep > .mute { display:block; padding:3px 6px; }
+.turn .trow { display:flex; align-items:baseline; width:100%; gap:8px; padding:4px 6px; white-space:nowrap; text-align:left; border:1px solid transparent; background:transparent; }
+.turn .trow:is(:hover,:focus-visible) { background:var(--hover); border-color:var(--rule); }
+.turn .trow code { color:var(--soft); flex:none; font-size:.92em; }
+.turn .tool-names { color:var(--soft); }
+.turn .no-tools { margin:2px 0 6px; font-size:12px; } .turn .tstep { padding:1px 0; }
 .turn .trow .tt { overflow:hidden; text-overflow:ellipsis; color:var(--text); flex:0 1 auto; } .turn .trow.bad .tt { color:var(--fail, #e5484d); }
 .turn .trow .tg { overflow:hidden; text-overflow:ellipsis; color:var(--dim); flex:1 1 0; min-width:0; }
 @media (max-width: 600px) { .turn .trow { flex-wrap:wrap; row-gap:0; } .turn .trow .tt { flex:1 1 auto; max-width:calc(100% - 56px); } .turn .trow .tg { order:3; flex-basis:100%; } } .turn .trow .tm2 { margin-left:auto; color:var(--dim); font-variant-numeric:tabular-nums; flex:none; }
 .turn .facts { display:flex; flex-wrap:wrap; gap:2px 14px; margin-top:4px; font-size:calc(12px * var(--font-scale)); color:var(--soft); }
 .turn .facts i { font-style:normal; color:var(--dim); } .turn .facts a { color:var(--soft); text-decoration:none; } .turn .facts a:hover { color:var(--text); text-decoration:underline; } .turn .facts .ok { color:var(--done); }
-.chat-log:not(.sys) .turn:not(.break):not(:has(.msg)):not(:has(.ev)):not(:has(.tree)):not(:has(.dq)) { display:none; }
+.chat-log:not(.sys) .turn:not(.break):not(:has(.msg)):not(:has(.ev)):not(:has(.tool-activity)):not(:has(.dq)):not(:has(.turn-meta button)):not(:has([role=status])) { display:none; }
 /* Owner 2 Dec: a decision the session asks sits right under its answer, answerable there. */
 .dq { margin:8px 0 2px; padding:10px 12px; border:1px solid var(--rule); border-radius:8px; background:var(--ink); font-size:calc(13px * var(--font-scale)); }
 .dq b { display:block; font-weight:600; color:var(--text); }
@@ -182,13 +222,25 @@ main.shared { height:calc(100vh - 48px); }
 .dq .question-option:has(input:checked) { border-color:var(--done); color:var(--text); }
 .dq .question-option input { accent-color:var(--done); margin:3px 0 0; } .dq .question-option small { display:block; color:var(--mute); }
 .dq.answered { padding:6px 12px; } .dq.answered > p:not(.dq-chose) { display:none; } .dq .dq-chose { color:var(--busy); }
-.ex:not(.open) .dq.answered { display:none; }
 .dq.flash { border-color:var(--busy); }
-.chat-opts #dq-wait { display:block; width:100%; margin:6px 0 2px; padding:6px; color:var(--busy); border:1px solid var(--rule); border-radius:4px; background:transparent; cursor:pointer; font:inherit; }
-.chat-opts #dq-wait:hover { color:var(--text); } .chat-opts #dq-wait[hidden] { display:none; }
+.planner-brief { display:grid; margin:0; background:var(--row); padding:0 12px; font-family:system-ui,sans-serif; }
+.planner-brief:has(#dq-wait:not([hidden]), #chat-now:not(:empty)) { border-bottom:1px solid var(--rule); padding-block:7px; }
+.planner-brief .brief-line { display:flex; align-items:baseline; gap:6px 9px; min-width:0; padding:3px 0; text-align:left; font:inherit; font-size:12px; color:var(--soft); }
+.planner-brief .brief-label { color:var(--mute); white-space:nowrap; flex:none; }
+.planner-brief :is(#dq-wait, #chat-now a) { color:var(--text); text-decoration:none; overflow-wrap:anywhere; }
+.planner-brief #dq-wait { border:0; background:transparent; cursor:pointer; }
+.planner-brief :is(#dq-wait, #chat-now a):hover { color:var(--busy); text-decoration:underline; }
+.planner-brief .wake-pause { justify-self:start; margin-bottom:5px; font-size:12px; }
+.context-summary { display:grid; gap:8px; margin:14px 0 18px; }
+.context-summary > div { display:grid; gap:2px; padding:8px 0; border-bottom:1px solid var(--rule); }
+.context-summary dt { color:var(--text); font-weight:600; }
+.context-summary dd { color:var(--soft); margin:0; }
+.context-technical { padding-top:10px; border-top:1px solid var(--rule); }
+.planner-context [data-context-automation] { margin-top:16px; }
+.context-technical pre { max-height:240px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
 .turn.break { display:flex; align-items:center; gap:10px; color:var(--dim); font-size:calc(12px * var(--font-scale)); margin:14px 0; border:0; }
 .turn.break::before, .turn.break::after { content:""; flex:1; border-top:1px solid var(--rule); }
-.chat-log:not(.sys) .turn.system, .chat-log:not(.sys) .turn .tool { display:none; }
+.chat-log:not(.sys) .turn.system { display:none; }
 .chat-log.sys .turn .res { display:block; white-space:pre-wrap; color:var(--dim); }
 h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; }
 .vision { font-size:calc(19px * var(--font-scale)); line-height:1.3; color:var(--text); margin:2px 0 6px; }
@@ -211,9 +263,15 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 .col { min-height:40px; border-radius:4px; padding:4px; }
 .col.drop { background:var(--drop); outline:1px dashed var(--busy); }
 .col h3 { margin:0 0 4px; font-size:calc(12px * var(--font-scale)); font-weight:500; color:var(--dim); display:flex; justify-content:space-between; }
-.col.running h3 { color:var(--busy); } .col.done h3 { color:var(--done); }
+.col.running h3 { color:var(--busy); } .col.done h3 { color:var(--done); } .col.failing h3, .card-detail .card-state.failing { color:var(--hot); }
+.card-backlog { margin-top:8px; padding:8px 4px 0; border-top:1px solid var(--rule); }
+.card-backlog h3 { margin:0 0 5px; font-size:calc(12px * var(--font-scale)); font-weight:500; color:var(--mute); }
+.card-backlog.waiting h3, .card-detail .card-state.waiting { color:var(--busy); }
+.card-backlog .backlog-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr)); gap:5px; }
+.card-backlog .card { margin-bottom:0; }
 .card { background:var(--card); border:1px solid var(--rule); border-radius:4px; padding:6px 8px; margin-bottom:5px; cursor:pointer; }
 .card:hover { border-color:var(--mute); }
+.card .card-note { display:block; margin-top:3px; color:var(--mute); }
 
 .col.done .card .t { color:var(--soft); }
 .card .t { display:block; }
@@ -224,7 +282,12 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 .rhead .check-light.pass { background:var(--pass); } .rhead .check-light.fail { background:var(--fail); }
 .card .j { margin-left:auto; color:var(--soft); }
 .chat-now { display:flex; align-items:baseline; gap:10px; margin:6px 12px 0; font-size:calc(13px * var(--font-scale)); color:var(--mute); min-height:18px; }
-.chat-now > #chat-now { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chat-now > #chat-now { flex:1; min-width:0; overflow-wrap:anywhere; }
+#chat-now a { display:block; color:var(--text); text-underline-offset:3px; }
+.chat-title { color:var(--text); font-weight:600; }
+.chat header .chat-usage { margin-left:auto; }
+.commit-diff-frame { display:block; width:100%; height:min(74dvh, 760px); border:0; }
+.worker-activity .pg { max-height:none; overflow-wrap:anywhere; }
 .chat-now b { color:var(--text); font-weight:600; }
 /* Owner 1 Dec: the context figure looks like the Pause control beside it; both are the top bar's quiet buttons. */
 .chat-now { align-items:center; gap:6px; }
@@ -261,8 +324,8 @@ h1 { font-size:calc(26px * var(--font-scale)); font-weight:600; margin:0 0 4px; 
 .pick-menu a:hover, .pick-menu a.on { background:var(--row); color:var(--text); } .pick-menu hr { border:0; border-top:1px solid var(--rule); margin:4px 0; }
 nav.top .navbtn, .quiet { display:inline-block; text-decoration:none; background:transparent; border:1px solid var(--rule); color:var(--soft); font:inherit; font-size:calc(13px * var(--font-scale)); border-radius:4px; padding:2px 9px; cursor:pointer; } nav.top .navbtn:hover, .quiet:hover { color:var(--text); }
 .usage table { border-collapse:collapse; width:100%; font-size:calc(13px * var(--font-scale)); } .usage td, .usage th { text-align:left; padding:3px 8px 3px 0; border-bottom:1px solid var(--rule); white-space:nowrap; } .usage th { color:var(--mute); font-weight:500; } .usage .big { font-size:calc(26px * var(--font-scale)); font-weight:600; } .usage .ctxbar { display:flex; width:100%; height:14px; border-radius:3px; overflow:hidden; margin:6px 0 2px; background:var(--rule); } .usage .ctxbar i { display:block; height:100%; } .usage .miss { color:var(--hot); } .usage p { color:var(--soft); }
-dialog#settings { min-width:320px; } dialog#settings label { display:flex; justify-content:space-between; align-items:center; gap:16px; margin:10px 0; color:var(--soft); }
-dialog#settings input { width:72px; } dialog#settings input[type=text] { width:180px; } dialog#settings .counts { color:var(--mute); font-size:calc(13px * var(--font-scale)); }
+section#settings label { display:flex; justify-content:space-between; align-items:center; gap:16px; margin:10px 0; color:var(--soft); }
+section#settings input { width:72px; } section#settings input[type=text] { width:180px; } section#settings .counts { color:var(--mute); font-size:calc(13px * var(--font-scale)); }
 details.result > summary, details.lib > summary { list-style:none; cursor:pointer; } details.result > summary::-webkit-details-marker, details.lib > summary::-webkit-details-marker { display:none; }
 details.result:not([open]) .rhead .count::after { content:' ▸'; } details.result[open] .rhead .count::after { content:' ▾'; }
 details.lib { margin:18px 0; border-top:1px solid var(--rule); padding-top:10px; } details.lib > summary { font-size:calc(17px * var(--font-scale)); font-weight:600; color:var(--text); }
@@ -277,8 +340,6 @@ details.lib > summary span { color:var(--mute); font-weight:400; font-size:calc(
 .turn .msg.clamp { display:-webkit-box; -webkit-line-clamp:5; -webkit-box-orient:vertical; overflow:hidden; } .turn .more { display:inline-block; margin-top:2px; font-size:calc(12px * var(--font-scale)); color:var(--done); } .turn .msg.clamp + .tool { } .turn:has(.msg.clamp) .more { }
 .pcard .pview { display:block; width:100%; margin:8px 0 14px; border:1px solid var(--rule); border-radius:4px; background:var(--paper); } .pcard img.pview, .pcard a.pview img { max-width:100%; display:block; } .pcard a.pview { border:0; background:none; } .pcard iframe.pview.pdf { height:70vh; } .pcard iframe.pview.doc { height:55vh; }
 .pcard h3 { font-size:calc(13px * var(--font-scale)); color:var(--mute); font-weight:500; margin:16px 0 4px; }
-.card.failed { border-color:var(--hot); }
-.card .fail { color:var(--hot); font-size:calc(12px * var(--font-scale)); margin-top:3px; display:block; }
 .pg { font-size:calc(13px * var(--font-scale)); line-height:1.5; max-height:62vh; overflow:auto; }
 .pg p { margin:6px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .pg .tool { color:var(--busy); font-family:ui-monospace,monospace; font-size:calc(12px * var(--font-scale)); overflow-wrap:anywhere; margin:4px 0 0; }
@@ -288,14 +349,35 @@ details.lib > summary span { color:var(--mute); font-weight:400; font-size:calc(
 .pg pre.pass { border-color:var(--done); } .pg pre.fail, .pg .err { border-color:var(--hot); color:var(--hot); }
 .roles .lrow select { background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; max-width:60%; }
 .roles form { display:flex; gap:6px; margin-top:10px; } .roles form input { flex:1; min-width:0; background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; }
-.card .fail b { font-weight:500; background:var(--hot); color:var(--ink); border-radius:3px; padding:0 4px; margin-right:4px; }
 .job .fr { color:var(--hot); font-size:calc(13px * var(--font-scale)); }
 .card .j.live::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--busy); margin-right:4px; vertical-align:1px; }
 .add { width:100%; border-style:dashed; color:var(--dim); }
 [contenteditable="true"] { outline:1px solid var(--busy); border-radius:3px; background:var(--ink); padding:0 3px; }
 .editable:hover { outline:1px dashed var(--dim); border-radius:3px; cursor:text; }
 .newres { margin-top:14px; }
-aside.panel.card-modal { width:min(1040px, calc(100vw - 32px)); }
+aside.panel.card-modal { width:min(720px, calc(100vw - 32px)); border-radius:14px; padding:24px; }
+.card-detail { padding:0; }
+.card-detail header { margin:0 36px 18px 0; }
+.card-detail header h2 { margin:5px 0 10px; font-size:clamp(22px, 3vw, 29px); line-height:1.2; overflow-wrap:anywhere; }
+.card-detail .card-result { color:var(--mute); font-size:13px; }
+.card-detail .card-state { display:inline-block; border:1px solid var(--rule); border-radius:999px; padding:2px 9px; font-size:13px; }
+.card-detail .card-state.done { color:var(--done); }
+.card-detail .card-state.running { color:var(--busy); }
+.card-detail .card-section { padding:14px 0; border-top:1px solid var(--rule); }
+.card-detail .card-section h3 { margin:0 0 8px; color:var(--text); font-size:15px; }
+.card-detail .card-section p { margin:0 0 6px; }
+.card-detail [data-task-outcome] { white-space:pre-wrap; overflow-wrap:anywhere; }
+.card-detail .worker-heading { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:baseline; justify-content:space-between; }
+.card-detail details { margin-top:8px; }
+.card-detail details summary { cursor:pointer; color:var(--soft); }
+.card-detail .validation-output { max-height:230px; overflow:auto; line-height:1.5; padding:12px; border:1px solid var(--rule); border-radius:8px; margin:10px 0 0; }
+.card-detail .validation-heading { display:flex; gap:12px; align-items:center; justify-content:space-between; margin-bottom:10px; }
+.card-detail .validation-heading h3 { margin:0; }
+.card-acceptance ul { margin:0 0 8px; padding-left:20px; }
+.card-acceptance li + li { margin-top:5px; }
+.card-detail .validation-scope { white-space:pre-wrap; margin:8px 0; }
+.card-detail [data-task-notice]:empty { display:none; }
+.card-detail .card-files a { border:1px solid var(--rule); border-radius:6px; padding:4px 8px; }
 .card-tabs { display:flex; gap:2px; overflow-x:auto; margin:0 34px 12px 0; border-bottom:1px solid var(--rule); scrollbar-width:thin; position:sticky; top:0; z-index:2; background:var(--row); }
 .card-tabs button { flex:none; white-space:nowrap; max-width:240px; overflow:hidden; text-overflow:ellipsis; border:0; border-radius:0; border-bottom:2px solid transparent; padding:7px 10px; }
 .card-tabs button[aria-selected="true"] { color:var(--text); border-bottom-color:var(--done); }
@@ -312,14 +394,80 @@ aside.panel { position:fixed; top:5vh; left:50%; transform:translateX(-50%); wid
   overflow-y:auto; padding:12px 16px 24px; z-index:30; box-shadow:0 20px 60px var(--panel-heavy-shadow); }
 aside.panel[hidden], #pveil[hidden] { display:none; }
 #pveil { position:fixed; inset:0; background:var(--panel-veil); z-index:29; }
-.flag { display:inline-block; min-width:16px; padding:0 4px; margin-left:6px; font-size:calc(12px * var(--font-scale)); font-weight:700; line-height:16px; text-align:center; cursor:help; }
-.pcard .mdoc { background:transparent; border:1px solid var(--rule); padding:12px 18px; max-height:60vh; overflow:auto; } .flag.decision-wait { color:var(--busy); }
-.card .flag { float:right; margin:1px 0 0 6px; }
+.pcard .mdoc { background:transparent; border:1px solid var(--rule); padding:12px 18px; max-height:60vh; overflow:auto; }
+.workspace-library { box-sizing:border-box; max-width:880px; min-width:0; margin:0 auto; padding:16px 22px 48px; }
+.workspace-library .library-group + .library-group { margin-top:24px; }
+.workspace-library h2 { font-size:16px; margin:12px 0 8px; }
+.workspace-library h3 { font-size:14px; margin:12px 0 6px; color:var(--soft); }
+.library-strip { display:flex; align-items:stretch; gap:10px; overflow-x:auto; padding-bottom:8px; }
+.library-strip > * { flex:0 0 auto; max-width:min(280px, 80%); }
+.library-strip > :is(.fold,.lrow) { width:240px; border:1px solid var(--rule); padding:10px; border-radius:6px; }
+.decision-list h3 { margin:0 0 6px; }
+.decision-list a.decision-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 0; border-top:1px solid var(--rule); color:var(--text); text-decoration:none; overflow-wrap:anywhere; }
+.decision-list a.decision-row:hover, .decision-list a.decision-row:focus-visible { color:var(--busy); }
+.decision-list a.decision-row::after { content:"›"; color:var(--mute); flex:none; }
+.decision-row .decision-title { flex:1 1 45%; min-width:0; }
+.decision-row .decision-choice { flex:0 1 50%; min-width:0; color:var(--done); font-size:13px; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.decision-history { margin-top:16px; }
+.decision-history a.decision-row { color:var(--soft); }
+.decision-history a.decision-row:hover { color:var(--text); }
+.decision-options { margin-top:10px; }
+.decision-options ul { padding-left:22px; margin-block:4px 8px; }
+#side-lib { padding:12px; }
+#side-lib .pg { max-height:none; overflow-wrap:anywhere; }
+#side-lib .pg p { white-space:pre-wrap; margin:0 0 10px; }
+.worker-history { margin:10px 0 20px; }
+.worker-history summary, .task-history summary { color:var(--soft); cursor:pointer; }
+.task-history a { display:block; margin-top:7px; }
+.shared-list button.trow { display:flex; width:100%; text-align:left; border-width:0 0 1px; border-radius:0; }
+.shared-list button.trow:hover { background:var(--hover); }
+.worker-activity h2 { max-width:calc(100% - 38px); margin:0 0 6px; font-size:clamp(20px, 3vw, 25px); line-height:1.25; }
+.worker-conversation { margin-top:16px; }
+.worker-conversation [data-worker-status] { margin:0 0 12px; color:var(--soft); font-size:14px; }
+.worker-conversation .content-group { border-top:1px solid var(--rule); padding:8px 0; }
+.worker-tool-list { max-height:min(44dvh, 320px); }
+.worker-conversation pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.worker-view-switch { display:flex; gap:4px; border-bottom:1px solid var(--rule); margin:14px 0 0; }
+.worker-view-switch button { color:var(--mute); font:inherit; padding:8px 12px; margin-bottom:-1px; border:0; border-bottom:2px solid transparent; border-radius:0; }
+.worker-view-switch button[aria-pressed="true"] { border-bottom-color:var(--done); color:var(--text); }
+.worker-updates { display:grid; gap:0; }
+.worker-update { padding:12px 0; border-bottom:1px solid var(--rule); }
+.worker-update time { color:var(--mute); font-size:12px; }
+.worker-update p { white-space:pre-wrap; overflow-wrap:anywhere; max-width:68ch; margin:4px 0 0; font-size:15px; line-height:1.55; }
+.worker-tool-list { display:grid; }
+.worker-conversation .worker-tool { display:flex; gap:12px; justify-content:space-between; align-items:baseline; text-align:left; width:100%; padding:9px 6px; border:0; border-bottom:1px solid var(--rule); border-radius:0; background:transparent; color:var(--text); font:inherit; cursor:pointer; }
+.worker-conversation .worker-tool:hover, .worker-conversation .worker-tool:focus-visible { background:var(--hover); }
+.worker-tool span { min-width:0; overflow-wrap:anywhere; }
+.worker-tool small { color:var(--mute); flex:none; white-space:nowrap; }
+.worker-tool[data-failed] small { color:var(--hot); }
+.chat #log .msg { font-family:system-ui, sans-serif; font-size:14px; line-height:1.58; overflow-wrap:anywhere; }
+.chat #log .turn.owner .msg p { background:var(--card); padding:7px 10px; border-radius:8px; }
+.chat #log .turn.session .msg p + p { margin-top:8px; }
+.chat #log .tool-activity { margin:0 0 6px; }
+.chat-changes { margin-top:7px; color:var(--mute); font-size:12px; }
+.chat-changes summary { cursor:pointer; }
+.chat .chat-compose textarea { height:52px; min-height:52px; }
 .side-tabs button, .tabs a { border-radius:0; }
 .chat-opts { padding:0 12px; }
 .side-lib h3 { margin:14px 0 4px; font-size:calc(12px * var(--font-scale)); font-weight:600; color:var(--mute); } .side-lib h3:first-child, .side-lib .roles h3:first-child { margin-top:4px; }
 .lrow .t small { display:block; color:var(--dim); font-size:calc(12px * var(--font-scale)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .lrow .t { flex:1; min-width:0; overflow:hidden; } .lrow time { white-space:nowrap; }
 .roles .lrow .t small, .trow .t small, .hrow .t small { display:inline; }
+.shared-list .srow { gap:8px 14px; }
+.service-summary { flex:1; min-width:0; display:flex; align-items:baseline; gap:6px 12px; text-align:left; padding:4px 0; border:0; color:var(--text); }
+.service-summary:hover, .service-summary:focus-visible { background:transparent; color:var(--busy); }
+.service-summary :is(.service-name,code,.service-cwd) { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.service-summary .service-name { font-weight:600; }
+.service-summary code { color:var(--text); }
+.service-summary .service-cwd, .srow .service-pid { color:var(--mute); font-size:12px; white-space:nowrap; }
+.service-detail .service-command { white-space:pre-wrap; overflow-wrap:anywhere; }
+.service-detail .service-log { box-sizing:border-box; height:min(38dvh,350px); overflow:auto; margin:6px 0; padding:10px; border:1px solid var(--rule); border-radius:6px; background:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; }
+.service-detail .service-log-controls { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.service-log-controls [aria-pressed=true] { color:var(--text); border-color:var(--done); }
+.service-detail .service-log-notice { margin:4px 0; color:var(--mute); }
+@media(max-width:550px) {
+  .shared-list .srow { flex-wrap:wrap; gap:2px 12px; }
+  .service-summary { flex-basis:100%; }
+}
 .srow .hs { font-size:calc(12px * var(--font-scale)); white-space:nowrap; } .srow.up .hs { color:var(--done); } .srow.bad .hs { color:var(--hot); } .srow a.addr { color:var(--mute); font-size:calc(12px * var(--font-scale)); text-decoration:none; } .srow a.addr:hover { color:var(--text); }
 .fold { display:grid; grid-template-columns:1fr auto; column-gap:12px; padding:7px 0; border-bottom:1px solid var(--rule); color:var(--soft); text-decoration:none; } .fold:hover .ft { color:var(--text); }
 .fold .ft { color:var(--text); font-weight:500; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .fold .ft i { font-style:normal; color:var(--dim); font-weight:400; font-size:calc(12px * var(--font-scale)); margin-left:8px; }
@@ -327,8 +475,8 @@ aside.panel[hidden], #pveil[hidden] { display:none; }
 .side-lib .more { margin-top:10px; } #settings-board label[hidden] { display:none; } #settings-provider .hs.ok { color:var(--done); } #settings-provider .hs.no { color:var(--hot); } #settings-provider .row { justify-content:flex-start; margin-top:8px; } #settings-board .theme-controls > h3 { display:none; } p.err:empty { display:none; }
 .trow { cursor:pointer; } .trow .hs { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:nowrap; } .trow.bad .hs, .lrow.bad .hs { color:var(--hot); } .trow.live .hs { color:var(--done); }
 .sk { cursor:pointer; align-items:center; } .sk input { appearance:none; flex:none; width:30px; height:16px; border-radius:8px; background:var(--rule); position:relative; cursor:pointer; margin:0; } .sk input::after { content:""; position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:50%; background:var(--soft); transition:left .15s; } .sk input:checked { background:var(--done); } .sk input:checked::after { left:16px; background:var(--ink); } .sk input:disabled { opacity:.5; cursor:default; }
-dialog#settings { max-height:88vh; overflow-y:auto; } dialog#settings h3 { margin:18px 0 4px; } dialog#settings h4 { margin:10px 0 2px; color:var(--mute); font-weight:600; font-size:calc(12px * var(--font-scale)); } dialog#settings .set-list label.lrow { margin:0; }
-dialog#settings .set-list select { background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; max-width:60%; } dialog#settings .set-list input:not([type=checkbox]) { width:auto; } dialog#settings .sk input { width:30px; }
+section#settings h3 { margin:18px 0 4px; } section#settings h4 { margin:10px 0 2px; color:var(--mute); font-weight:600; font-size:calc(12px * var(--font-scale)); } section#settings .set-list label.lrow { margin:0; }
+section#settings .set-list select { background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; max-width:60%; } section#settings .set-list input:not([type=checkbox]) { width:auto; } section#settings .sk input { width:30px; }
 .hrow { cursor:pointer; } .hrow .hs { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:nowrap; } .hrow.bad .hs { color:var(--hot); } .hrow.ok .hs { color:var(--done); }
 .chat-opts #older { display:block; width:100%; margin:6px 0 2px; padding:6px; color:var(--soft); border:1px solid var(--rule); border-radius:4px; background:transparent; }
 .chat-opts #older:hover { background:var(--row); color:var(--text); }
@@ -361,7 +509,6 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
 .docs-sidebar a, .docs-sidebar summary { display:block; padding:4px; color:var(--soft); overflow-wrap:anywhere; cursor:pointer; }
 .docs-sidebar a:hover, .docs-sidebar a[aria-current] { color:var(--done); }
 .pdoc .board-document { overflow-wrap:anywhere; padding:12px 4px 40px; } .msgdoc .board-document { font-size:calc(15px * var(--font-scale)); line-height:1.55; }
-.card .decision-wait { color:var(--busy); }
 .card .decision-answer, .card-decision .decision-answer { color:var(--done); overflow-wrap:anywhere; }
 .decision-chosen { margin:8px 0 0; } .decision-chosen dt { color:var(--mute); font-size:calc(13px * var(--font-scale)); margin-top:10px; overflow-wrap:anywhere; } .decision-chosen dd { margin:2px 0 0; color:var(--text); overflow-wrap:anywhere; }
 /* Owner 1 Dec "looks terrible": the decision reads like a short form; no nested boxes, one question after another. */
@@ -404,9 +551,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<"
 const ago = (ms) => { if (!ms) return ""; const s = Math.max(0, (Date.now() - ms) / 1000);
   return s < 60 ? "now" : s < 3600 ? Math.round(s / 200) + "m" : s < 86400 ? Math.round(s / 3600) + "h" : Math.round(s / 86400) + "d"; };
 const bars = (results) => '<span class="bars">' + results.map((r) =>
-  '<span class="bar" title="Ray #' + esc(r.id) + ' ' + esc(r.title) + ' ' + r.done + '/' + r.total + '"><i style="width:' + (r.total ? Math.round(100 * r.done / r.total) : 0) + '%"></i></span>').join("") + '</span>';
-async function post(url, body) {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  '<span class="bar" title="Result #' + esc(r.id) + ' ' + esc(r.title) + ' ' + r.done + '/' + r.total + '"><i style="width:' + (r.total ? Math.round(100 * r.done / r.total) : 0) + '%"></i></span>').join("") + '</span>';
+async function post(url, body, headers = {}) {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
   const out = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(out.error || ("HTTP " + r.status));
   return out;
@@ -414,16 +561,23 @@ async function post(url, body) {
 
 export function projectsPage(token = ""): string {
   return `${HEAD("Projects")}<body>
-<nav class="top"><a href="/board/projects">Projects</a><a href="/board/all">all</a><a href="/board/docs">docs</a><a href="/board/decisions">decisions</a><a href="/board/sharing">sharing</a><a href="/board/stats">stats</a><span class="grow"></span><button id="new" hidden>New project</button></nav>
+<nav class="top"><a href="/board/projects">Projects</a><a href="/board/all">all</a><a href="/board/sharing">sharing</a><a href="/board/stats">stats</a><span class="grow"></span><button id="new" hidden>New project</button></nav>
 <main class="list" id="list"></main>
 <section style="padding:12px 18px"><a class="quiet" href="/board/sharing">Share / connect a company</a><div id="connected-companies"></div></section>
 <dialog id="dlg"></dialog>
 <section class="onb" id="onb" hidden><form id="form" autocomplete="off">
-<h1>What do you want to build?</h1>
-<textarea name="mission" id="onb-mission" rows="2" maxlength="500" required aria-label="What do you want to build?" placeholder="One sentence"></textarea>
-<input name="purpose" maxlength="500" aria-label="Why" placeholder="Why (optional)">
-<div class="onb-meta"><label class="onb-name">Name <input name="name" required pattern="[a-z0-9][a-z0-9\\-]*" maxlength="64" spellcheck="false"></label>
-<span class="onb-prov" id="onb-prov" aria-live="polite"></span><a class="onb-fix" id="onb-fix" href="/board/connect" target="_blank" rel="noopener" hidden>Fix</a></div>
+<h1>Create a workspace</h1>
+<label class="onb-field">What do you want to build?
+<textarea name="mission" id="onb-mission" rows="3" maxlength="500" required placeholder="Describe what you want to make"></textarea></label>
+<label class="onb-field">Purpose <span>(optional)</span>
+<input name="purpose" maxlength="500" placeholder="Why does it matter?"></label>
+<div class="onb-fields">
+<label class="onb-field">Workspace name <input name="name" required pattern="[a-z0-9][a-z0-9\\-]*" maxlength="64" spellcheck="false"></label>
+<label class="onb-field">Reply language <select name="replyLanguage" id="onb-language">
+${Object.entries(REPLY_LANGUAGES).map(([code, label]) => `<option value="${code}">${label}</option>`).join("")}
+</select></label>
+</div>
+<div class="onb-meta"><span>Agent</span><span class="onb-prov" id="onb-prov" aria-live="polite"></span><a class="onb-fix" id="onb-fix" href="/board/connect" target="_blank" rel="noopener" hidden>Connect account</a></div>
 <div class="row"><span class="err" id="err" aria-live="polite"></span><button type="button" id="cancel">Cancel</button><button type="submit" id="create" disabled><span class="spin" aria-hidden="true"></span>Create</button></div>
 </form></section>
 <script>${SHARED_JS}
@@ -441,7 +595,7 @@ async function load() {
     '<span class="vision" title="' + esc(p.vision) + '">' + esc(p.vision) + '</span>' + bars(p.results) +
     '<span class="ago">' + ago(p.lastActivity) + '</span></div>' +
     '<div class="pmore' + (open.has(p.ray) ? " open" : "") + '">' + p.results.map((r) => '<div><span class="n">' + r.done + '/' + r.total +
-    '</span><span class="bar"><i style="width:' + (r.total ? Math.round(100 * r.done / r.total) : 0) + '%"></i></span>Ray #' + esc(r.id) + ' ' + esc(r.title) + '</div>').join("") + '</div>').join("");
+    '</span><span class="bar"><i style="width:' + (r.total ? Math.round(100 * r.done / r.total) : 0) + '%"></i></span>Result #' + esc(r.id) + ' ' + esc(r.title) + '</div>').join("") + '</div>').join("");
 }
 list.addEventListener("click", (e) => {
   const more = e.target.closest(".caret");
@@ -469,10 +623,11 @@ form.addEventListener("input", ready);
 function drawProviders() {
   if (!providers) { provEl.innerHTML = '<span>Claude<i>…</i></span><span>Codex<i>…</i></span>'; fixEl.hidden = true; return; }
   const shown = providers.length ? providers : [{ provider: "claude", ok: false, detail: err.textContent }, { provider: "codex", ok: false, detail: err.textContent }];
-  provEl.innerHTML = shown.map((p, i) => '<span' + (p.ok ? ' data-pick="' + i + '"' : "") + ' class="' + (p.ok ? "ok" : "no") + (pick === p ? " sel" : "") + '" title="' + esc(p.ok ? p.model : p.detail) + '">' + (p.provider === "claude" ? "Claude" : "Codex") + '<i>' + (p.ok ? "✓" : probing ? "…" : "✗") + '</i></span>').join("");
+  provEl.innerHTML = shown.map((p, i) => '<button type="button"' + (p.ok ? ' data-pick="' + i + '" aria-pressed="' + (pick === p) + '"' : ' disabled') +
+    ' title="' + esc(p.ok ? p.model : p.detail) + '">' + (p.provider === "claude" ? "Claude" : "Codex") + '</button>').join("");
   fixEl.hidden = providers.some((p) => p.ok);
 }
-provEl.addEventListener("click", (e) => { const s = e.target.closest("[data-pick]"); if (!s) return; pick = providers[Number(s.dataset.pick)]; drawProviders(); ready(); });
+provEl.addEventListener("click", (e) => { const s = e.target.closest("[data-pick]"); if (!s) return; pick = providers[Number(s.dataset.pick)]; drawProviders(); provEl.querySelector('[data-pick="' + s.dataset.pick + '"]')?.focus(); ready(); });
 async function probe() {
   if (probing) return; probing = true; providers = null; pick = null; drawProviders(); ready();
   try { const out = await projectPost("/api/projects/providers", {}); providers = out.providers || []; pick = providers.find((p) => p.ok) || null; }
@@ -483,6 +638,9 @@ async function projectPost(url, body) {
   const r = await fetch(url, {method:"POST", headers:{"content-type":"application/json", "x-decision-token":${JSON.stringify(token)}}, body:JSON.stringify(body)});
   const out = await r.json(); if (!r.ok) throw Error(out.error || "Request failed"); return out;
 }
+const initialReplyLanguage = navigator.language?.split("-")[0];
+const replyLanguageSelect = document.getElementById("onb-language");
+if ([...replyLanguageSelect.options].some(option => option.value === initialReplyLanguage)) replyLanguageSelect.value = initialReplyLanguage;
 function showOnboard(inDialog) {
   onb.hidden = false; onb.classList.toggle("in-dlg", inDialog);
   if (inDialog) { dlg.append(onb); if (!dlg.open) dlg.showModal(); } else { list.after(onb); }
@@ -493,7 +651,7 @@ document.getElementById("cancel").onclick = () => { if (!creating) dlg.close(); 
 dlg.addEventListener("cancel", e => { if (creating) e.preventDefault(); });
 form.addEventListener("submit", async (e) => {
   e.preventDefault(); if (creating || create.disabled) return;
-  const body = { name: nameEl.value, mission: missionEl.value.replace(/\\s+/g, " ").trim(), purpose: form.elements.purpose.value.replace(/\\s+/g, " ").trim(), provider: pick.provider, auth: pick.auth };
+  const body = { name: nameEl.value, mission: missionEl.value.replace(/\\s+/g, " ").trim(), purpose: form.elements.purpose.value.replace(/\\s+/g, " ").trim(), provider: pick.provider, auth: pick.auth, replyLanguage: form.elements.replyLanguage.value };
   creating = true; onb.classList.add("busy"); ready(); err.textContent = "";
   for (const el of form.elements) el.disabled = true;
   try { const out = await projectPost("/api/projects/create", body); location.href = out.href; }
@@ -501,31 +659,31 @@ form.addEventListener("submit", async (e) => {
 });
 async function loadConnections(){try{const r=await fetch('/api/companies/connections',{cache:'no-store'});if(!r.ok)return;const d=await r.json();const parent=document.getElementById('connected-companies');parent.replaceChildren();for(const c of d.cards){const row=document.createElement('div');row.className='result';const a=document.createElement('a');a.href='/api/companies/connections/'+encodeURIComponent(c.id)+'/open';a.textContent=c.name+' · connected';row.append(a);const p=document.createElement('p');p.textContent=c.error||c.vision;row.append(p);parent.append(row)}}catch{}}loadConnections();setInterval(loadConnections,30000);
 load().then(() => { if (new URLSearchParams(location.search).get("new") && !document.getElementById("new").hidden) document.getElementById("new").click(); }); setInterval(() => { if (document.visibilityState !== "hidden") load(); }, 15000);
-</script>${NOTIFICATION_TAG}</body></html>`;
+</script></body></html>`;
 }
 
 export function projectPage(ray: string, decisionToken = "", place = ""): string {
   const q = "?p=" + encodeURIComponent(ray);
-  // Owner 2 Dec: the places shared by every project sit top left; at phone width they fold into one menu.
-  const places = `<div class="places" id="places"><button type="button" class="places-btn" id="places-btn" aria-haspopup="true" aria-expanded="false" aria-label="Menu" title="Menu">☰<span id="place-now"></span></button><div class="places-list" id="places-list">`
-    + `<button type="button" id="settings-btn">Settings</button>` + ["skills", "workers", "code", "services"].map((k) => `<a href="/board/${k}${q}" data-place="${k}">${k[0]!.toUpperCase() + k.slice(1)}${k === "workers" ? ' <i id="workers-count"></i>' : ""}</a>`).join("") + `</div></div>`;
-  return `${HEAD((place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board")}<body>
-<nav class="top">${places}<div class="pick"><button id="pick-btn" aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b><i>▾</i></button><div class="pick-menu" id="pick-menu" hidden></div></div><span class="grow"></span><button id="docs-toggle" hidden></button></nav>
-<dialog id="settings"><form id="floor-form" method="dialog"><h2>Settings</h2><h3>Provider</h3><div class="set-list" id="settings-provider"></div><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label><label class="switch">Show the steps the session ran <input type="checkbox" id="sys"></label><label class="switch">Steps show the command itself, not its title <input type="checkbox" id="raw-cmd"></label></div><div class="row"><button type="button" id="settings-close">Close</button></div><output></output></form></dialog>
-<div class="proj" id="project-layout"><aside id="docs-sidebar" class="docs-sidebar" hidden>
-<header><strong>Documents</strong><button id="docs-close" aria-label="Close documents">×</button></header>
-<input type="search" id="docs-search" placeholder="Search documents" aria-label="Search documents">
-<div id="docs-sort"></div><div id="docs-tree"></div></aside><div class="main-pane"><div class="rpm" id="rpm"></div>
-</div>
-<section class="chat"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header><span class="dot" id="sdot"></span><nav class="side-tabs" id="side-tabs"><button type="button" data-tab="chat" aria-current="true">Chat</button><button type="button" data-tab="docs">Docs</button><button type="button" data-tab="decisions">Decisions <i></i></button></nav></header><div class="chat-opts" id="chat-opts"><button id="dq-wait" type="button" hidden></button><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div class="side-lib" id="side-lib" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><div class="chat-now"><span id="chat-now" aria-live="polite"></span><button type="button" id="wake-pause" hidden></button><button type="button" class="chat-usage" id="chat-usage" hidden></button></div><form class="chat-compose" id="chat-compose"><textarea id="chat-text" aria-label="Message to session" rows="3" maxlength="16000" required placeholder="Message"></textarea><div class="compose-bar"><label class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form></section></div>
-<main class="shared" id="shared" hidden><div class="shared-list" id="shared-list"></div></main>
+  const places = ["project", "services", "docs", "decisions", "code", "workers", "skills", "settings"].map(k => {
+    const href = k === "project" ? "/board/p/" + encodeURIComponent(ray) : "/board/" + k + q;
+    const label = k === "project" ? "Board" : k === "docs" ? "Documents" : k[0]!.toUpperCase() + k.slice(1);
+    return `<a href="${href}" data-place="${k}">${label}${k === "workers" ? ' <i id="workers-count"></i>' : k === "decisions" ? ' <i id="decisions-count" hidden></i>' : ""}</a>`;
+  }).join("");
+  return `${HEAD((place === "docs" ? "Documents" : place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board")}<body>
+<div class="proj project-shell" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Projects"><div class="pick"><button id="pick-btn" aria-label="Switch project" aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b><i>▾</i></button><div class="pick-menu" id="pick-menu" hidden></div></div></nav>
+<div class="project-nav-row"><nav class="project-nav" id="places" aria-label="Workspace pages">${places}</nav></div>
+<div class="main-pane"><div class="rpm" id="rpm"></div><main class="shared" id="shared" hidden><div class="shared-list" id="shared-list"></div></main>
+<main class="workspace-library" id="workspace-library" hidden></main>
+<section id="settings" class="settings-page" hidden><form id="floor-form"><h2>Settings</h2><h3>Provider</h3><div class="set-list" id="settings-provider"></div><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label><label class="switch">Steps show the command itself, not its title <input type="checkbox" id="raw-cmd"></label></div><output></output></form></section></div></div>
+<section class="chat"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header><span class="chat-title">Planner</span><select id="workspace-chats" aria-label="Workspace chat" hidden><option value="">Planner</option></select><button type="button" id="new-chat" hidden>New chat</button><button type="button" class="chat-usage" id="chat-usage" hidden>Context</button><button type="button" class="chat-usage" id="parallel-context" hidden>Context</button></header><div class="planner-brief"><button class="brief-line" id="dq-wait" type="button" hidden><span class="brief-label">Needs you</span><span data-decision-title></span></button><div class="brief-line" id="chat-now" aria-live="polite"></div><button type="button" class="wake-pause" id="wake-pause" hidden></button></div><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div id="parallel-meta" hidden></div><div class="chat-log" id="parallel-log" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><form class="chat-compose" id="chat-compose"><textarea id="chat-text" aria-label="Message the planner" rows="3" maxlength="16000" required placeholder="Message the planner"></textarea><div class="compose-bar"><label id="planner-model" class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><label id="parallel-model-label" class="chip-select" hidden><select id="parallel-model" aria-label="Chat model"><option value="default">Workspace default</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form></section></div>
+<dialog id="new-chat-dialog" aria-labelledby="new-chat-title"><form><h2 id="new-chat-title">New chat</h2><label>Chat name<input name="title" maxlength="160" required autofocus></label><label>Model<select name="model"><option value="default">Workspace default</option></select></label><p class="mute">This chat starts from the workspace’s latest commit and works on its own branch.</p><output class="bad" aria-live="polite"></output><div><button type="button" data-cancel>Cancel</button> <button type="submit" name="create">Create chat</button></div></form></dialog>
 <div id="pveil" hidden></div><aside class="panel" id="panel" role="dialog" aria-modal="true" aria-label="Details" hidden><button class="close" id="pclose" aria-label="Close">×</button><div id="pbody"></div></aside>
 <script>const RAY = ${JSON.stringify(ray).replace(/</g, "\\u003c")};
 var VIEW = ${JSON.stringify(place || "project")};
 ${SHARED_JS}
-const DECISION_TOKEN = ${JSON.stringify(decisionToken).replace(/</g, "\\u003c")};
+let DECISION_TOKEN = ${JSON.stringify(decisionToken).replace(/</g, "\\u003c")};
 ${DOC_RENDER_JS}
-${PROJECT_JS}</script>${NOTIFICATION_TAG}</body></html>`;
+${PROJECT_JS}</script></body></html>`;
 }
 
 const PROJECT_JS = `
@@ -593,8 +751,13 @@ function decisionHtml(c) {
     const when = x.answer.at ? " · " + new Date(x.answer.at).toLocaleString([], { month: "short", day: "numeric" }) : "";
     const rows = d.questions ? d.questions.map(q => { const v = x.answer.answers?.[q.key]; return '<dt>' + esc(q.question) + '</dt><dd>' + (v ? esc([q.options?.find(o => o.key === v.key)?.label || v.key, v.note].filter(Boolean).join(" · ")) : "No answer") + '</dd>'; }).join("")
       : '<dd>' + esc(x.answer.key === "dismissed" ? "Dismissed" : answerText(x)) + '</dd>';
+    const optionsHtml = options => '<ul>' + options.map(o => '<li>' + esc(o.label) + (o.detail ? ' · ' + esc(o.detail) : '') + '</li>').join("") + '</ul>';
+    const options = d.questions
+      ? d.questions.filter(q => q.options?.length > 1).map(q => '<h4>' + esc(q.question) + '</h4>' + optionsHtml(q.options)).join("")
+      : d.options.length > 1 ? optionsHtml(d.options) : "";
     return '<section class="card-decision answered"><h3>' + esc(d.title) + '</h3>' + (d.question ? '<p>' + esc(d.question) + '</p>' : "") +
-      '<p class="decision-answer">Answered' + esc(when) + '</p><dl class="decision-chosen">' + rows + '</dl></section>';
+      '<p class="decision-answer">Answered' + esc(when) + '</p><dl class="decision-chosen">' + rows + '</dl>' +
+      (options ? '<section class="decision-options content-group"><h3>Options considered</h3><div class="scroll-pane" tabindex="0" aria-label="Options considered">' + options + '</div></section>' : '') + '</section>';
   }
   if (d.questions) {
     const disabled = (typeof P !== "undefined" && P?.decisionEnabled === false);
@@ -619,22 +782,42 @@ function decisionHtml(c) {
       (d.allowNote ? '<textarea name="note" maxlength="500" rows="2" aria-label="Note" placeholder="Note"></textarea>' : "") + '</fieldset>' +
       '<div class="dec-bar"><button type="button" class="dismiss" data-dismiss="1">Dismiss</button><output aria-live="polite"></output><button type="submit">Answer</button></div></form>') + '</section>';
 }
-function linkedTask(c) { return ((typeof P !== "undefined" && P?.tasks) || []).filter(t => t.card && c.text.startsWith(t.card)).sort((a,b) => b.card.length-a.card.length)[0]; }
-// A card follows its task: running while a worker has it, done once it passed (GOALS.md catches up a moment later).
-function colOf(c) {
-  const t = linkedTask(c); if (!t) return c.column;
-  if (["running", "validating", "fixing"].includes(t.status)) return "running";
-  if ((t.status === "done" || t.status === "applied") && c.column === "running") return "done";
-  return c.column;
+function taskRecency(a, b) {
+  return String(b.createdAt || "").localeCompare(String(a.createdAt || "")) || String(b.id).localeCompare(String(a.id));
 }
-function cardHtml(r, c) {
-  const failed = c.cause && c.cause.kind === "failed";
-  // Owner 2 Dec ("why do we see again files in bottom right corner of tasks and cards"): the card face is the sentence
-  // only. Files, commits, handoffs and the worker's state live in the card window.
-  return '<div class="card' + (failed ? " failed" : "") + '" data-id="' + esc(r.id) + '" data-i="' + c.index + '">' +
-    (c.decisionItem?.state === "pending" ? '<span class="flag decision-wait" title="Waiting on your decision">?</span>' : "") +
+function taskPriority(task) {
+  return ["running", "validating", "fixing"].includes(task.status) ? 0 : task.status === "planned" ? 1 : 2;
+}
+function linkedTasks(card) {
+  return (P?.tasks || [])
+    .filter(t => t.card && card.text.startsWith(t.card))
+    .sort((a, b) => b.card.length - a.card.length || taskPriority(a) - taskPriority(b) || taskRecency(a, b));
+}
+function taskChecksCard(task, card) { return !card.acceptance || task.acceptance === card.acceptance; }
+function linkedTask(card) { return linkedTasks(card).find(task => taskChecksCard(task, card)); }
+// The plan's current card can be idle. Running requires a live execution linked to this card.
+function colOf(resultId, c, task = linkedTask(c)) {
+  if (task && TASK_LIVE.includes(task.status)) return "running";
+  if (c.mark !== "x" && (cardDecisionOpen(c) || c.mark === "~" && c.who === "owner" && !c.decision)) return "waiting";
+  if (task?.status === "planned") return "planned";
+  if (task?.recheck && task.recheck.exit !== 0) return "failing";
+  if (task?.status === "failed") return task.recheck?.exit === 0 ? "done" : "failing";
+  if ((task?.status === "done" || task?.status === "applied") && c.column === "running") return "done";
+  if (c.column === "done") return "done";
+  if (parallelChats.some(chat => chat.running && chat.card?.result === resultId && chat.card.title === c.text)) return "running";
+  if (c.cause?.kind === "active" && c.jobs?.some(job => job.name === c.cause.job && job.state === "running")) return "running";
+  if (!task && !c.acceptance && c.cause?.kind === "failed") return "failing";
+  return "planned";
+}
+function cardDecisionOpen(card) {
+  const decision = P?.decisionInbox?.find(item => item.id === card.decision) || card.decisionItem;
+  return decisionOpen(decision);
+}
+function cardHtml(r, c, state) {
+  const waitingForCheck = state === "planned" && c.acceptance && c.proof && !linkedTask(c);
+  return '<div class="card" data-id="' + esc(r.id) + '" data-i="' + c.index + '">' +
     '<span class="t">' + esc(c.text) + '</span>' +
-    (failed ? '<span class="fail" title="' + esc(c.cause.reason || "") + '">failed · retry</span>' : "") + '</div>';
+    (waitingForCheck ? '<small class="card-note">Needs verification</small>' : "") + '</div>';
 }
 function checkLight(r) {
   const state = r.checkState === "pass" || r.checkState === "fail" ? r.checkState : "stale";
@@ -682,47 +865,58 @@ function decisionLinks(ray, id) {
   const url = "/api/board/project/" + encodeURIComponent(ray) + "/decision?id=" + encodeURIComponent(id);
   return modalLinks(url, url + "&print=1");
 }
-function sortDocuments(items, key) {
-  const name = (a,b) => (a.title || a.label).localeCompare(b.title || b.label) || (a.path || "").localeCompare(b.path || "");
-  return [...items].sort((a,b) => (key === "date" ? (b.mtime ?? -1) - (a.mtime ?? -1) : key === "size" ? (b.size ?? b.bytes ?? -1) - (a.size ?? a.bytes ?? -1) : 0) || name(a,b));
-}
-function sortControls() {
-  return '<div class="doc-sort" role="group" aria-label="Sort documents">' + ["name", "date", "size"].map(key => '<button type="button" data-sort="' + key + '" aria-pressed="' + (key === docSort) + '">' + key + '</button>').join("") + '</div>';
-}
 function render() {
   const pendingOnboarding = (P.decisionInbox || []).find(x => (x.id === "project-onboarding-v1" || x.id === "domain-discovery-v1") && (x.state === "pending" || x.applicationPending));
   const onboardingLink = pendingOnboarding ? '<p><a href="/board/p/' + encodeURIComponent(RAY) + '?decision=' + encodeURIComponent(pendingOnboarding.id) + '">' + esc(pendingOnboarding.applicationPending ? "Finish saved questionnaire" : pendingOnboarding.decision.title) + '</a></p>' : '';
   const head = '<h1>' + esc(P.name) + '</h1>' + onboardingLink + ed("header", { key: "vision" }, P.vision, "vision") +
     (P.purpose || P.editEnabled ? '<div class="meta"><b>purpose</b>' + ed("header", { key: "purpose" }, P.purpose, "", "span") + '</div>' : "") +
     "";
-  const cols = [["planned", " "], ["running", "~"], ["done", "x"]];
+  const columns = [["failing", "Failing"], ["running", "Running"], ["done", "Passing"]];
   // Owner 29 Nov: newest card date first; retain the result IDs from GOALS.md.
   const ordered = P.resultOrder ? P.resultOrder.map(id => P.results.find(r => r.id === id)).filter(Boolean) : [...P.results].reverse();
   // Owner 2 Dec ("Hidden (8) ... Show Show Show — against all our design rules"): a ray is on/off with ONE switch, and
   // an off ray stays in its place as a single row with its switch off, so flipping never moves the list.
   const results = ordered.map((r) => {
-    if (isHidden("result", r.id)) return '<div class="lrow sk ray-off"><span class="t"><span class="num">Ray #' + esc(r.id) + '</span> ' + esc(r.title) + '</span>' + raySwitch(r.id, false) + '</div>';
-    const done = r.cards.filter((c) => c.column === "done").length;
-    const missing = r.cards.filter(c => c.missingProof).length;
-    return '<details class="result" data-id="' + esc(r.id) + '"' + (closedResults.has(r.id) ? "" : " open") + '><summary class="rhead"><span class="num">Ray #' + esc(r.id) + '</span>' +
+    if (isHidden("result", r.id)) return '<div class="lrow sk ray-off"><span class="t"><span class="num">Result #' + esc(r.id) + '</span> ' + esc(r.title) + '</span>' + raySwitch(r.id, false) + '</div>';
+    const lanes = { failing: [], running: [], done: [], waiting: [], planned: [] };
+    for (const card of r.cards) lanes[colOf(r.id, card)].push(card);
+    const backlog = [["waiting", "Needs you"], ["planned", "Queued"]].map(([state, label]) => lanes[state].length
+      ? '<section class="card-backlog ' + state + '" aria-label="' + label + '"><h3>' + label + ' · ' + lanes[state].length + '</h3>' +
+        '<div class="backlog-list">' + lanes[state].map(c => cardHtml(r, c, state)).join("") + '</div></section>' : '').join("");
+    return '<details class="result" data-id="' + esc(r.id) + '"' + (closedResults.has(r.id) ? "" : " open") + '><summary class="rhead"><span class="num">Result #' + esc(r.id) + '</span>' +
       '<span class="title">' + esc(r.title) + '</span>' + checkLight(r) +
-      '<span class="count">' + done + '/' + r.cards.length + '</span>' + raySwitch(r.id, true) + '</summary>' +
+      '<span class="count">' + lanes.done.length + '/' + r.cards.length + '</span>' + raySwitch(r.id, true) + '</summary>' +
       ed("result", { id: r.id, key: "result" }, r.result, "rtext") + ed("result", { id: r.id, key: "purpose" }, r.purpose, "rpurp") +
-      '<div class="kanban">' + cols.map(([k, m]) => {
-        const cards = r.cards.filter((c) => colOf(c) === k);
-        return '<div class="col ' + k + '" data-id="' + esc(r.id) + '"><h3><span>' + k + '</span><span>' + cards.length + '</span></h3>' +
-          cards.map((c) => cardHtml(r, c)).join("") + '</div>';
-      }).join("") + '</div>' + (r.now ? '<div class="rnow"><b>Now:</b> ' + esc(r.now) + '</div>' : "") + '</details>';
+      '<div class="kanban">' + columns.map(([k, title]) => {
+        const cards = lanes[k];
+        return '<div class="col ' + k + '" data-id="' + esc(r.id) + '"><h3><span>' + title + '</span><span>' + cards.length + '</span></h3>' +
+          cards.map(c => cardHtml(r, c, k)).join("") + '</div>';
+      }).join("") + '</div>' + backlog + (r.now ? '<div class="rnow"><b>Now:</b> ' + esc(r.now) + '</div>' : "") + '</details>';
   }).join("");
   rpm.innerHTML = head + results;
-  renderSideTabs();
+  document.getElementById("chat-compose").hidden = !P.editEnabled;
+  openRequestedActivity();
+  if (VIEW === "settings") for (const el of floorForm.elements) if (el.name) el.disabled = !P.editEnabled;
   for (const d of rpm.querySelectorAll("details.result, details.lib")) d.ontoggle = () => {
     const key = d.dataset.id || d.dataset.lib; d.open ? closedResults.delete(key) : closedResults.add(key);
     try { localStorage.setItem("board-closed-" + RAY, JSON.stringify([...closedResults])); } catch {}
   };
-  updateDocTree();
-  document.getElementById("sdot").className = "dot " + P.session.session;
-
+  renderLibrary();
+  drawNow();
+  drawWaiting();
+  drawDecisionCount();
+}
+function drawDecisionCount() {
+  const badge = document.getElementById("decisions-count");
+  const n = (P?.decisionInbox || []).filter(decisionOpen).length;
+  badge.textContent = n || "";
+  badge.hidden = !n;
+  if (n) badge.setAttribute("aria-label", n + (n === 1 ? " pending decision" : " pending decisions"));
+}
+function refreshBoardActivity() {
+  if (!P || VIEW !== "project" || editing()) return;
+  render();
+  if (panelCard?.c && panelCard.id) drawCardChats();
 }
 async function load(force) {
   if (loading || panelCard || (!force && (editing() || document.activeElement?.closest("#floor-form")))) return;
@@ -732,7 +926,7 @@ async function load(force) {
     const getRows = async (url,key) => { try { const r=await fetch(url,{cache:"no-store"}); return r.ok ? (await r.json())[key] : null; } catch { return null; } };
     [next.tasks,next.workers,next.cardHandoffs] = await Promise.all([getRows("/api/rays/"+encodeURIComponent(RAY)+"/tasks","tasks"),getRows("/api/workers","workers"),getRows("/api/board/rays/"+encodeURIComponent(RAY)+"/card-handoffs","cards")]);
     if (panelCard || editing() || (!force && document.activeElement?.closest("#floor-form"))) return;
-    P = next; document.getElementById("chat-compose").hidden = !P.editEnabled; render(); if (P.editEnabled && typeof ensureModel === "function") setTimeout(ensureModel, 1500);
+    P = next; render(); if (P.editEnabled && typeof ensureModel === "function") setTimeout(ensureModel, 1500);
     if (initialCard) {
       const wanted = initialCard; initialCard = null;
       if (P.results.some(r => r.id === wanted.id && r.cards.some(c => c.index === wanted.i))) {
@@ -790,9 +984,7 @@ rpm.addEventListener("focusout", (e) => {
 });
 // Floor is a scheduler control, not an execution-card edit.
 const settings = document.getElementById("settings"), floorForm = document.getElementById("floor-form");
-document.getElementById("settings-btn").onclick = async () => {
-  // Owner 27 Nov: the dialog froze ~3 s waiting for three requests; open first, fill as answers arrive.
-  floorForm.querySelector("output").textContent = ""; if (!settings.open) settings.showModal();
+function loadSettings() {
   // Board section: language and theme controls are added by their own scripts; keep them first in Board.
   const board = document.getElementById("settings-board");
   for (const el of [floorForm.querySelector(".theme-controls"), floorForm.querySelector("[data-language]")]) if (el && el.parentElement !== board) board.prepend(el);
@@ -802,11 +994,9 @@ document.getElementById("settings-btn").onclick = async () => {
   row("fleet", false); row("raysRoot", false); row("codeRoot", false);
   get("/api/board/projects").then(d => { floorForm.elements.fleet.value = d.fleetLimit ?? ""; row("fleet", d.fleetLimit != null); }).catch(() => {});
   get("/api/board/folders").then(f => { if (!f?.raysRoot) return; floorForm.elements.raysRoot.value = f.raysRoot; floorForm.elements.codeRoot.value = f.codeRoot; row("raysRoot", true); row("codeRoot", true); }).catch(() => {});
-  const edit = !!P?.editEnabled; for (const el of floorForm.elements) if (el.name) el.disabled = !edit;
+  for (const el of floorForm.elements) if (el.name) el.disabled = !P?.editEnabled;
   loadDefaults(); if (!PROVIDERS) checkProviders();
-};
-document.getElementById("settings-close").onclick = () => settings.close();
-settings.addEventListener("click", (e) => { if (e.target === settings) settings.close(); });
+}
 floorForm.addEventListener("submit", (e) => e.preventDefault());
 floorForm.addEventListener("change", async (e) => {
   const input = e.target;
@@ -895,11 +1085,6 @@ function cardHash() {
 }
 // Owner 1 Dec: the running card shows the executor at work: what it says as it streams, each tool it calls, every
 // validation run and the final verdict. Polls the task's progress lines every 1.5 s while the window is open.
-function taskHead(t, attempts) {
-  const last = (attempts || []).filter(a => a.validation).at(-1);
-  return esc(t.role) + ' · ' + esc(t.status) + (t.attempts.length ? ' · attempt ' + t.attempts.length + '/' + t.maxAttempts : '') +
-    (last ? ' · validation exit ' + esc(last.validation.exit) + ' in ' + Math.round(last.validation.ms / 100) / 10 + ' s' : '');
-}
 function progressItem(x) {
   if (x.kind === "text") return '<p>' + esc(x.text) + '</p>';
   if (x.kind === "tool") return '<div class="tool">› ' + esc(x.text) + '</div>';
@@ -908,94 +1093,263 @@ function progressItem(x) {
   if (x.kind === "error") return '<p class="err">' + esc(x.text) + '</p>';
   return '<div class="st">' + (x.n ? 'Attempt ' + x.n + ' · ' : '') + esc(x.text) + ' · ' + esc(new Date(x.at).toLocaleTimeString()) + '</div>';
 }
-function startProgress(session, el) {
-  el.innerHTML = '<div class="pg" aria-live="polite"></div>';
-  const box = el.querySelector(".pg"); let from = 0, last = "";
-  const tick = async () => {
-    if (panelCard !== session) return;
-    let d; try { const r = await fetch(session.taskUrl + "/progress?from=" + from, { cache: "no-store" }); if (!r.ok) throw Error(); d = await r.json(); } catch { setTimeout(tick, 3000); return; }
-    if (panelCard !== session) return;
-    const near = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-    // Consecutive text lines join into one growing paragraph, the way the model streams them.
-    for (const x of d.items) {
-      const prev = box.lastElementChild;
-      if (x.kind === "text" && prev && prev.tagName === "P" && !prev.classList.contains("err")) prev.textContent += x.text;
-      else box.insertAdjacentHTML("beforeend", progressItem(x));
+function startProgress(session, el, initialView = "updates") {
+  const current = () => panelCard === session;
+  el.className = "worker-conversation";
+  el.innerHTML = '<p data-worker-status aria-live="polite">Loading activity…</p>' +
+    '<section class="content-group" data-worker-validation hidden><h3></h3><pre class="check-output scroll-pane" tabindex="0" aria-label="Validation output"></pre></section>' +
+    '<section class="content-group"><h3>Task brief</h3><pre class="check-output scroll-pane" tabindex="0" aria-label="Task brief" data-worker-brief>Loading…</pre></section>' +
+    '<div class="worker-view-switch" role="group" aria-label="Worker activity view"><button type="button" data-worker-view="updates" aria-pressed="true">Updates</button><button type="button" data-worker-view="tools" aria-pressed="false">Tools</button></div>' +
+    '<div class="worker-updates scroll-pane" data-worker-updates tabindex="0" aria-label="Worker updates"><p class="mute" data-progress-placeholder>No updates yet.</p></div>' +
+    '<div data-worker-tools hidden><div class="worker-tool-list scroll-pane" tabindex="0" aria-label="Worker tools"></div><section class="content-group" data-worker-diagnostics hidden><h3>Diagnostics</h3><div class="scroll-pane" tabindex="0" aria-label="Diagnostics"></div></section></div>';
+  const updates = el.querySelector("[data-worker-updates]"), tools = el.querySelector("[data-worker-tools]");
+  const toolList = tools.querySelector(".worker-tool-list"), diagnostics = tools.querySelector("[data-worker-diagnostics]");
+  const status = el.querySelector("[data-worker-status]"), verdict = el.querySelector("[data-worker-validation]");
+  const updateToggle = el.querySelector('[data-worker-view="updates"]'), toolsToggle = el.querySelector('[data-worker-view="tools"]');
+  el.addEventListener("click", e => {
+    const selected = e.target.closest("[data-worker-view]")?.dataset.workerView;
+    if (!selected) return;
+    updates.hidden = selected !== "updates";
+    tools.hidden = selected !== "tools";
+    updateToggle.setAttribute("aria-pressed", String(!updates.hidden));
+    toolsToggle.setAttribute("aria-pressed", String(!tools.hidden));
+  });
+  if (initialView === "tools") toolsToggle.click();
+  fetch(session.taskUrl, { cache:"no-store" }).then(r => {
+    if (!r.ok) throw Error("Task brief unavailable");
+    return r.json();
+  }).then(d => { if (current()) el.querySelector("[data-worker-brief]").textContent = d.input || "No task brief recorded."; })
+    .catch(() => { if (current()) el.querySelector("[data-worker-brief]").textContent = "Task brief unavailable."; });
+  const pending = new Map();
+  let from = 0, updateText = null, toolCount = 0;
+  function addDiagnostic(item) {
+    diagnostics.hidden = false;
+    diagnostics.querySelector(".scroll-pane").insertAdjacentHTML("beforeend", progressItem(item));
+  }
+  function addTool(item) {
+    const [legacyName, ...legacyArgs] = item.text.split(" ");
+    const name = item.tool || legacyName, raw = item.input || legacyArgs.join(" ");
+    let input = raw;
+    try { input = JSON.parse(raw); } catch {}
+    const title = typeof input === "object" && input?.description || name.replaceAll("_", " ");
+    const key = "w" + (++chatToolSeq);
+    const row = document.createElement("button"), timing = document.createElement("small");
+    row.type = "button"; row.className = "worker-tool"; row.dataset.readTool = key;
+    timing.textContent = "Running";
+    row.append(Object.assign(document.createElement("span"), { textContent:title }), timing);
+    toolList.prepend(row);
+    toolsToggle.textContent = "Tools (" + (++toolCount) + ")";
+    const tool = { name:title, tool:name, input, startedAt:item.at, ok:null };
+    workerTools.set(key, tool);
+    const id = item.callId || name, queue = pending.get(id) || [];
+    queue.push({ tool, row, timing }); pending.set(id, queue);
+  }
+  function finishTool(item) {
+    const [label, ...out] = item.text.split(": ");
+    const id = item.callId || item.tool || label.replace(/ failed$/, ""), queue = pending.get(id);
+    const entry = queue?.shift();
+    if (!entry) { addDiagnostic(item); return; }
+    if (!queue.length) pending.delete(id);
+    const { tool, row, timing } = entry;
+    tool.result = out.join(": ");
+    tool.ok = item.failed === undefined ? !label.endsWith(" failed") : !item.failed;
+    tool.endedAt = item.at;
+    tool.durationMs = Math.max(0, Date.parse(item.at) - Date.parse(tool.startedAt));
+    row.toggleAttribute("data-failed", !tool.ok);
+    timing.textContent = (tool.ok ? "" : "Failed · ") + spanMs(tool.durationMs);
+  }
+  async function tick() {
+    if (!current()) return;
+    let d;
+    try {
+      const r = await fetch(session.taskUrl + "/progress?from=" + from, { cache:"no-store" });
+      if (!r.ok) throw Error();
+      d = await r.json();
+    } catch {
+      if (current() && !from) status.textContent = "Activity unavailable. Retrying…";
+      if (current()) setTimeout(tick, 3000);
+      return;
+    }
+    if (!current()) return;
+    for (const item of d.items) {
+      if (item.kind !== "text") {
+        updateText = null;
+        if (item.kind === "tool") addTool(item);
+        else if (item.kind === "tool_end") finishTool(item);
+        else if (item.kind !== "validation") addDiagnostic(item);
+        continue;
+      }
+      if (!updateText) {
+        updates.querySelector("[data-progress-placeholder]")?.remove();
+        const row = document.createElement("article"), time = document.createElement("time");
+        row.className = "worker-update";
+        time.dateTime = item.at;
+        time.textContent = new Date(item.at).toLocaleTimeString([], { hour:"numeric", minute:"2-digit" });
+        updateText = document.createElement("p");
+        row.append(time, updateText);
+        updates.prepend(row);
+      }
+      updateText.textContent += item.text;
     }
     from = d.next;
-    if (!box.children.length) box.innerHTML = '<div class="st">' + esc(d.task.status === "planned" ? "Waiting for the " + d.task.role + " role" : d.task.status) + '</div>';
-    if (near) box.scrollTop = box.scrollHeight;
-    const head = document.getElementById("task-ctx"); if (head) head.innerHTML = taskHead(d.task, d.attempts);
-    const ended = ["done", "applied", "failed"].includes(d.task.status);
-    if (!ended || last !== d.task.status) { last = d.task.status; setTimeout(tick, 1500); }
-  };
+    const attempt = d.task.attempts?.length || 0;
+    const label = d.task.status === "failed" && d.task.recheck?.exit === 0
+      ? "Worker attempt failed" : taskStatus(d.task);
+    const nextStatus = label + (attempt > 1 && TASK_LIVE.includes(d.task.status) ? " · Attempt " + attempt + " of " + d.task.maxAttempts : "");
+    if (status.textContent !== nextStatus) status.textContent = nextStatus;
+    const check = d.task.recheck ? { validation:d.task.recheck, log:d.task.recheck.output } : d.attempts.filter(a => a.validation).at(-1);
+    verdict.hidden = !check;
+    if (check) {
+      verdict.querySelector("h3").textContent = (d.task.recheck ? "Recheck: " : "Last check: ") + checkLabel(check.validation.exit);
+      verdict.querySelector("pre").textContent = check.log || "";
+    }
+    if (TASK_LIVE.includes(d.task.status) || d.task.status === "planned") setTimeout(tick, 1500);
+  }
   tick();
 }
 // Owner 2 Dec ("when i open it are old again why there are many tabs with handoffs etc"): the card window has no
 // tabs. It shows the sentence, its state and its proof (files, pictures, commits); a worker's brief, live progress
 // and check when a worker task is on it; the question with its buttons when it waits on the owner. Nothing else.
-const foldPre = (text) => {
-  const t = String(text || "").trim(), first = t.split(String.fromCharCode(10)).find(l => l.trim()) || "";
-  return '<details class="fold"><summary>' + esc(first.slice(0, 160)) + (t.length > Math.min(first.length, 160) ? "…" : "") + '</summary><pre class="card-proof">' + esc(t) + '</pre></details>';
-};
-function taskSectionsHtml(task) {
-  return '<h3>Worker</h3><div class="ctx" id="task-ctx">' + taskHead(task) + '</div>' +
-    '<h3>Brief</h3><div data-task-brief><p class="mute">Loading…</p></div>' +
-    '<h3>Progress</h3><div data-task-progress></div>' +
-    '<h3>Check</h3><div data-task-check><p class="mute">Loading…</p></div>';
+function checkLabel(exit) { return exit === 0 ? "Passed" : exit === 2 ? "Could not run" : "Failed"; }
+function taskSectionsHtml(task, ray = RAY) {
+  const workerUrl = "/board/p/" + encodeURIComponent(ray) + "?worker=" + encodeURIComponent(task.id);
+  return '<section class="card-section"><div class="validation-heading"><h3>Validation</h3><button type="button" data-task-rerun disabled>Rerun validation</button></div><p data-task-notice aria-live="polite"></p><div data-task-check aria-live="polite"><p class="mute">Loading…</p></div></section>' +
+    '<section class="card-section"><div class="worker-heading"><h3 data-task-state>' + esc(task.role) + '</h3><a class="worker-link" href="' + esc(workerUrl) + '" data-worker-ray="' + esc(ray) +
+    '" data-worker-chat="' + esc(task.id) + '" data-worker-title="' + esc(task.title) + '">Worker activity</a></div><div data-task-outcome></div></section>' +
+    '<section class="card-section" data-task-brief hidden></section>';
 }
 async function fillTask(session) {
-  const progress = pbody.querySelector("[data-task-progress]"); if (progress) startProgress(session, progress);
+  const check = pbody.querySelector("[data-task-check]");
+  if (!check || session.taskLoading) return;
+  session.taskLoading = true;
   try {
     const res = await fetch(session.taskUrl, { cache: "no-store" }); if (!res.ok) throw Error("Task unavailable");
     const d = await res.json(); if (panelCard !== session) return;
-    const brief = pbody.querySelector("[data-task-brief]"); if (brief) brief.innerHTML = d.input ? foldPre(d.input) : '<p class="mute">No brief.</p>';
-    const last = (d.attempts || []).filter(a => a.validation).at(-1);
-    const verdict = last ? '<p class="check-state ' + (last.validation.exit === 0 ? "pass" : "fail") + '">' + (last.validation.exit === 0 ? "Passed" : "Failed") + ' · attempt ' + esc(last.n) + '</p>' : '<p class="mute">Not run yet.</p>';
-    const check = pbody.querySelector("[data-task-check]");
-    if (check) check.innerHTML = '<pre class="check-output">' + esc(d.validate || "No check") + '</pre>' + verdict + (last && last.log ? foldPre(last.log) : "");
-  } catch (err) { const b = pbody.querySelector("[data-task-brief]"); if (b && panelCard === session) b.textContent = err.message; }
+    const signature = JSON.stringify([d.task.status, d.task.recheck, d.attempts]);
+    if (signature !== session.taskSignature) {
+      session.taskSignature = signature;
+      const attempt = d.attempts.at(-1);
+      const recheck = d.task.recheck;
+      const last = recheck ? { validation: recheck, log: recheck.output } : d.attempts.filter(a => a.validation).at(-1);
+      const button = pbody.querySelector("[data-task-rerun]");
+      button.disabled = !P?.editEnabled || !["done", "applied", "failed"].includes(d.task.status) || !!session.rechecking;
+      const passed = last?.validation.exit === 0;
+      const state = {planned:"Queued", running:"Running", validating:"Checking", fixing:"Retrying", done:"Done", applied:"Applied", failed:"Failed"}[d.task.status] || d.task.status;
+      const substate = session.c ? ({ validating:"Checking", fixing:"Retrying" })[d.task.status] :
+        last && ["done", "applied", "failed"].includes(d.task.status) ? "" : state;
+      pbody.querySelector("[data-task-state]").textContent = d.task.role + (substate ? " · " + substate : "");
+      const badge = pbody.querySelector("[data-card-state]");
+      if (badge) {
+        const cardState = colOf(session.id, session.c, d.task);
+        badge.className = "card-state " + cardState;
+        badge.textContent = cardStateLabel(cardState);
+        badge.hidden = !!last && (passed ? cardState === "done" : cardState === "failing");
+      }
+      pbody.querySelector("[data-task-outcome]").textContent = !recheck && attempt?.reply && attempt.reply !== "(no final text)" ? attempt.reply.trim() : "";
+      const scope = d.task.checks
+        ? '<p class="validation-scope"><strong>' + (last ? "What was checked" : "What the check will measure") + '</strong><br>' + esc(d.task.checks) + '</p>'
+        : "";
+      check.innerHTML = scope + (last ? '<p class="check-state ' + (passed ? "pass" : "fail") + '">' + (recheck ? "Recheck: " : "") + checkLabel(last.validation.exit) + (!recheck && last.n > 1 ? ' · attempt ' + esc(last.n) : '') + '</p>' : '<p class="mute">No verdict yet.</p>') +
+        (last?.log ? '<pre class="check-output validation-output" tabindex="0" aria-label="Validation output">' + esc(last.log.trim()) + '</pre>' : "");
+      const brief = pbody.querySelector("[data-task-brief]");
+      if (brief.hidden && (d.input || d.validate)) {
+        brief.hidden = false;
+        brief.innerHTML = (d.input ? '<h3>Assignment</h3><pre class="check-output scroll-pane" tabindex="0" aria-label="Assignment">' + esc(d.input) + '</pre>' : '') +
+          (d.validate ? '<h3>Validation script</h3><pre class="check-output scroll-pane" tabindex="0" aria-label="Validation script">' + esc(d.validate) + '</pre>' : '');
+      }
+    }
+    if (!["done", "applied", "failed"].includes(d.task.status)) setTimeout(() => { if (panelCard === session) fillTask(session); }, 3000);
+  } catch (err) { if (panelCard === session) check.textContent = err.message; }
+  finally { session.taskLoading = false; }
 }
-function openTaskCard(id, i, task, _tab, ray) {
-  const session = { id, i, taskUrl: "/api/rays/" + encodeURIComponent(ray || RAY) + "/tasks/" + encodeURIComponent(task.id) };
+pbody.addEventListener("click", async e => {
+  const button = e.target.closest("[data-task-rerun]");
+  const session = panelCard;
+  if (!button || button.disabled || !session?.taskUrl || session.rechecking) return;
+  const notice = pbody.querySelector("[data-task-notice]");
+  session.rechecking = true;
+  button.disabled = true;
+  notice.textContent = "";
+  button.textContent = "Checking…";
+  try {
+    const response = await withPageToken(session.taskUrl + "/validate", "{}");
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || "Could not run the check");
+    const task = P?.tasks?.find(t => session.taskUrl === "/api/rays/" + encodeURIComponent(RAY) + "/tasks/" + encodeURIComponent(t.id));
+    if (task) { task.recheck = result; render(); }
+    if (SHARED.workers) loadShared("workers");
+    if (panelCard !== session) load(true);
+  } catch (error) {
+    if (panelCard === session) notice.textContent = error.message;
+  } finally {
+    session.rechecking = false;
+    if (panelCard === session) {
+      button.textContent = "Rerun validation";
+      button.disabled = false;
+      await fillTask(session);
+    }
+  }
+});
+function openTaskCard(task, ray) {
+  const session = { taskUrl: "/api/rays/" + encodeURIComponent(ray || RAY) + "/tasks/" + encodeURIComponent(task.id) };
   beginPanel(session);
   panel.classList.toggle("card-modal", true);
-  pbody.innerHTML = '<div class="pcard"><h2>' + esc(task.title) + '</h2>' + taskSectionsHtml(task) + '</div>';
+  pbody.innerHTML = '<article class="pcard card-detail"><header><h2>' + esc(task.title) + '</h2></header>' + taskSectionsHtml(task, ray || RAY) + '</article>';
   showPanel(); void fillTask(session);
 }
 // Proof: the files, pictures, commits and pages the card's proof names, plus each applied handoff's commit.
 function cardProofHtml(c) {
   const tabs = (c.modalTabs || (c.proofLinks || []).map(l => ({ ...l, kind: l.label.startsWith("commit ") ? "diff" : "file", label: fileLabel(l) })))
-    .filter(t => t.kind !== "card" && t.kind !== "check");
-  for (const j of c.jobs || []) if (j.appliedCommit) {
-    const href = "/board/diff?ray=" + encodeURIComponent(RAY) + "&hash=" + encodeURIComponent(j.appliedCommit);
-    if (!tabs.some(t => t.kind === "diff" && t.href.includes(j.appliedCommit.slice(0, 7)))) { tabs.push({ kind: "diff", label: "Diff " + j.appliedCommit.slice(0, 7), href }); }
-  }
+    .filter(t => t.kind !== "card" && t.kind !== "check" && t.kind !== "diff" && !t.href?.startsWith("/board/diff"));
   const pictures = tabs.filter(t => t.kind === "file" && t.preview === "image" && t.href);
   const links = tabs.filter(t => !pictures.includes(t)).map(t => {
-    const label = t.kind === "diff" ? t.label.replace(/^Diff/, "Change") : t.label;
+    const label = t.label;
     return t.href ? '<a href="' + esc(scopedProofHref(t.href)) + '" target="_blank" rel="noopener" title="' + esc(t.path || t.href) + '">' + esc(label) + '</a>' : '<span title="' + esc(t.path || "") + '">' + esc(label) + '</span>';
   }).join("");
-  const text = c.proof || (c.proofs || []).join(String.fromCharCode(10));
-  return (text ? '<p class="card-proof-text">' + esc(text) + '</p>' : "") +
+  const entries = c.proofs?.length ? c.proofs : (c.proof ? [c.proof] : []);
+  const latest = entries.at(-1), earlier = entries.slice(0, -1).reverse();
+  return (latest ? '<p class="card-proof-text">' + esc(latest) + '</p>' : "") +
+    (earlier.length ? '<div><h4>Earlier evidence (' + earlier.length + ')</h4><div class="scroll-pane" tabindex="0" aria-label="Earlier evidence">' +
+      earlier.map(text => '<p class="card-proof-text">' + esc(text) + '</p>').join("") + '</div></div>' : "") +
     (links ? '<div class="card-files">' + links + '</div>' : "") +
     pictures.map(t => '<a class="pview" href="' + esc(scopedProofHref(t.href)) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + esc(scopedProofHref(t.href)) + '" alt="' + esc(t.label) + '"></a>').join("");
 }
+const cardStateLabel = state => ({planned:"Queued", running:"Running", done:"Passing", failing:"Failing", waiting:"Waiting on you"})[state] || state;
 function openCard(id, i) {
   const r = P?.results.find(x => x.id === id), c = r && r.cards.find(x => x.index === i);
   if (!c) return;
-  const task = linkedTask(c), state = colOf(c);
+  const task = linkedTask(c), state = colOf(r.id, c, task);
+  const previous = linkedTasks(c).filter(candidate => candidate.id !== task?.id);
+  const acceptance = (c.acceptance || "").split(String.fromCharCode(10)).filter(Boolean);
+  const needsVerification = acceptance.length && c.proof && !task && state === "planned";
+  const criteria = acceptance.length ? '<section class="card-section card-acceptance"><h3>What counts as passing</h3><ul>' +
+    acceptance.map(line => '<li>' + esc(line) + '</li>').join("") + '</ul>' +
+    (!task && state !== "done" ? '<p class="mute">No check has verified these criteria yet.</p>' : '') + '</section>' : "";
+  const earlierTasks = !previous.length ? "" : '<section class="card-section task-history"><h3>Earlier tasks (' + previous.length + ')</h3>' +
+    '<div class="scroll-pane" tabindex="0" aria-label="Earlier tasks">' +
+    previous.map(t => '<a data-worker-chat="' + esc(t.id) + '" data-worker-title="' + esc(t.title) + '" href="/board/p/' +
+      encodeURIComponent(RAY) + '?worker=' + encodeURIComponent(t.id) + '">' + esc(t.title) + '</a>').join("") + '</div></section>';
   const session = { id, i, c, taskUrl: task ? "/api/rays/" + encodeURIComponent(RAY) + "/tasks/" + encodeURIComponent(task.id) : null };
   beginPanel(session);
   panel.classList.toggle("card-modal", true);
   const norm = String(c.text || "").trim().replace(/^\\*\\s*/, "").replace(/\\s*\\([^()]*\\)\\s*$/, "").trim();
   const handoff = (P.cardHandoffs || []).find(x => x.card === norm);
   const proof = cardProofHtml(c);
-  pbody.innerHTML = '<div class="pcard"><h2>' + esc(c.text) + '</h2><div class="ctx">Ray #' + esc(r.id) + ' ' + esc(r.title) + ' · ' + esc(state) +
-    (handoff && handoff.chip ? ' · handoff ' + esc(handoff.chip) : "") + '</div>' +
-    (c.decision || c.decisionItem ? decisionHtml(c) : "") +
-    (proof ? '<h3>Proof</h3>' + proof : "") +
-    (task ? taskSectionsHtml(task) : "") + '</div>';
+  const decision = c.decision || c.decisionItem ? decisionHtml(c) : "";
+  const pendingChoice = decision && (!c.decisionItem || decisionOpen(c.decisionItem));
+  pbody.innerHTML = '<article class="pcard card-detail"><header><div class="card-result">' + esc(r.title) + '</div><h2>' + esc(norm || c.text) + '</h2>' +
+    '<span data-card-state class="card-state ' + esc(state) + '">' + esc(needsVerification ? "Needs verification" : cardStateLabel(state)) + '</span>' +
+    (handoff?.chip ? ' <span class="card-state">' + esc(handoff.chip) + '</span>' : "") + '</header>' +
+    criteria +
+    (pendingChoice ? '<section class="card-section">' + decision + '</section>' : "") +
+    (!task && c.cause?.kind === "failed" && c.cause.reason ? '<section class="card-section"><p>' + esc(c.cause.reason) + '</p></section>' : "") +
+    (proof ? '<section class="card-section"><h3>' + (acceptance.length && !task && state !== "done" ? "Previous evidence" : "Evidence") + '</h3>' + proof + '</section>' : "") +
+    (task ? taskSectionsHtml(task) : "") +
+    (decision && !pendingChoice ? '<section class="card-section">' + decision + '</section>' : "") +
+    earlierTasks + (P.editEnabled && !newChatButton.hidden ?
+      '<div class="card-chat-actions"><div data-card-chats></div><button type="button" data-card-new-chat>New chat for this card</button></div>' : "") + '</article>';
+  pbody.querySelector("[data-card-new-chat]")?.addEventListener("click", () => showNewChat({ result:id, index:i, title:c.text }));
+  drawCardChats();
   showPanel();
   if (typeof history !== "undefined") history.replaceState({ ...history.state, boardModal: true }, "", "#card=" + id + "." + i);
   if (task) void fillTask(session);
@@ -1056,23 +1410,29 @@ pbody.addEventListener("submit", async e => {
   const data = new FormData(form);
   button.disabled = true;
   try {
-    const response = await fetch("/api/decisions/answer", {method:"POST", headers:{"content-type":"application/json","x-decision-token":DECISION_TOKEN},
-      body:JSON.stringify({ray:c.decisionRay || RAY,id:c.decision,...(form.dataset.questionnaire ? {answers:form.dataset.retry ? c.decisionItem.answer.answers : questionnaireAnswers(c.decisionItem.decision, form)} : {key:form.dataset.dismiss ? "dismissed" : (data.get("key") || ""),note:form.dataset.dismiss ? "" : (data.get("note") || "")})})});
+    const payload = JSON.stringify({ray:c.decisionRay || RAY,id:c.decision,...(form.dataset.questionnaire ? {answers:form.dataset.retry ? c.decisionItem.answer.answers : questionnaireAnswers(c.decisionItem.decision, form)} : {key:form.dataset.dismiss ? "dismissed" : (data.get("key") || ""),note:form.dataset.dismiss ? "" : (data.get("note") || "")})});
+    const response = await withPageToken("/api/decisions/answer", payload);
     const result = await response.json();
     if (!response.ok) throw Error(result.error || "Answer failed");
     if (form.dataset.questionnaire) {
-      location.href = "/board/p/" + encodeURIComponent(c.decisionRay || RAY) + (result.next ? "?decision=" + encodeURIComponent(result.next) : "?decision=" + encodeURIComponent(c.decision));
+      const ray = c.decisionRay || RAY;
+      const decision = encodeURIComponent(result.next || c.decision);
+      location.href = VIEW === "decisions" && ray === RAY
+        ? placeHref("decisions") + "&decision=" + decision
+        : "/board/p/" + encodeURIComponent(ray) + "?decision=" + decision;
       return;
     }
     c.decisionItem.answer = result.answer; c.decisionItem.state = "answered";
+    const inboxItem = P?.decisionInbox?.find(x => x.id === c.decision);
+    if (inboxItem) Object.assign(inboxItem, c.decisionItem);
+    drawDecisionCount();
     const section = form.closest(".card-decision");
     const saved = document.createElement("p"); saved.className = "decision-answer"; saved.textContent = "Answered: " + answerText(c.decisionItem);
     if (form.dataset.questionnaire) {
       clearQuestionnaireDraft(c.decisionRay || RAY, c.decision);
       if (section) section.outerHTML = decisionHtml(c);
     } else form.replaceWith(saved);
-    const card = [...rpm.querySelectorAll(".card")].find(el=>el.dataset.id===r?.id && Number(el.dataset.i)===c.index);
-    card?.querySelector(".decision-wait")?.remove();
+    refreshBoardActivity();
     document.dispatchEvent(new Event("decision-answered"));
     // Owner 1 Dec "pressed submit and now what, modal didn't even close": the window closes and the chat shows the
     // answer waiting for the session's next turn.
@@ -1104,8 +1464,7 @@ pbody.addEventListener("click", async e => {
 // One history entry per modal session; opening another item replaces its content.
 function beginPanel(card) {
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
-  document.querySelectorAll('.decision-notifications[open]').forEach(d => { d.open = false; });
-  ++docRequest; currentDoc = "";
+  ++docRequest;
   panelCard = card; panel.classList.toggle("wide", false); panel.classList.toggle("card-modal", false);
   if (typeof history !== "undefined" && cardHash()) history.replaceState({...history.state}, "", location.pathname + location.search);
   if (typeof history !== "undefined" && !history.state?.boardModal) history.pushState({ ...history.state, boardModal: true }, "");
@@ -1141,29 +1500,44 @@ document.addEventListener("click", async (e) => {
   box.innerHTML = '<div class="card-tabs ctx-tabs"><button type="button" data-ctx-now>Now</button><button type="button" aria-selected="true">At start</button></div><p>Loading…</p>';
   let c; try { c = await (await fetch("/api/rays/" + encodeURIComponent(RAY) + "/start-context", { cache: "no-store" })).json(); } catch { c = null; }
   if (!c || c.error || !c.at) { box.lastElementChild.textContent = "The start of this session is not in the records."; return; }
-  const pre = (t) => '<pre class="codeblock"><code>' + esc(t) + '</code></pre>';
   box.innerHTML = '<div class="card-tabs ctx-tabs"><button type="button" data-ctx-now>Now</button><button type="button" aria-selected="true">At start</button></div>' +
     '<h2>At start</h2><p>' + esc(new Date(c.at).toLocaleString()) + ' · ' + esc(c.model) + '</p>' +
     '<h3>Tools (' + c.tools.length + ')</h3><p>' + c.tools.map(t => '<code title="' + esc(t.description) + '">' + esc(t.name) + '</code>').join(" ") + '</p>' +
-    c.system.map((t, i) => '<details' + (i === c.system.length - 1 ? ' open' : '') + '><summary>Instructions ' + (i + 1) + ' · ' + t.length + ' characters</summary>' + pre(t) + '</details>').join("") +
-    '<details open><summary>First message · ' + c.firstMessage.length + ' characters</summary>' + pre(c.firstMessage) + '</details>';
+    c.system.map((t, i) => tracePayload("Instructions " + (i + 1) + " · " + t.length + " characters", t)).join("") +
+    tracePayload("First message", c.firstMessage);
 });
 document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-ctx-now]")) usageModal("context"); });
 // Owner 1 Dec: on a harness project, Context shows exactly what the model reads each turn, section by section.
 async function harnessContext() {
-  beginPanel({ usage: "harness-context" }); pbody.innerHTML = '<div class="pcard usage"><p>Loading…</p></div>'; panel.classList.toggle("wide", true); showPanel();
-  let d = null; try { const r = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/harness-context", { cache: "no-store" }); if (r.ok) d = await r.json(); } catch {}
-  if (!d) return usageModal("context");
-  const box = pbody.querySelector(".usage"); if (!box) return;
-  // Owner 1 Dec "designed pretty poorly": one bar of what fills the context, then each part as a row that opens.
-  const tok = (n) => kTok(Math.round(n / 4)), total = d.chars || 1;
-  // One colour per part, so the bar reads without the list (five colours repeated and made parts look alike).
-  const colors = ["#8a94a6", "#e0a458", "#4fb8a6", "#7c9ce0", "#d46a6a", "#b48ad8", "#9ac46b", "#e07fb0", "#5fb3d9", "#c9b25a", "#6f7fa0", "#d98c5f"];
-  const parts = d.sections.map((s, i) => ({ ...s, size: s.title.length + s.text.length, color: colors[i % colors.length] }));
-  box.innerHTML = '<h2>' + tok(total) + ' tokens read every turn</h2>' +
-    '<p class="mute">Instructions, the project files and its status document, then the new message. The status document is its only memory between turns.</p>' +
-    '<div class="ctxbar">' + parts.map((x) => '<i title="' + esc(x.title) + '" style="width:' + (100 * x.size / total).toFixed(1) + '%;background:' + x.color + '"></i>').join("") + '</div>' +
-    '<div class="ctx-rows">' + parts.map((x) => '<details' + (/^Status|Next message/.test(x.title) ? ' open' : '') + '><summary><span class="sw" style="background:' + x.color + '"></span><b>' + esc(x.title) + '</b><span class="n">' + tok(x.size) + '</span></summary><pre class="codeblock"><code>' + esc(x.text) + '</code></pre></details>').join("") + '</div>';
+  const session = { usage: "harness-context" };
+  beginPanel(session);
+  pbody.innerHTML = '<article class="pcard planner-context"><h2>What the planner can see</h2><p class="mute">Loading…</p></article>';
+  showPanel();
+  let d;
+  try {
+    const response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/harness-context", { cache:"no-store" });
+    if (response.ok) d = await response.json();
+    else if (response.status === 404 && panelCard === session) return usageModal("context");
+  } catch {}
+  if (panelCard !== session) return;
+  const box = pbody.querySelector(".planner-context");
+  if (!d) { box.querySelector("p").textContent = "Planner context is unavailable. Reopen it to retry."; return; }
+  const sources = [
+    ["This board", "The project goal, cards, acceptance criteria, and recorded evidence.", "GOALS.md"],
+    ["Your input", "New messages and decisions awaiting an answer.", "Next message"],
+    ["Worker progress", "Task status and validation results. The planner can open the detailed logs when needed.", "Worker tasks"],
+    ["Project notes", "The project README, the latest resume note, and the status saved from earlier turns.", "README.md"],
+  ].filter(([, , title]) => d.sections.some(section => section.title === title));
+  const usage = Number.isSafeInteger(lastUsage?.todayTokens)
+    ? '<p>' + fmtN(lastUsage.todayTokens) + ' tokens across planner turns today (UTC), including cached input.</p>' : "";
+  const automation = P?.editEnabled && activity?.state === "idle"
+    ? '<button type="button" data-context-automation>' + (activity.paused ? "Resume automatic work" : "Pause automatic work") + '</button><output data-automation-status aria-live="polite"></output>'
+    : "";
+  box.innerHTML = '<h2>What the planner can see</h2><p class="mute">A snapshot for its next turn. Open Details on a reply to inspect that past turn.</p>' +
+    '<dl class="context-summary">' + sources.map(([title, explanation]) =>
+      '<div><dt>' + esc(title) + '</dt><dd>' + esc(explanation) + '</dd></div>').join("") + '</dl>' +
+    '<section class="context-technical"><h3>Prompt details and usage</h3>' + usage +
+    d.sections.map(section => tracePayload(section.title, section.text)).join("") + '</section>' + automation;
 }
 
 document.addEventListener("board-layer-replaced", () => {
@@ -1173,8 +1547,8 @@ document.addEventListener("board-layer-replaced", () => {
   } else ++docRequest;
 });
 function hidePanel() {
-  ++docRequest; currentDoc = ""; panel.classList.toggle("wide", false); panel.classList.toggle("card-modal", false); panel.hidden = true; pveil.hidden = true; panelCard = null;
-  pbody.replaceChildren(); updateDocTree(true); load(true);
+  ++docRequest; panel.classList.toggle("wide", false); panel.classList.toggle("card-modal", false); panel.hidden = true; pveil.hidden = true; panelCard = null;
+  pbody.replaceChildren(); load(true);
 }
 function closePanel() {
   if (panel.hidden) return;
@@ -1228,30 +1602,62 @@ document.getElementById("log")?.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !panel.hidden) { e.preventDefault(); closePanel(); } });
 // Chat: the ray's live session transcript, newest at the bottom.
+let tokenRefresh;
+function refreshPageToken() {
+  tokenRefresh ??= fetch("/api/board/page-token", { method:"POST", cache:"no-store", signal:AbortSignal.timeout(5000) })
+    .then(async response => {
+      if (!response.ok) throw Error("Could not refresh this tab’s connection.");
+      const { token } = await response.json();
+      if (typeof token !== "string" || !token) throw Error("Could not refresh this tab’s connection.");
+      DECISION_TOKEN = token;
+    }).finally(() => { tokenRefresh = undefined; });
+  return tokenRefresh;
+}
+async function withPageToken(url, body, signal) {
+  const send = () => fetch(url, { method:"POST", signal, body, headers: {
+    "content-type":"application/json", "x-decision-token":DECISION_TOKEN,
+  } });
+  const token = DECISION_TOKEN;
+  const first = await send();
+  if (first.status !== 403 || signal?.aborted) return first;
+  // These board routes reject a stale token before processing the request.
+  if (token === DECISION_TOKEN) await refreshPageToken();
+  return send();
+}
 const log = document.getElementById("log"), olderBtn = document.getElementById("older");
 let chat = { end: 0, before: null, signature: "" };
 let chatLoading = false;
 const compose = document.getElementById("chat-compose"), chatText = document.getElementById("chat-text"), sendBtn = document.getElementById("chat-send"), chatStatus = document.getElementById("chat-status");
 compose.onsubmit = async (e) => {
   e.preventDefault(); if (sendBtn.disabled || !chatText.value.trim()) return;
-  const text = chatText.value; sendBtn.disabled = true; chatStatus.classList.remove("err"); chatStatus.textContent = "Sending…";
+  const id = activeChat, text = chatText.value, state = composerState(id);
+  state.sending = true; state.error = false; state.status = "Sending…"; state.text = text;
+  paintComposer();
   try {
-    // Owner 1 Dec: a send that hung on "Submitting" lost the message. Never wait on the model box; give up after
-    // 60 s with the text still in the box. 2 Dec: the box itself shows at once (it waited for the project data, 24 s cold).
-    await Promise.race([modelSave, new Promise((r) => setTimeout(r, 1500))]);
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 60000);
-    let response;
-    try { response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/chat", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", "x-decision-token": DECISION_TOKEN }, body: JSON.stringify({ text, model: modelSel?.value || "default" }) }); }
-    catch { throw Error("Not sent, try again"); }
-    finally { clearTimeout(timer); }
-    const result = await response.json();
-    if (!response.ok) throw Error(result.message || result.error || "Send failed");
-    const lean = document.getElementById("lean-reply");
-    if (result.mode === "lean") { lean.hidden = false; lean.replaceChildren(Object.assign(document.createElement("p"), { className: "q", textContent: text }), Object.assign(document.createElement("p"), { textContent: result.reply })); }
-    chatStatus.textContent = result.mode === "lean" ? "Answered from the board" + (result.costUsd ? " · $" + result.costUsd.toFixed(4) : "") : result.mode === "fallback" ? "Not sent to session. Saved to " + result.file + " (" + result.reason + ")." : result.mode === "inbox" ? "Sent · the session gets it after the command it is running" : result.message;
-    if (chatText.value === text) chatText.value = "";
-    await loadChat();
-  } catch (err) { chatStatus.textContent = err.message; chatStatus.classList.add("err"); } finally { sendBtn.disabled = false; }
+    if (id) {
+      await sendParallelMessage(id, text, state);
+    } else {
+      // Preserve the draft if waiting for the planner endpoint times out.
+      await Promise.race([modelSave, new Promise((r) => setTimeout(r, 1500))]);
+      let response;
+      try { response = await withPageToken("/api/rays/" + encodeURIComponent(RAY) + "/chat", JSON.stringify({ text, model: modelSel?.value || "default" }), AbortSignal.timeout(60000)); }
+      catch { throw Error("Could not confirm delivery. Your draft is still here."); }
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(response.status === 403 ? "This tab could not connect to the board. Your draft is still here." : result.message || result.error || "Send failed");
+      const lean = document.getElementById("lean-reply");
+      if (result.mode === "lean") { lean.hidden = false; lean.replaceChildren(Object.assign(document.createElement("p"), { className: "q", textContent: text }), Object.assign(document.createElement("p"), { textContent: result.reply })); }
+      state.status = result.mode === "lean" ? "Answered from the board" + (result.costUsd ? " · $" + result.costUsd.toFixed(4) : "") : result.mode === "fallback" ? "Not sent to session. Saved to " + result.file + " (" + result.reason + ")." : result.mode === "inbox" ? "Sent · the session gets it after the command it is running" : result.message;
+      await loadChat();
+    }
+    if (state.text === text) state.text = "";
+    if (activeChat === id && chatText.value === text) chatText.value = "";
+  } catch (err) {
+    state.status = err.message;
+    state.error = true;
+  } finally {
+    state.sending = false;
+    if (activeChat === id) paintComposer();
+  }
 };
 ${CHAT_MARKDOWN_JS}
 // Owner 28 Nov: tool input and output read as code blocks, one per input field, strings as written (real line breaks).
@@ -1260,13 +1666,13 @@ function toolInputBlocks(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return block(input);
   return Object.entries(input).map(([k, v]) => '<h4 class="codekey">' + esc(k) + '</h4>' + block(v)).join("");
 }
-const chatFull = new Map(); let chatFullSeq = 0;
-const chatTools = new Map(); let chatToolSeq = 0;
+const chatTools = new Map(), workerTools = new Map(); let chatToolSeq = 0;
 document.addEventListener("click", async e => {
   const button = e.target.closest && e.target.closest("[data-read-tool]");
   if (!button) return;
-  let tool = chatTools.get(button.dataset.readTool); if (!tool) return;
-  beginPanel({ tool: button.dataset.readTool });
+  let tool = chatTools.get(button.dataset.readTool) || workerTools.get(button.dataset.readTool) || parallelTools.get(button.dataset.readTool); if (!tool) return;
+  const activityBack = panelCard?.activity;
+  beginPanel({ tool: button.dataset.readTool, activityBack });
   if (tool.location) {
     const request = button.dataset.readTool;
     pbody.textContent = "Loading tool details…"; panel.classList.toggle("wide",true); showPanel();
@@ -1278,69 +1684,41 @@ document.addEventListener("click", async e => {
       if (panel.hidden || panelCard?.tool !== request) return;
     } catch (error) { if (panelCard?.tool === request) pbody.textContent = "Tool unavailable: " + error.message; return; }
   }
-  const format = value => typeof value === "string" ? value : JSON.stringify(value ?? null, null, 2);
-  pbody.innerHTML = '<div class="pcard pdoc"><h2>' + esc(tool.name) + '</h2><h3>Input</h3>' + toolInputBlocks(tool.input) + '<h3>Output</h3><pre class="codeblock"><code>' + esc(tool.result ?? "Waiting for output") + '</code></pre><p>' + esc(plainTime(tool.startedAt)) + (tool.endedAt ? ' to ' + esc(plainTime(tool.endedAt)) : '') + ' · ' + esc(tool.durationMs == null ? "still running" : tool.durationMs < 1000 ? tool.durationMs + " ms" : (tool.durationMs / 1000).toFixed(1) + " s") + ' · Exit: ' + esc(tool.exitCode == null ? (tool.ok === null ? "pending" : tool.ok ? "success" : "error") : String(tool.exitCode)) + '</p></div>';
+  const status = tool.exitCode != null ? "Exit " + tool.exitCode : tool.ok === null ? "Running" : tool.ok === true ? "Completed" : tool.ok === false ? "Failed" : "";
+  const timing = tool.startedAt ? plainTime(tool.startedAt) + (tool.endedAt ? " to " + plainTime(tool.endedAt) : "") : "";
+  pbody.innerHTML = '<div class="pcard pdoc">' + (activityBack ? '<button type="button" data-activity-back>Back to activity</button>' : "") +
+    '<h2>' + esc(tool.name) + '</h2><p class="tool-detail-meta"><code>' + esc(tool.tool || tool.location?.tool || tool.name || "Unknown") + '</code>' +
+    esc(status ? " · " + status : "") + '</p><h3>Input</h3>' + toolInputBlocks(tool.input) + '<h3>Output</h3><pre class="codeblock"><code>' +
+    esc(tool.result ?? (tool.ok === null ? "Waiting for output" : "No output recorded")) + '</code></pre><p>' +
+    esc([timing, spanMs(tool.durationMs)].filter(Boolean).join(" · ")) + '</p></div>';
   panel.classList.toggle("wide", true); showPanel();
 });
-function chatLines(text) { return String(text).split(String.fromCharCode(10)); }
 // Owner 27 Nov 16:40: at most two sentences show; the rest opens in the modal, "Read +N words" on the same line.
-function chatFlat(text) {
-  return chatLines(text).map(l => l.trim()).filter(l => l && !/^([|]|\`\`\`)/.test(l)).map(l => l.replace(/^(#+|[-*]|[0-9]+[.)]) /, "")).join(" ").replace(/\\s+/g, " ").trim();
-}
-function chatWords(text) { return String(text).split(/\\s+/).filter(w => /[A-Za-z0-9]/.test(w)).length; }
-function chatLead(text) {
-  const flat = chatFlat(text), re = /[.!?]["')\\]]*(?=\\s|$)/g; let m, n = 0, cut = flat.length;
-  while ((m = re.exec(flat))) { if (++n === 2) { cut = m.index + m[0].length; break; } }
-  return flat.slice(0, cut).trim();
-}
-function chatLong(text) { return chatWords(text) > chatWords(chatLead(text)) + 2; }
 function plainTime(iso) { if (!iso) return "unknown"; const d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
-async function openMessage(key) {
-  const text = chatFull.get(key); if (!text) return;
-  beginPanel({ msg: key });
-  pbody.innerHTML = '<div class="pcard pdoc msgdoc"><article class="board-document"></article></div>';
-  panel.classList.toggle("wide", true); showPanel();
-  await renderBoardDocument(pbody.querySelector("article"), [{ rel: RAY + "/chat.md", text }], RAY);
+let chatTurns = [];
+function replaceScrollContent(root, html) {
+  const positions = new Map([...root.querySelectorAll("[data-scroll-key]")].map(pane =>
+    [pane.dataset.scrollKey, [pane.scrollTop, pane.scrollLeft]]));
+  root.innerHTML = html;
+  for (const pane of root.querySelectorAll("[data-scroll-key]")) {
+    const pos = positions.get(pane.dataset.scrollKey);
+    if (pos) { pane.scrollTop = pos[0]; pane.scrollLeft = pos[1]; }
+  }
 }
-document.addEventListener("click", e => { const a = e.target.closest && e.target.closest("a.more[data-full]"); if (a) { e.preventDefault(); openMessage(a.dataset.full); } });
-// Owner 1 Dec: "messages should be coupled ... my input along with response its like one item"; the newest item
-// shows in full, older ones fold with a Read button. Turns are kept client-side and the log is rebuilt from them.
-let chatTurns = []; const chatOpen = new Set();
 function exchangesHtml() {
-  const groups = []; let g = null;
-  chatTurns.forEach((t, i) => {
-    if (t.role === "break") { groups.push({ brk: t, i }); g = null; return; }
-    if (t.role === "owner" || t.role === "peer" || !g) { g = { i, turns: [] }; groups.push(g); }
-    g.turns.push([t, i]);
-  });
-  const lastEx = [...groups].reverse().find((x) => x.turns);
-  return groups.map((x) => {
-    if (x.brk) return turnHtml(x.brk);
-    treeLast = x === lastEx;
-    const body = x.turns.map(([t, i]) => turnHtml(t).replace('<div class="turn', '<div data-i="' + i + '" class="turn')).join("");
-    treeLast = false;
-    if (!body) return "";
-    const open = x === lastEx || chatOpen.has(String(x.i));
-    return '<div class="ex' + (open ? " open" : "") + (x === lastEx ? " last" : "") + '" data-ex="' + x.i + '">' + body +
-      '</div>';
+  const groups = []; let group = null;
+  for (const t of chatTurns) {
+    if (t.role === "break") { groups.push({ breakTurn: t }); group = null; continue; }
+    if (t.role === "owner" || t.role === "peer" || !group) { group = { turns: [] }; groups.push(group); }
+    group.turns.push(t);
+  }
+  return groups.map(entry => {
+    if (entry.breakTurn) return turnHtml(entry.breakTurn);
+    const body = entry.turns.map(turnHtml).join("");
+    return body ? '<div class="ex">' + body + '</div>' : "";
   }).join("");
 }
-function drawChatLog() { chatFull.clear(); chatTools.clear(); log.innerHTML = exchangesHtml(); }
-// Owner 1 Dec: no Read buttons; a folded item opens when clicked, an opened older item folds from its first line.
-document.addEventListener("click", (e) => {
-  const ex = e.target.closest && e.target.closest(".ex"); if (!ex || ex.classList.contains("last")) return;
-  if (e.target.closest("a, button, .tm, .tool, input, textarea") || String(window.getSelection && window.getSelection()) !== "") return;
-  const k = ex.dataset.ex, open = ex.classList.contains("open");
-  if (open && !e.target.closest(".turn.owner, .turn.peer")) return;
-  ex.classList.toggle("open", !open);
-  if (!open) chatOpen.add(k); else chatOpen.delete(k);
-});
-// Owner 1 Dec "step 1, 4 at once ... should be designed as a tree": one folded line per turn opens into its steps;
-// a step with several tools opens into its tool rows; a tool row opens the tool panel. Open branches survive redraws.
-// Owner 2 Dec "in last message the entire tree of tools should be expanded": the newest exchange shows every step open
-// (folding one by hand keeps it folded); older exchanges stay folded unless opened.
-const treeOpen = new Set(), treeClosed = new Set(); let treeLast = false;
-function treeIsOpen(id) { return treeLast ? !treeClosed.has(id) : treeOpen.has(id); }
+function drawChatLog() { chatTools.clear(); replaceScrollContent(log, exchangesHtml()); }
 // The first meaningful line of a tool's output, cut short, shown muted after its title.
 function toolGist(x) {
   const r = String(x.result == null ? "" : x.result);
@@ -1351,177 +1729,185 @@ function toolGist(x) {
   return first.length > 90 ? first.slice(0, 89) + "…" : first;
 }
 function spanMs(ms) { if (ms == null) return ""; if (ms < 1000) return ms + " ms"; const s = ms / 1000; return s < 10 ? s.toFixed(1) + " s" : s < 60 ? Math.round(s) + " s" : Math.floor(s / 60) + " min " + Math.round(s % 60) + " s"; }
-function toolRow(x) {
-  const key = "t" + (++chatToolSeq); chatTools.set(key, x);
+function toolRow(x, registry = chatTools) {
+  const key = "t" + (++chatToolSeq); registry.set(key, x);
   const label = rawCmd() && x.input && typeof x.input.command === "string" ? x.input.command.split(String.fromCharCode(10))[0].slice(0, 160) : x.name;
+  const tool = x.tool || x.name;
   const gist = toolGist(x);
-  return '<div class="trow tool' + (x.ok === false ? " bad" : "") + '" role="button" tabindex="0" data-read-tool="' + key + '"><span class="tt">' + esc(label) + '</span>' + (gist ? '<span class="tg">' + esc(gist) + '</span>' : "") + '<span class="tm2">' + esc(spanMs(x.durationMs)) + '</span></div>';
+  const status = x.ok === null ? "Running" : x.ok === false ? "Failed" : spanMs(x.durationMs);
+  return '<button type="button" class="trow' + (x.ok === false ? " bad" : "") + '" data-read-tool="' + key + '" title="' + esc(label) + '"><code>' + esc(tool) + '</code>' +
+    (label && label !== tool ? '<span class="tt">' + esc(label) + '</span>' : gist ? '<span class="tg">' + esc(gist) + '</span>' : '') +
+    (status ? '<span class="tm2">' + esc(status) + '</span>' : '') + '</button>';
 }
-function toolTree(t) {
-  const steps = (t.steps || []).filter((s) => s.tools && s.tools.length);
-  if (!steps.length) return "";
-  const n = steps.reduce((a, s) => a + s.tools.length, 0), bad = steps.reduce((a, s) => a + s.tools.filter((x) => x.ok === false).length, 0);
-  const ms = steps.reduce((a, s) => a + (s.ms || 0), 0), id = "tr:" + t.at;
-  const head = [steps.length + (steps.length === 1 ? " step" : " steps"), n + (n === 1 ? " tool" : " tools"), spanMs(ms)].filter(Boolean).join(" · ") + (bad ? ' · <span class="bad">' + bad + ' failed</span>' : "");
-  const rows = steps.map((s, i) => {
-    if (s.tools.length === 1) return toolRow(s.tools[0]);
-    const sid = id + ":" + i, sbad = s.tools.some((x) => x.ok === false);
-    return '<details class="tstep" data-tree="' + esc(sid) + '"' + (treeIsOpen(sid) ? " open" : "") + '><summary' + (sbad ? ' class="bad"' : "") + '>Step ' + (i + 1) + ' · ' + s.tools.length + ' at once' + (s.ms != null ? ' · ' + esc(spanMs(s.ms)) : "") + '</summary>' + s.tools.map(toolRow).join("") + '</details>';
+function toolActivity(t, registry = chatTools) {
+  const steps = (t.steps || [{ tools: t.tools }]).filter(s => s.tools?.length);
+  const tools = steps.flatMap(s => s.tools);
+  if (!tools.length) return "";
+  const names = [...new Set(tools.map(x => x.tool || x.name))];
+  const namesLabel = names.slice(0, 3).join(", ") + (names.length > 3 ? " +" + (names.length - 3) : "");
+  const n = tools.length, bad = tools.filter(x => x.ok === false).length, id = t.activityId || "tools:" + (t.turnId || t.at);
+  const rows = steps.map(s => {
+    const list = s.tools.map(x => toolRow(x, registry)).join("");
+    if (t.provider !== "claude" || steps.length === 1) return list;
+    return '<div class="tstep"><span class="mute">Response ' + (s.index + 1) + '</span>' + list + '</div>';
   }).join("");
-  return '<details class="tree" data-tree="' + esc(id) + '"' + (treeIsOpen(id) ? " open" : "") + '><summary>' + head + '</summary><div class="tsteps">' + rows + '</div></details>';
+  return '<section class="tool-activity"><div>' +
+    n + (n === 1 ? ' tool' : ' tools') + ' · <span class="tool-names">' + esc(namesLabel) + '</span>' +
+    (bad ? ' · <span class="bad">' + bad + ' failed</span>' : "") + '</div>' +
+    '<div class="tsteps scroll-pane" tabindex="0" aria-label="Tool activity" data-scroll-key="' + esc(id) + '">' + rows + '</div></section>';
+
 }
 // Owner 1 Dec: what a turn changed (cards, decisions, tasks, insights) shows under the answer, not as answer lines.
 function factsHtml(facts) {
   if (!facts || !facts.length) return "";
   const verb = { "card-added": "added", "card-started": "started", "card-done": "done", "card-open": "reopened", "cards-edited": "", decision: "asked", task: "sent", insight: "insight" };
-  return '<div class="facts">' + facts.map((f) => {
+  const decisions = facts.filter(f => f.kind === "decision");
+  const changes = facts.filter(f => f.kind !== "decision");
+  const row = f => {
     const v = verb[f.kind] ? '<i>' + verb[f.kind] + '</i> ' : "";
     if (f.kind === "decision" && f.ref) return '<a data-decision="' + esc(f.ref) + '" href="?decision=' + encodeURIComponent(f.ref) + '">' + v + esc(f.label || f.ref) + '</a>';
     return '<span class="' + (f.kind === "card-done" ? "ok" : "") + '">' + v + esc(f.label) + '</span>';
-  }).join("") + '</div>';
+  };
+  const visible = decisions.length ? '<div class="facts">' + decisions.map(row).join("") + '</div>' : "";
+  return visible + (changes.length ? '<section class="chat-changes"><div class="mute">Board changes</div><div class="facts scroll-pane" tabindex="0" aria-label="Board changes">' +
+    changes.map(row).join("") + '</div></section>' : "");
 }
-// Owner 2 Dec: each decision the turn asked shows under its answer as a small card: options as buttons, a note box
-// when the decision allows one, a questionnaire as one compact form. Answering saves exactly like the decision window.
-let chatDecisions = {}, chatWaiting = [];
-function dqsHtml(t) {
-  return (t.facts || []).filter((f) => f.kind === "decision" && f.ref && chatDecisions[f.ref]).map((f) => dqHtml(chatDecisions[f.ref])).join("");
-}
-function dqNoteOnly(d) { return d.options.length === 1 && d.allowNote && /note|reply/i.test(d.options[0].key + " " + d.options[0].label); }
-function dqHtml(d) {
-  const done = d.state === "answered", a = d.answer || {}, off = done || (typeof P !== "undefined" && P?.decisionEnabled === false);
-  const head = '<b>' + esc(d.title) + '</b>' + (d.question ? '<p>' + esc(d.question) + '</p>' : "");
-  let body;
-  if (d.questions) {
-    body = done ? "" : '<form class="dq-form">' + questionnaireHtml(d, { answers: readQuestionnaireDraft(RAY, d.id) }, RAY, off, API + '/decision-image?path=') +
-      (off ? "" : '<div class="dq-bar"><output aria-live="polite"></output><button type="submit">Send</button></div>') + '</form>';
-  } else if (dqNoteOnly(d)) {
-    body = done ? "" : '<textarea class="dq-note" rows="2" maxlength="500" aria-label="Your answer" placeholder="Your answer"' + (off ? " disabled" : "") + '></textarea>' +
-      (off ? "" : '<div class="dq-bar"><output aria-live="polite"></output><button type="button" data-dq-opt="' + esc(d.options[0].key) + '" data-dq-need="1">Send</button></div>');
-  } else {
-    body = '<div class="dq-opts">' + d.options.map((o) => '<button type="button" data-dq-opt="' + esc(o.key) + '"' + (done && a.key === o.key ? ' class="on"' : "") + (off ? " disabled" : "") + '>' + esc(o.label) + (o.detail && !done ? '<small>' + esc(o.detail) + '</small>' : "") + '</button>').join("") + '</div>' +
-      (d.allowNote && !off ? '<textarea class="dq-note" rows="1" maxlength="500" aria-label="Note" placeholder="Note (optional)"></textarea>' : "") +
-      (off ? "" : '<div class="dq-bar"><output aria-live="polite"></output></div>');
-  }
-  if (done) body = "";
-  const chose = done ? '<p class="dq-chose">' + esc(d.chose || "") + '</p>' : "";
-  return '<div class="dq' + (done ? " answered" : "") + '" data-dq="' + esc(d.id) + '">' + head + body + chose + '</div>';
-}
-async function dqAnswer(card, payload) {
-  const id = card.dataset.dq, d = chatDecisions[id], out = card.querySelector("output");
-  card.querySelectorAll("button, textarea, input").forEach((x) => x.disabled = true); if (out) out.textContent = "";
-  try {
-    const r = await fetch("/api/decisions/answer", { method: "POST", headers: { "content-type": "application/json", "x-decision-token": DECISION_TOKEN }, body: JSON.stringify(Object.assign({ ray: RAY, id }, payload)) });
-    const res = await r.json().catch(() => ({}));
-    if (!r.ok) throw Error(res.error || "Could not save");
-    if (d && d.questions) clearQuestionnaireDraft(RAY, id);
-    chat.signature = ""; await loadChat();
-  } catch (err) { card.querySelectorAll("button, textarea, input").forEach((x) => x.disabled = false); if (out) out.textContent = err.message; }
-}
-document.addEventListener("click", (e) => {
-  const b = e.target.closest && e.target.closest(".dq [data-dq-opt]"); if (!b || b.disabled) return;
-  const card = b.closest(".dq"), note = card.querySelector(".dq-note");
-  if (b.dataset.dqNeed && note && !note.value.trim()) { note.focus(); return; }
-  dqAnswer(card, { key: b.dataset.dqOpt, note: note ? note.value.trim() : "" });
-});
-document.addEventListener("submit", (e) => {
-  const form = e.target.closest && e.target.closest(".dq-form"); if (!form) return; e.preventDefault();
-  const card = form.closest(".dq"), d = chatDecisions[card.dataset.dq]; if (!d) return;
-  let answers; try { answers = questionnaireAnswers(d, form); } catch (err) { const o = form.querySelector("output"); if (o) o.textContent = err.message; return; }
-  dqAnswer(card, { answers });
-});
-document.addEventListener("input", (e) => { const form = e.target.closest && e.target.closest(".dq-form"); if (!form) return;
-  const d = chatDecisions[form.closest(".dq").dataset.dq]; if (d && d.questions) saveQuestionnaireDraft(RAY, d.id, d, form); });
+let chatWaiting = [], chatDecisionTitles = {};
 const dqWait = document.getElementById("dq-wait");
 function drawWaiting() {
-  const n = typeof sideTab === "undefined" || sideTab === "chat" ? chatWaiting.length : 0;
-  dqWait.hidden = !n; dqWait.textContent = n === 1 ? "1 question waiting" : n + " questions waiting";
+  const n = chatWaiting.length;
+  dqWait.hidden = !n;
+  const decisionTitle = chatDecisionTitles[chatWaiting[0]]?.title ||
+    P?.decisionInbox?.find(d => d.id === chatWaiting[0])?.decision?.title;
+  const label = n > 1 ? (decisionTitle || "Open decision") + " (1 of " + n + ")" : decisionTitle || "Open decision";
+  if (dqWait.querySelector("[data-decision-title]").textContent !== label) dqWait.querySelector("[data-decision-title]").textContent = label;
 }
 dqWait.onclick = () => {
-  const id = chatWaiting[0]; if (!id) return;
-  const card = log.querySelector('.dq[data-dq="' + CSS.escape(id) + '"]');
-  if (!card) { location.search = "?decision=" + encodeURIComponent(id); return; }
-  const ex = card.closest(".ex"); if (ex && !ex.classList.contains("open")) { ex.classList.add("open"); chatOpen.add(ex.dataset.ex); }
-  card.scrollIntoView({ block: "center", behavior: "smooth" });
-  card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1500);
-  card.querySelector("button, textarea, input")?.focus({ preventScroll: true });
+  const id = chatWaiting[0]; if (id) openDecision(RAY, id);
 };
-function takeDecisions(page) { chatDecisions = page && page.decisions || {}; chatWaiting = page && page.waiting || []; drawWaiting(); }
-document.addEventListener("toggle", (e) => {
-  const d = e.target; if (!d || !d.dataset || !d.dataset.tree) return; const k = d.dataset.tree;
-  if (d.closest(".ex.last")) { if (d.open) treeClosed.delete(k); else treeClosed.add(k); return; }
-  if (d.open) treeOpen.add(k); else treeOpen.delete(k);
-}, true);
+function takeDecisions(page) {
+  chatWaiting = page?.waiting || [];
+  Object.assign(chatDecisionTitles, page?.decisions || {});
+  drawWaiting();
+}
 function turnHtml(t) {
   if (t.role === "system") return '<div class="turn system" hidden></div>';
   if (t.role === "break") return '<div class="turn break"><span>new session' + (t.at ? " · " + esc(new Date(t.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })) : "") + '</span></div>';
   const who = t.role === "owner" ? "you" : t.role === "peer" ? (t.from || "peer") : t.role === "system" ? "system" : "session";
   const time = t.at ? new Date(t.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-  const tools = t.steps ? toolTree(t) + factsHtml(t.facts) + dqsHtml(t) : (t.tools || []).map((x) => { const key = "t" + (++chatToolSeq); chatTools.set(key, x); return '<div class="tool' + (x.ok === false ? " bad" : "") + '" role="button" tabindex="0" data-read-tool="' + key + '">▸ <b>' + esc(x.name) + '</b> ' + esc(rawCmd() && x.input && typeof x.input.command === "string" ? x.input.command.split(String.fromCharCode(10))[0].slice(0, 160) : (x.description || "")) + '</div>'; }).join("");
+  const tools = toolActivity(t);
   // Owner 28 Nov: hook and system texts (wake-ups, reminders) never show; the work the session did after one
   // shows as the session's own tool lines, in the same place and style as every other turn.
   if (t.role === "system") return tools ? '<div class="turn session">' + tools + '</div>' : "";
   // Owner 26 Nov: only the time, on the same line; colour tells you from the session. Peers keep their name.
-  const label = t.role === "peer" ? who + " " + time : t.role === "owner" ? [time, t.source === "harness" ? "" : t.source].filter(Boolean).join(" · ") : time;
-  // Owner 1 Dec: what woke the session shows as short labels (Wake-up, Handoff x landed), never the raw input text.
-  const ev = (t.events || []).length ? '<div class="ev">' + t.events.map((x) => '<span' + (/failed/.test(x.label) ? ' class="bad"' : '') + '>' + esc(x.label) + '</span>').join("") + '</div>' : "";
-  // Owner 28 Nov: the time is clickable and copies a reference to this message, to paste into a request.
+  const label = t.role === "peer" ? who + " · " + time : t.role === "owner" && t.source && t.source !== "harness" ? t.source + " · " + time : time;
+  const events = (t.events || []).filter(x => x.kind === "decision" || x.kind === "handoff" || x.kind === "peer");
+  const ev = events.length ? '<div class="ev">' + events.map((x) => '<span' + (/failed/.test(x.label) ? ' class="bad"' : '') + '>' + esc(x.label) + '</span>').join("") + '</div>' : "";
   const ref = t.at ? "message in " + RAY + " at " + plainTime(t.at) + (t.text ? ' "' + String(t.text).split(String.fromCharCode(10)).join(" ").slice(0, 60) + '"' : "") : "";
-  const tm = ref ? '<span class="tm" role="button" tabindex="0" title="The requests behind this message" data-at="' + esc(t.at) + '" data-ref="' + esc(ref) + '">' + esc(label) + '</span>' : '<span class="tm">' + esc(label) + '</span>';
-  // Owner 27 Nov: a chat message is at most five lines; a long or structured reply shows its opening and a
-  // "Read" link that opens the whole message, rendered as Markdown, in the modal.
-  const long = false; // Owner 1 Dec: whole text in the item; older items fold, the Read button unfolds them
-  let body = t.text ? (t.role === "system" ? esc(t.text) : chatMd(long ? chatLead(t.text) : t.text)) : "";
+  const inspect = ref && t.role === "session" && !t.live;
+  const tm = inspect ? '<button type="button" class="tm" title="Inspect this turn" data-at="' + esc(t.at) + '" data-turn-id="' + esc(t.turnId || "") + '" data-ref="' + esc(ref) + '">' + esc(label) + ' · Details</button>'
+    : '<span class="tm">' + esc(label) + '</span>';
+  const meta = label ? '<div class="turn-meta">' + tm + '</div>' : "";
+  let body = t.text ? chatMd(t.text) : "";
   // Owner 1 Dec: a decision named in a message opens when clicked.
-  body = body.replace(/(^|[^\\w"=/-])(d-\\d{8}T\\d{6}-[\\w-]+|oa-[a-z0-9-]+-[0-9a-f]{10,})/g, (m, pre, id) => pre + '<a class="dec" data-decision="' + id + '" href="?decision=' + encodeURIComponent(id) + '">' + id + '</a>');
-  let more = "";
-  if (long) { const key = "m" + (++chatFullSeq); chatFull.set(key, t.text); more = ' <a class="more" href="#" data-full="' + key + '">Read +' + Math.max(1, chatWords(t.text) - chatWords(chatLead(t.text))) + ' words</a>'; }
-  // time goes inside the first paragraph so it sits on the text's own line; Read goes at its end
-  if (/^<p[ >]/.test(body)) body = body.replace(/^<p([^>]*)>/, (m) => m + tm); else body = tm + body;
-  if (more) body = body.endsWith("</p>") ? body.slice(0, -4) + more + "</p>" : body + more;
-  // Owner 27 Nov: a turn with no words (only tool calls) shows no empty row; its tools still show when tool calls are on.
-  if (!t.text || !String(t.text).trim()) return tools || ev ? '<div class="turn ' + t.role + '">' + ev + tools + '</div>' : "";
-  return '<div class="turn ' + t.role + '">' + ev + '<div class="msg">' + body + '</div>' + tools + '</div>';
+  body = body.split(/(<pre>[\\s\\S]*?<\\/pre>)/).map((part, i) => i % 2 ? part :
+    part.replace(/(<code>)?\\b(d-\\d{8}T\\d{6}-[\\w-]+|oa-[a-z0-9-]+-[0-9a-f]{10,})\\b(<\\/code>)?/g, (_m, _open, id) => {
+      const title = chatDecisionTitles[id]?.title || P?.decisionInbox?.find(d => d.id === id)?.decision?.title || "Open decision";
+      return '<a class="dec" data-decision="' + id + '" title="' + esc(id) + '" href="?decision=' + encodeURIComponent(id) + '">' + esc(title) + '</a>';
+    })).join("");
+  body = body.split(/(<pre>[\\s\\S]*?<\\/pre>|<a\\b[^>]*>[\\s\\S]*?<\\/a>)/).map((part, i) => i % 2 ? part :
+    part.replace(/(<code>)?\\b(\\d{8}-\\d{4}-[a-z0-9][a-z0-9-]*)\\b(<\\/code>)?/g, (match, _open, id) => {
+      const task = projectTask(id);
+      if (!task) return match;
+      return '<a data-worker-chat="' + esc(id) + '" data-worker-title="' + esc(task.title) +
+        '" href="/board/p/' + encodeURIComponent(RAY) + '?worker=' + encodeURIComponent(id) + '">' + esc(task.title) + '</a>';
+    })).join("");
+  if (!t.text || !String(t.text).trim()) return tools || ev || inspect ? '<div class="turn ' + t.role + '">' + meta + ev + tools + '</div>' : "";
+  return '<div class="turn ' + t.role + '">' + meta + ev + tools + '<div class="msg" data-scroll-key="message:' + esc(t.role + ':' + t.at) + '">' + body + '</div>' + factsHtml(t.facts) + '</div>';
 }
 // Owner 28 Nov: one live line under the chat: what the session is doing, or a countdown to its next wake-up.
 let activity = null;
 const nowEl = document.getElementById("chat-now"), usageEl = document.getElementById("chat-usage"), pauseBtn = document.getElementById("wake-pause");
 let lastUsage = null;
 function drawUsage(usage) {
-  // Owner 29 Nov: the long usage line was noise. Compact figures; exact numbers on hover. The model is in the picker.
-  const short = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n);
-  const parts = [], exact = [];
-  // Owner 1 Dec: say what it is (the size of what the agent reads each turn) and what today cost, not token counts.
-  if (Number.isSafeInteger(usage?.contextTokens) && usage.contextTokens >= 0) { parts.push("Context " + short(usage.contextTokens) + " tokens"); exact.push(usage.contextTokens.toLocaleString() + " tokens the agent reads each turn"); }
-  if (typeof usage?.todayUsd === "number" && usage.todayUsd >= 0) { parts.push("$" + (usage.todayUsd < 10 ? usage.todayUsd.toFixed(2) : Math.round(usage.todayUsd)) + " today"); exact.push("about $" + usage.todayUsd.toFixed(4) + " today at API prices" + (usage.subscription ? " (paid by your subscription)" : "")); }
-  else if (Number.isSafeInteger(usage?.todayTokens) && usage.todayTokens >= 0) { parts.push(short(usage.todayTokens) + " tokens today"); exact.push(usage.todayTokens.toLocaleString() + " tokens today"); }
-  usageEl.textContent = parts.join(" · "); usageEl.title = exact.join(" · ") + " · click to see what the agent reads"; usageEl.hidden = !parts.length;
-  usageEl.style.cursor = "pointer"; usageEl.onclick = () => harnessContext();
+  lastUsage = usage;
+  usageEl.hidden = !usage;
+  usageEl.onclick = harnessContext;
 }
-const sinceText = (iso) => { const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)); return s < 60 ? s + " s" : s < 3600 ? Math.round(s / 60) + " min" : s < 86400 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " d"; };
+function firstOpenCard() {
+  const results = (P?.results || []).filter(result => !result.off);
+  for (const lane of ["failing", "running", "planned"]) {
+    for (const result of results) {
+      if (lane === "planned" && result.cards.some(item => item.mark === "~" && colOf(result.id, item) === "waiting")) continue;
+      const card = result.cards.find(item => colOf(result.id, item) === lane);
+      if (card) return { result, card };
+    }
+  }
+  return null;
+}
+function plannerCardLink({ result, card }, suffix = "") {
+  return '<a href="/board/p/' + encodeURIComponent(RAY) + '#card=' + esc(result.id) + '.' + esc(card.index) +
+    '" data-planner-result="' + esc(result.id) + '" data-planner-card="' + esc(card.index) + '">' + esc(card.text) + esc(suffix) + '</a>';
+}
 function drawNow() {
-  if (!nowEl) return;
-  const a = activity; if (!a) { nowEl.textContent = ""; return; }
-  const esc = (x) => String(x).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
-  if (a.state === "running") nowEl.innerHTML = "<b>Working</b> · " + esc(a.text) + (a.since ? " · " + sinceText(a.since) : "");
-  else if (a.state === "thinking") nowEl.innerHTML = "<b>Thinking</b>" + (a.since ? " · " + sinceText(a.since) : "");
-  else if (a.state === "looking") nowEl.innerHTML = "<b>Looking for the next task</b>" + (a.since ? " · " + sinceText(a.since) : "");
-  else if (a.paused) nowEl.innerHTML = "Idle · wake-ups paused";
-  else if (a.wakeAt && a.wakeAt > Date.now()) { const s = Math.round((a.wakeAt - Date.now()) / 1000); nowEl.innerHTML = "Idle · wakes in <b>" + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + "</b>"; }
-  else nowEl.textContent = (a.since ? "Idle · " + sinceText(a.since) : "Idle") + " · no wake-up scheduled";
-  // Pause sits beside the countdown; it switches the project's automatic wake-ups off and on.
-  pauseBtn.hidden = a.state !== "idle" && !a.paused; pauseBtn.textContent = a.paused ? "Resume" : "Pause";
+  const a = activity;
+  let label = "", detail = "";
+  if (a?.state === "worker") {
+    const linked = findTaskCard(projectTask(a.taskId), RAY);
+    label = ({ running:"In progress", validating:"Checking", fixing:"Retrying" })[a.status] || "In progress";
+    detail = linked ? plannerCardLink(linked) : '<a data-worker-chat="' + esc(a.taskId) + '" data-worker-title="' + esc(a.title) +
+      '" href="/board/p/' + encodeURIComponent(RAY) + '?worker=' + encodeURIComponent(a.taskId) + '">' + esc(a.title) + '</a>';
+  } else if (a?.state === "running" || a?.state === "thinking" || a?.state === "looking") {
+    label = "Planner";
+    detail = "Working";
+  } else {
+    const work = firstOpenCard();
+    if (work) {
+      label = "Open work";
+      detail = plannerCardLink(work, work.card.acceptance && !linkedTask(work.card) ? " · Needs verification" : "");
+    } else if (a?.paused) {
+      label = "Planner";
+      detail = "Paused";
+    }
+  }
+  const html = label ? '<span class="brief-label">' + esc(label) + '</span><span>' + detail + '</span>' : "";
+  if (nowEl.innerHTML !== html) nowEl.innerHTML = html;
+  nowEl.hidden = !html;
+  pauseBtn.hidden = !a?.paused || !P?.editEnabled;
+  pauseBtn.textContent = a?.paused ? "Resume automatic work" : "Pause automatic work";
 }
-pauseBtn.onclick = async () => {
-  if (!activity) return; const paused = !activity.paused; pauseBtn.disabled = true;
+nowEl.addEventListener("click", e => {
+  const link = e.target.closest("a[data-planner-card]");
+  if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  openCard(link.dataset.plannerResult, Number(link.dataset.plannerCard));
+});
+async function toggleAutomaticWork(button, output) {
+  if (!activity || button.disabled) return;
+  const paused = !activity.paused;
+  button.disabled = true;
+  if (output) output.textContent = "";
   try {
-    const r = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/wake", { method: "POST", headers: { "content-type": "application/json", "x-decision-token": DECISION_TOKEN }, body: JSON.stringify({ paused }) });
-    if (r.ok) { activity.paused = paused; drawNow(); }
-  } finally { pauseBtn.disabled = false; }
-};
-setInterval(() => { if (document.visibilityState !== "hidden") drawNow(); }, 1000);
-const chatUrl = (b) => "/api/rays/" + encodeURIComponent(RAY) + "/chat?limit=200" + (b != null ? "&before=" + b : "") + (sideTab === "legacy" ? "&legacy=1" : "");
+    const r = await withPageToken("/api/rays/" + encodeURIComponent(RAY) + "/wake", JSON.stringify({ paused }));
+    if (!r.ok) throw Error("Could not update automatic work.");
+    activity.paused = paused;
+    drawNow();
+    if (button !== pauseBtn) button.textContent = paused ? "Resume automatic work" : "Pause automatic work";
+  } catch (error) {
+    (output || chatStatus).textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+pauseBtn.onclick = () => toggleAutomaticWork(pauseBtn);
+pbody.addEventListener("click", e => {
+  const button = e.target.closest("[data-context-automation]");
+  if (button) toggleAutomaticWork(button, pbody.querySelector("[data-automation-status]"));
+});
+
+const chatUrl = (b) => "/api/rays/" + encodeURIComponent(RAY) + "/chat?limit=200" + (b != null ? "&before=" + b : "");
 // Owner 1 Dec: coming back to the page shows the last chat at once, then refreshes it.
-function primeChat() { try { const c = JSON.parse(sessionStorage.getItem("chat-" + RAY + (sideTab === "legacy" ? "-legacy" : "")) || "null");
+function primeChat() { try { const c = JSON.parse(sessionStorage.getItem("chat-" + RAY) || "null");
   if (c && c.turns && !log.childElementCount) { takeDecisions(c); chatTurns = c.turns.slice(); chat = { end: c.end, before: c.before, signature: "", session: c.session, base: c.start }; drawChatLog(); log.scrollTop = log.scrollHeight; } } catch {} }
 async function loadChat() {
   if (chatLoading || loadingOlder) return; chatLoading = true;
@@ -1529,7 +1915,7 @@ async function loadChat() {
     const r = await fetch(chatUrl(null), { cache: "no-store" });
     if (!r.ok) { drawUsage(null); return; }
     const page = await r.json();
-    try { sessionStorage.setItem("chat-" + RAY + (sideTab === "legacy" ? "-legacy" : ""), JSON.stringify(page)); } catch {}
+    try { sessionStorage.setItem("chat-" + RAY, JSON.stringify(page)); } catch {}
     activity = page.activity || null; drawNow();
     // Usage can change on a stream snapshot or at midnight without a new visible turn.
     drawUsage(page.usage);
@@ -1539,7 +1925,7 @@ async function loadChat() {
     const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60 || !chat.end;
     const top = log.scrollTop;
     if (!chat.end || chat.session !== page.session || page.start > chat.end || page.end < chat.end) {
-      chatTurns = page.turns.slice(); chatOpen.clear();
+      chatTurns = page.turns.slice();
       chat = { end: page.end, before: page.before, signature, session: page.session, base: page.start };
       olderBtn.hidden = page.before == null; olderLabel(page);
     } else {
@@ -1566,6 +1952,7 @@ olderBtn.onclick = async () => {
   if (!r.ok) return;
   const page = await r.json();
   const h = log.scrollHeight;
+  Object.assign(chatDecisionTitles, page.decisions || {});
   chatTurns = page.turns.concat(chatTurns); chat.base = page.start; drawChatLog();
   log.scrollTop += log.scrollHeight - h;
   chat.before = page.before; olderBtn.hidden = page.before == null; olderLabel(page);
@@ -1574,8 +1961,71 @@ olderBtn.onclick = async () => {
 // Owner 29 Nov: the time opens every request to the model behind this message: when, how big, how much came
 // from the cache, and which tools it ran. The reference to the message is copied from there.
 const fmtN = (n) => Number(n || 0).toLocaleString();
+function tracePayload(label, text, fallback) {
+  return '<section class="trace-payload"><h4>' + esc(label) + '</h4>' +
+    (text != null ? '<pre class="scroll-pane" tabindex="0" aria-label="' + esc(label) + '">' + esc(text) + '</pre>' :
+      '<p class="mute">' + esc(fallback || "Unavailable") + '</p>') + '</section>';
+}
+function turnTraceHtml(t) {
+  const native = t.provider === "codex";
+  const money = v => "$" + v.toFixed(v < .01 ? 4 : 3);
+  const estimate = t.estimate?.map(money).join("–") || "Unavailable";
+  const stats = t.input ? [["Input tokens", fmtN(t.input.total)], ["Fresh input", fmtN(t.input.fresh)], ["Cached input", fmtN(t.input.cached)],
+    ...(t.input.written ? [["Cache writes", fmtN(t.input.written)]] : []), ["Output tokens", fmtN(t.output)],
+    ...(t.reasoning ? [[native ? "Of which reasoning" : "Reasoning tokens", fmtN(t.reasoning)]] : []), ["API price estimate", estimate]] : [];
+  const steps = (t.steps || []).map((step, i) => {
+    const time = step.ms ? " · " + spanMs(step.ms) : "";
+    const count = step.tools?.length || 0;
+    const caption = (native ? "Codex turn " + (i + 1) : t.modelResponseBoundaries ? "Model response " + (i + 1) : "Recorded activity") +
+      " · " + count + (count === 1 ? " tool call" : " tool calls");
+    const tools = (step.tools || []).map(tool => {
+      const timing = [tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "", spanMs(tool.ms)].filter(Boolean).join(" · ");
+      return '<div class="trace-tool"><h4><code>' + esc(tool.name) + '</code>' +
+        (tool.title ? ' ' + esc(tool.title) : '') + '<small>' + esc([tool.error ? "Failed" : "", timing].filter(Boolean).join(" · ")) + '</small></h4>' +
+        '<div class="trace-pair"><div><h5>Input</h5><pre>' + esc(tool.args || "Unavailable") + '</pre></div>' +
+        '<div><h5>Output</h5><pre>' + esc(tool.out ?? "Unavailable") + '</pre></div></div></div>';
+    }).join("");
+    const capture = step.capture;
+    return '<section class="trace-step"><h3>' + esc(caption + time) + '</h3>' +
+      (tools ? '<div class="trace-tools scroll-pane" tabindex="0" aria-label="Recorded tool inputs and outputs">' + tools + '</div>' : "") +
+      (step.responseText && step.responseText !== t.reply ? tracePayload("Response text", step.responseText) : "") + '<div class="trace-pair">' +
+      tracePayload(capture?.runtimeRequest ? "Raw request · runtime input" : "Raw request · harness input", capture?.request, capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Raw request was not captured for this turn.") +
+      tracePayload("Raw response · runtime output", capture?.response, capture?.responseOmitted ? "Capture exceeded the size limit or could not be serialized." : "Raw response was not captured for this turn.") + '</div></section>';
+  }).join("");
+  return '<div class="pcard trace"><h2>Turn details</h2><p class="trace-meta">' +
+    esc([t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms)].filter(Boolean).join(" · ")) + '</p>' +
+    (native && steps ? '<p class="mute">Each entry is an app-server turn. Tool timing is shown where recorded.</p>' : '') +
+    (stats.length ? '<dl>' + stats.map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' : '') +
+    (native && t.auth === "oauth" && stats.length ? '<p class="mute">ChatGPT sign-in · Actual plan charges are unavailable. The estimate uses published standard and long-context API rates.</p>' : '') +
+    tracePayload("Recorded input message", t.inputMessage) + (steps || '<p class="mute">' + (t.busy ? "Turn in progress." : "No tool calls were recorded.") + '</p>') +
+    tracePayload("Recorded final response", t.reply || t.error, t.busy ? "Turn in progress." : "No response was recorded.") +
+    '<button class="trace-copy" type="button" id="copy-ref">Copy reference</button></div>';
+}
+function wireCopyReference(ref) {
+  pbody.querySelector("#copy-ref").onclick = async (ev) => {
+    try { await navigator.clipboard.writeText(ref); ev.target.textContent = "Copied"; } catch { ev.target.textContent = "Copy failed"; }
+  };
+}
 document.addEventListener("click", async e => {
   const el = e.target.closest && e.target.closest(".tm[data-ref]"); if (!el) return;
+  if (el.dataset.turnId) {
+    const request = { req: el.dataset.turnId };
+    beginPanel(request);
+    pbody.innerHTML = '<div class="pcard trace"><h2>Turn details</h2><p>Loading…</p></div>';
+    showPanel();
+    try {
+      const response = await withPageToken("/api/rays/" + encodeURIComponent(RAY) + "/requests", JSON.stringify({ turnId:request.req }));
+      const { turn, error } = await response.json();
+      if (!response.ok) throw Error(error || "Turn unavailable");
+      if (panelCard !== request) return;
+      pbody.innerHTML = turnTraceHtml(turn);
+      wireCopyReference(el.dataset.ref);
+    } catch (error) {
+      if (panelCard === request) pbody.innerHTML = '<div class="pcard trace"><h2>Turn details</h2><p>' + esc(error.message) + '</p></div>';
+    }
+    return;
+  }
+
   const all = [...log.querySelectorAll(".tm[data-at]")], next = all[all.indexOf(el) + 1];
   const q = "from=" + encodeURIComponent(el.dataset.at) + (next ? "&to=" + encodeURIComponent(next.dataset.at) : "");
   beginPanel({ req: el.dataset.at });
@@ -1597,8 +2047,6 @@ document.addEventListener("click", async e => {
     try { await navigator.clipboard.writeText(el.dataset.ref); ev.target.textContent = "Copied"; } catch { ev.target.textContent = "Copy failed"; }
   };
 });
-document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".tm[data-ref]")) { e.preventDefault(); e.target.click(); } });
-document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".tool[data-read-tool]")) { e.preventDefault(); e.target.click(); } });
 // Owner 28 Nov: model switch beside Tools. Shows the model the session runs now; a different choice is saved for the
 // project and used from its next session start (the option then reads "next session").
 const modelSel = document.getElementById("model");
@@ -1608,18 +2056,19 @@ const modelName = (m) => m ? m.replace(/^claude-/, "").replace(/-[0-9]{8}$/, "")
 async function loadModel(post) {
   if (!modelSel) return;
   try {
-    const r = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/model", post ? { method: "POST", headers: { "content-type": "application/json", "x-decision-token": DECISION_TOKEN }, body: JSON.stringify({ model: post }) } : { cache: "no-store" });
+    const url = "/api/rays/" + encodeURIComponent(RAY) + "/model";
+    const r = post ? await withPageToken(url, JSON.stringify({ model: post })) : await fetch(url, { cache: "no-store" });
     if (!r.ok) { modelLoaded = false; setTimeout(ensureModel, 15000); return; }
     const m = await r.json();
-    const live = modelName(m.live), opts = [["default", live || "default"]].concat((m.models || []).map(x => [x.id, x.name || x.id]));
-    if (m.saved !== "default" && !opts.some(([id]) => id === m.saved)) opts.push([m.saved, m.saved + " · unavailable"]);
-    modelSel.replaceChildren(...opts.map(([value, label]) => {
-      const option = document.createElement("option"); option.value = value;
-      option.textContent = label + (value !== "default" && m.saved === value && m.live !== value ? (m.harness ? " · from the next message" : " · next session") : "");
-      return option;
-    }));
-    modelSel.title = m.error || (m.harness ? "Model for the next message" : "Model for the next session");
-    modelSel.value = m.saved;
+    const choices = (m.models || []).map(x => [x.id, x.name || x.id]);
+    const defaultName = choices.find(([id]) => id === m.defaultModel)?.[1] || modelName(m.defaultModel) || "Provider default";
+    const options = [["default", defaultName + (choices.length > 1 ? " (default)" : "")], ...choices.filter(([id]) => id !== m.defaultModel)];
+    const selected = m.saved === m.defaultModel ? "default" : m.saved;
+    if (!options.some(([id]) => id === selected)) options.push([selected, selected]);
+    modelSel.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+    modelSel.disabled = options.length === 1;
+    modelSel.title = options.length === 1 ? "Only one model is available for this provider" : "Planner model for the next turn";
+    modelSel.value = selected;
   } catch { modelLoaded = false; setTimeout(ensureModel, 15000); }
 }
 let modelLoaded = false, modelSave = Promise.resolve();
@@ -1630,65 +2079,15 @@ const rawBox = document.getElementById("raw-cmd");
 function rawCmd() { try { return localStorage.getItem("board-raw-commands") === "1"; } catch { return false; } }
 rawBox.checked = rawCmd();
 rawBox.onchange = (e) => { try { localStorage.setItem("board-raw-commands", e.target.checked ? "1" : "0"); } catch {} location.reload(); };
-const sysBox = document.getElementById("sys");
-sysBox.checked = true; try { sysBox.checked = localStorage.getItem("board-show-tools:" + RAY) !== "0"; /* owner 28 Nov: tools on by default */ } catch {}
-log.classList.toggle("sys", sysBox.checked);
-sysBox.onchange = (e) => { log.classList.toggle("sys", e.target.checked); try { localStorage.setItem("board-show-tools:" + RAY, e.target.checked ? "1" : "0"); } catch {} };
-const sidebar = document.getElementById("docs-sidebar"), docTree = document.getElementById("docs-tree");
-const docSearch = document.getElementById("docs-search"), docToggle = document.getElementById("docs-toggle");
-let docSignature = "", currentDoc = "", docRequest = 0;
-let docSort = "date";
-function toggleDocs(open) {
-  sidebar.hidden = !open; document.getElementById("project-layout").classList.toggle("docs-open",open);
-  docToggle.setAttribute("aria-expanded",String(open));
-}
-docToggle.onclick = () => toggleDocs(sidebar.hidden);
-document.getElementById("docs-close").onclick = () => toggleDocs(false);
-document.addEventListener("keydown", e => { if(e.key==="Escape" && !e.defaultPrevented && !sidebar.hidden && panel.hidden) toggleDocs(false); });
-
-function updateDocTree(force = false) {
-  const tree = P?.docTree || [], q = (docSearch.value || "").trim().toLowerCase();
-  const signature = JSON.stringify([tree,q,currentDoc,P?.decisionInbox,docSort]);
-  if (!force && signature === docSignature) return;
-  docSignature = signature;
-  document.getElementById("docs-sort").innerHTML = sortControls();
-  const expanded = new Set([...docTree.querySelectorAll("details[open]")].map(d=>d.dataset.group));
-  const build = (nodes, parent = "", matched = false) => nodes.map(n=>{
-    const name = parent + "/" + n.label, own = matched || !q || (n.label + " " + (n.path || "")).toLowerCase().includes(q) ||
-      (name==="/Decisions" && (P?.decisionInbox || []).some(x=>(x.id+" "+x.decision?.title).toLowerCase().includes(q)));
-    const children = n.children ? build(sortDocuments(n.children, docSort),name,matched || (!!q && own)) : "";
-    if (!own && !children) return "";
-    const link = n.path ? '<a data-doc="' + esc(n.path) + '" href="' + esc(docLink(n)) + '"' +
-      (currentDoc === n.path ? ' aria-current="page"' : '') + '>' + esc(n.label) + '</a>' : esc(n.label);
-    return '<li>' + (n.children ? '<details data-group="' + esc(name) + '"' + (q || expanded.has(name) || currentDoc && n.children.some(x=>currentDoc.startsWith(x.path || "NO_MATCH")) ? ' open' : '') +
-      '><summary>' + (n.path ? esc(n.label) : link) + '</summary>' + (n.path ? link : "") + '<ul>' + (children || "<li>No documents</li>") + '</ul></details>' : link) + '</li>';
-  }).join("");
-  docTree.innerHTML = '<ul>' + build(tree) + '</ul>';
-  const decisions = P?.decisionInbox || [];
-  const group = [...docTree.querySelectorAll("details")].find(el=>el.dataset.group==="/Decisions");
-  if (group && decisions.length) {
-    const ul = group.querySelector("ul");
-    for (const x of decisions.filter(x=>!q || (x.id+" "+x.decision?.title).toLowerCase().includes(q))) {
-      const li=document.createElement("li"), a=document.createElement("a");
-      a.href=API+"/decision?id="+encodeURIComponent(x.id);
-      a.textContent=(x.decision?.title || x.id)+(x.state==="pending"?" · waiting":"");
-      a.dataset.decision=x.id;
-      li.append(a); ul.append(li);
-    }
-  }
-}
-docSearch.oninput = () => updateDocTree(true);
-document.getElementById("docs-sort").onclick = e => { const sort = e.target.closest("button[data-sort]"); if (sort) { docSort = sort.dataset.sort; updateDocTree(true); renderSideTabs(); } };
+let docRequest = 0;
 async function openDocument(relative) {
   beginPanel({ doc: relative });
-  const request = docRequest; currentDoc = relative;
+  const request = docRequest;
   const item = ["documents", "notes", "plans", "insights", "decisions"].flatMap(key => P?.library?.[key] || []).find(x => x.path === relative) || { path: relative, title: relative.split("/").pop() };
   pbody.innerHTML = '<div class="pcard pdoc"><h2>' + esc(item.title) + '</h2>' + modalLinks(docLink(item), docPdf(item)) +
     '<div class="doc-body">Loading document…</div></div>';
   panel.classList.toggle("wide", true); showPanel();
   const docContent = pbody.querySelector(".doc-body");
-  updateDocTree(true);
-  if (typeof matchMedia === "function" && matchMedia("(max-width: 900px)").matches) toggleDocs(false);
   try {
     const response = await fetch(API + "/doc?path=" + encodeURIComponent(relative), {cache:"no-store"});
     if (!response.ok) throw Error("Document unavailable (" + response.status + ")");
@@ -1700,92 +2099,208 @@ async function openDocument(relative) {
     await renderBoardDocument(article,data,RAY);
   } catch(err) { if(request===docRequest) docContent.textContent=err.message; }
 }
-docTree.onclick = e => { if(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; const a=e.target.closest("a[data-doc]"); if(a){e.preventDefault();openDocument(a.dataset.doc);return;}
-  const d=e.target.closest("a[data-decision]"); if(d){e.preventDefault();toggleDocs(false);openDecision(RAY,d.dataset.decision);}
-};
 pbody.addEventListener("click", e => { const a=e.target.closest(".doc-body a[href], .mdoc a[href], .plinks a[href]"); if(!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)return; const u=new URL(a.href,location.href);
   if(u.origin===location.origin && (u.pathname===API+"/doc" || u.pathname==="/board/doc") && u.searchParams.get("path")?.startsWith(RAY+"/")){e.preventDefault();openDocument(u.searchParams.get("path"));} });
 
 // Owner 2 Dec: the side tabs are only what belongs to the project: Chat, Docs, Decisions. Counts show only what
-// waits for the owner (open decisions). Skills, Workers, Code and Services are shared places in the top bar.
-var SIDE_TABS = ["chat", "docs", "decisions"];
-var sideTab = "chat"; try { sideTab = localStorage.getItem("board-side-tab-" + RAY) || "chat"; } catch {}
-if (!SIDE_TABS.includes(sideTab)) sideTab = { notes: "docs", changes: "docs", plans: "docs", insights: "docs", documents: "docs" }[sideTab] || "chat";
+// waits for the owner (open decisions).
+let requestedWorker = new URLSearchParams(location.search).get("worker");
 const shortDate = (v) => { const d = v == null ? null : new Date(v); return d && !isNaN(d) ? d.toLocaleString([], { month: "short", day: "numeric" }) : ""; };
 // Owner 2 Dec: "settings, skills, workers, code, and services should be in top left corner as they are shared across
 // projects". Each is a board-wide page: rows grouped by project under a plain heading; projects with nothing are left out.
 const handoffBad = (h) => /fail|missing|lost|dead|stale/i.test(h.state) && !h.applied && !h.supersede;
 const TASK_LIVE = ["running", "validating", "fixing"];
-const taskFailed = (t) => t.status === "failed";
+const taskFailed = t => t.recheck ? t.recheck.exit !== 0 : t.status === "failed";
+function taskStatus(t) {
+  const live = { planned:"Queued", running:"Running", validating:"Checking", fixing:"Retrying" }[t.status];
+  if (live) return live;
+  if (t.recheck) return t.recheck.exit === 0 ? "Recheck passed" : t.recheck.exit === 2 ? "Check could not run" : "Recheck failed";
+  return t.status === "failed" ? "Failed" : "Complete";
+}
+function workerQueue(tasks) {
+  const seen = new Set();
+  const ordered = [...tasks].sort((a, b) => taskPriority(a) - taskPriority(b) || taskRecency(a, b));
+  return ordered.map(task => {
+    const key = task.card || task.id;
+    const earlier = seen.has(key);
+    seen.add(key);
+    return { task, earlier, inProgress: taskPriority(task) < 2, needsAttention: !earlier && taskFailed(task) };
+  });
+}
 function modelOptions(models, sel) {
   return (models || []).map(m => '<option value="' + esc(m.id) + '"' + (m.id === sel ? " selected" : "") + '>' + esc(m.name) + '</option>').join("") +
     ((models || []).some(m => m.id === sel) || !sel ? "" : '<option value="' + esc(sel) + '" selected>' + esc(sel) + '</option>');
 }
 const canEdit = () => !P || !!P.editEnabled;
-const rayHead = (ray) => '<h3 class="ray-h" data-no-translate><a href="/board/p/' + encodeURIComponent(ray) + '">' + esc(ray) + '</a></h3>';
-var SHARED = {}, sharedBusy = {}, sharedMore = new Set(), codeAgain = 0;
+var SHARED = {}, sharedBusy = {}, codeAgain = 0;
 async function loadShared(place) {
   if (!place || place === "project" || sharedBusy[place]) return; sharedBusy[place] = true;
   try {
-    const r = await fetch("/api/board/shared/" + place, { cache: "no-store" });
+    const r = await fetch("/api/board/shared/" + place + "?project=" + encodeURIComponent(RAY), { cache: "no-store" });
     const d = await r.json(); if (!r.ok) throw Error(d.error || "Not available");
     SHARED[place] = d;
+
   } catch (e) { SHARED[place] = { ...(SHARED[place] || {}), error: e.message }; }
   finally { sharedBusy[place] = false; }
-  if (place === "workers") placeCounts();
+  if (place === "workers") {
+    placeCounts();
+    if (P && !SHARED.workers.error) {
+      const tasks = projectTasksForChat(RAY, []);
+      if (JSON.stringify(tasks) !== JSON.stringify(P.tasks || [])) {
+        P.tasks = tasks;
+        refreshBoardActivity();
+      }
+    }
+    openRequestedActivity();
+    const taskNames = JSON.stringify(projectTasksForChat().map(t => [t.id, t.title]));
+    if (log.taskNames !== taskNames) {
+      log.taskNames = taskNames;
+      if (chatTurns.length) {
+        const top = log.scrollTop, follow = log.scrollHeight - top - log.clientHeight < 60;
+        drawChatLog();
+        log.scrollTop = follow ? log.scrollHeight : top;
+      }
+    }
+  }
   // Repos read their git data in the background on first ask; ask again every 5 s for a minute until it is in.
   if (place === "code" && codeAgain < 12 && (SHARED.code.projects || []).some(p => p.repos.some(r => !r.commits.length && !r.error))) { codeAgain++; setTimeout(() => loadShared("code"), 5000); }
   if (VIEW === place) renderShared();
 }
 // Code: each project's repos with their newest commits.
 function codeRows(d) {
-  return (d.projects || []).map(p => rayHead(p.ray) + p.repos.map(r => '<div class="repo"><b>' + esc(r.name) + '</b> <small>' + esc(r.branch || "") + (r.dirty ? ' · ' + r.dirty + ' uncommitted' : '') + (r.error ? ' · ' + esc(r.error) : '') + '</small>' +
-    (r.commits || []).slice(0, 5).map(c => '<div class="lrow"><a class="t" href="/board/diff?hash=' + encodeURIComponent(c.hash) + '&ray=' + encodeURIComponent(p.ray) + '" target="_blank" rel="noopener">' + esc(c.subject) + '</a><time title="' + esc(c.hash) + '">' + esc(shortDate(c.at)) + '</time></div>').join("") + '</div>').join("")).join("");
+  return (d.projects || []).map(p => p.repos.map(r => '<div class="repo"><b>' + esc(r.name) + '</b> <small>' + esc(r.branch || "") + (r.dirty ? ' · ' + r.dirty + ' uncommitted' : '') + (r.error ? ' · ' + esc(r.error) : '') + '</small>' +
+    (r.commits || []).slice(0, 5).map(c => '<div class="lrow"><a class="t" href="/board/diff?hash=' + encodeURIComponent(c.hash) + '&ray=' + encodeURIComponent(p.ray) + '&repo=' + encodeURIComponent(r.name) + '" data-commit>' + esc(c.subject) + '</a><time title="' + esc(c.hash) + '">' + esc(shortDate(c.at)) + '</time></div>').join("") + '</div>').join("")).join("");
 }
 // Services: address and up/down; the row opens the service with Restart.
+function serviceState(status) {
+  return ({ running:"Running", stopped:"Stopped", starting:"Starting", crashed:"Crashed" })[status] || status;
+}
 function serviceRows(d) {
-  return (d.projects || []).map(p => rayHead(p.ray) + p.services.map(x => { const up = x.status === "running";
-    return '<div class="lrow srow' + (up ? ' up' : ' bad') + '" data-svc="' + esc(x.name) + '" data-ray="' + esc(p.ray) + '" title="' + esc(x.command) + '"><span class="t">' + esc(x.name) + '</span>' +
-      (x.address ? '<a class="addr" href="' + esc(x.address) + '" target="_blank" rel="noopener">' + esc(x.address.replace("http://", "")) + '</a>' : '') +
-      '<span class="hs">' + (up ? 'up' : esc(x.status === "stopped" ? "down" : x.status)) + '</span></div>'; }).join("")).join("");
+  return (d.projects || []).map(p => p.services.map(x => {
+    const directory = (x.directory || "").split(String.fromCharCode(92)).join("/");
+    const parts = directory.split("/");
+    const workspacePart = parts.lastIndexOf(p.ray);
+    const relative = parts.slice(workspacePart + 1).join("/");
+    const cwd = workspacePart >= 0 ? (relative ? "./" + relative : ".") : directory;
+    const address = x.address && x.address.replace("https://", "").replace("http://", "");
+    const host = address?.endsWith("/") ? address.slice(0, -1) : address;
+    return '<div class="lrow srow' + (x.status === "running" ? ' up' : x.status === "crashed" ? ' bad' : '') + '">' +
+      '<button type="button" class="service-summary" data-svc="' + esc(x.name) + '" data-ray="' + esc(p.ray) + '">' +
+      '<span class="service-name">' + esc(x.name) + '</span>' +
+      (x.command ? '<code title="' + esc(x.command) + '">' + esc(x.command) + '</code>' : "") +
+      (directory ? '<span class="service-cwd" title="' + esc(directory) + '">' + esc(cwd) + '</span>' : "") + '</button>' +
+      (x.address ? '<a class="addr" href="' + esc(x.address) + '" target="_blank" rel="noopener">' + esc(host) + '</a>' : '') +
+      (x.pid ? '<span class="service-pid">PID ' + esc(x.pid) + '</span>' : "") +
+      '<span class="hs">' + esc(serviceState(x.status)) + '</span></div>';
+  }).join("")).join("");
+}
+async function loadServiceLog(session) {
+  if (panelCard !== session || session.loading) return;
+  session.loading = true;
+  const stream = session.stream;
+  const pre = pbody.querySelector("[data-service-log]");
+  const notice = pbody.querySelector("[data-service-log-notice]");
+  try {
+    const response = await fetch(session.url + "/logs?stream=" + stream, { cache:"no-store", signal:AbortSignal.timeout(6000) });
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || "Could not read the logs.");
+    if (panelCard !== session || stream !== session.stream) return;
+    const keepTail = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
+    const next = data.output || (stream === "history" ? "No output recorded." : "No " + stream + " output recorded.");
+    if (pre.textContent !== next) pre.textContent = next;
+    notice.textContent = data.notice || "";
+    notice.hidden = !data.notice;
+    if (keepTail) pre.scrollTop = pre.scrollHeight;
+  } catch (error) {
+    if (panelCard === session && stream === session.stream) {
+      notice.textContent = error.message;
+      notice.hidden = false;
+    }
+  } finally {
+    session.loading = false;
+    if (panelCard === session && stream !== session.stream) void loadServiceLog(session);
+  }
 }
 function openService(ray, name) {
-  const p = ((SHARED.services || {}).projects || []).find(x => x.ray === ray), s = p && p.services.find(x => x.name === name); if (!s) return;
-  beginPanel({ service: name });
-  pbody.innerHTML = '<div class="pcard"><h2>' + esc(s.name) + '</h2><div class="ctx">' + esc(ray) + ' · ' + (s.status === "running" ? "up" : esc(s.status === "stopped" ? "down" : s.status)) + (s.since ? ' · since ' + esc(shortDate(s.since)) : '') + (s.pid ? ' · pid ' + esc(s.pid) : '') + '</div>' +
+  const p = ((SHARED.services || {}).projects || []).find(x => x.ray === ray);
+  const s = p?.services.find(x => x.name === name);
+  if (!s) return;
+  const session = { service: name, url: "/api/rays/" + encodeURIComponent(ray) + "/services/" + encodeURIComponent(name), stream: s.managed && !s.separateLogs ? "history" : "stdout", managed: s.managed };
+  beginPanel(session);
+  panel.classList.add("wide");
+  const status = [serviceState(s.status), s.pid ? "PID " + s.pid : "", s.since ? "Started " + plainTime(s.since) : "", s.restarts ? s.restarts + (s.restarts === 1 ? " restart" : " restarts") : ""].filter(Boolean);
+  const tabs = [["stdout", "stdout"], ["stderr", "stderr"], ["history", "History"]];
+  pbody.innerHTML = '<div class="pcard service-detail"><h2>' + esc(s.name) + '</h2><p class="ctx">' + esc(status.join(" · ")) + '</p>' +
     (s.address ? '<p><a href="' + esc(s.address) + '" target="_blank" rel="noopener">' + esc(s.address) + '</a></p>' : '') +
-    '<pre class="req">' + esc(s.command) + '</pre><p class="ctx">' + esc(s.directory) + '</p>' +
-    (s.managed ? '<div class="row"><output id="svc-out" aria-live="polite"></output><button type="button" id="svc-restart" data-ray="' + esc(ray) + '" data-svc="' + esc(name) + '"' + (canEdit() ? '' : ' disabled') + '>Restart</button></div>' : '') + '</div>';
+    (s.command ? '<pre class="codeblock service-command">' + esc(s.command) + '</pre>' : "") +
+    (s.directory ? '<p class="ctx"><code>' + esc(s.directory) + '</code></p>' : "") +
+    (s.lastExit ? '<p class="ctx">Last exit · ' + esc(s.lastExit) + '</p>' : "") +
+    '<div class="service-log-controls" role="group" aria-label="Log stream">' + tabs.map(([stream,label]) =>
+      '<button type="button" data-log-stream="' + stream + '" aria-pressed="' + (stream === session.stream) + '">' + label + '</button>').join("") +
+    '<button type="button" data-log-refresh>Refresh</button></div>' +
+    '<p class="service-log-notice" data-service-log-notice hidden></p><pre class="service-log" data-service-log tabindex="0" aria-label="Service log">Loading…</pre>' +
+    (s.managed ? '<div class="row"><output id="svc-out" aria-live="polite"></output><button type="button" id="svc-restart"' +
+      (canEdit() ? '' : ' disabled') + '>Restart</button></div>' : '') + '</div>';
   showPanel();
+  void loadServiceLog(session);
+  if (s.managed) {
+    const poll = () => {
+      if (panelCard !== session) return;
+      if (!document.hidden) void loadServiceLog(session);
+      setTimeout(poll, 3000);
+    };
+    setTimeout(poll, 3000);
+  }
 }
-pbody.addEventListener("click", async (e) => {
-  const b = e.target.closest && e.target.closest("#svc-restart"); if (!b) return;
-  const out = document.getElementById("svc-out"); b.disabled = true; out.textContent = "Restarting…";
+pbody.addEventListener("click", async e => {
+  const session = panelCard;
+  if (!session?.service) return;
+  const stream = e.target.closest("[data-log-stream]");
+  if (stream && stream.dataset.logStream !== session.stream) {
+    session.stream = stream.dataset.logStream;
+    pbody.querySelectorAll("[data-log-stream]").forEach(button => button.setAttribute("aria-pressed", String(button === stream)));
+    pbody.querySelector("[data-service-log]").textContent = "Loading…";
+    pbody.querySelector("[data-service-log-notice]").hidden = true;
+    void loadServiceLog(session);
+    return;
+  }
+  if (e.target.closest("[data-log-refresh]")) { void loadServiceLog(session); return; }
+  const b = e.target.closest("#svc-restart");
+  if (!b) return;
+  const out = document.getElementById("svc-out");
+  b.disabled = true;
+  out.textContent = "Restarting…";
   try {
-    const r = await fetch("/api/rays/" + encodeURIComponent(b.dataset.ray) + "/services/" + encodeURIComponent(b.dataset.svc) + "/restart", { method: "POST" });
-    const d = await r.json(); if (!r.ok) throw Error(d.error || "Restart failed");
-    out.textContent = "Restarted"; loadShared("services");
-  } catch (x) { out.textContent = x.message; } finally { b.disabled = false; }
+    const r = await fetch(session.url + "/restart", { method:"POST" });
+    const d = await r.json();
+    if (!r.ok) throw Error(d.error || "Restart failed");
+    out.textContent = "Restarted";
+    void loadShared("services");
+    void loadServiceLog(session);
+  } catch (error) { out.textContent = error.message; }
+  finally { b.disabled = false; }
 });
 // Workers: per project its roles (with the model each runs on), its tasks, live first, and today's ChatGPT jobs.
 const jobWord = (h) => h.applied ? "applied" : h.supersede ? "set aside" : handoffBad(h) ? "failed" : h.state === "done" ? "done" : /queue|wait|shelf|plan/.test(h.state) ? "planned" : h.state;
 function workerRows(d) {
-  const order = { failed: 0, running: 1, validating: 1, fixing: 1, planned: 2, done: 3, applied: 3 }, edit = canEdit();
+  const edit = canEdit();
   const sections = (d.projects || []).map(p => {
-    const busy = p.tasks.filter(t => TASK_LIVE.includes(t.status));
-    const roles = p.roles.map(r => { const t = busy.find(x => x.role === r.role);
-      return '<div class="lrow"><span class="t">' + esc(r.role) + '<small> · ' + esc(t ? t.title : "idle") + '</small></span>' +
-        '<select data-role="' + esc(r.role) + '" data-ray="' + esc(p.ray) + '" aria-label="Model for ' + esc(r.role) + '"' + (edit ? "" : " disabled") + '>' + modelOptions(d.models, r.model) + '</select></div>'; }).join("");
-    const tasks = [...p.tasks].sort((a, b) => (order[a.status] ?? 4) - (order[b.status] ?? 4) || String(b.createdAt).localeCompare(String(a.createdAt)));
-    const open = tasks.filter(t => (order[t.status] ?? 4) < 3), done = tasks.filter(t => (order[t.status] ?? 4) >= 3);
-    const shownDone = sharedMore.has(p.ray) ? done : done.slice(0, 5);
-    const taskRow = (t) => '<div class="lrow trow' + (taskFailed(t) ? ' bad' : TASK_LIVE.includes(t.status) ? ' live' : '') + '" data-task="' + esc(t.id) + '" data-ray="' + esc(p.ray) + '"><span class="t">' + esc(t.title) + '<small> · ' + esc(t.role) + '</small></span>' +
-      '<span class="hs">' + esc(t.status) + ((t.attempts || []).length ? ' · ' + t.attempts.length + '/' + (t.maxAttempts || 3) : '') + '</span><time>' + esc(shortDate(t.createdAt)) + '</time></div>';
+    const queue = workerQueue(p.tasks);
+    const roles = p.roles.map(r => '<div class="lrow"><span class="t">' + esc(r.role) + '</span>' +
+      '<select data-role="' + esc(r.role) + '" data-ray="' + esc(p.ray) + '" aria-label="Model for ' + esc(r.role) + '"' + (edit ? "" : " disabled") + '>' + modelOptions(d.models, r.model) + '</select></div>').join("");
+    const taskRow = ({ task:t, earlier, needsAttention }) => '<button type="button" class="lrow trow' + (needsAttention ? ' bad' : TASK_LIVE.includes(t.status) ? ' live' : '') +
+      '" data-task="' + esc(t.id) + '" data-ray="' + esc(p.ray) + '"' + (earlier ? ' data-earlier-task' : '') + '><span class="t">' +
+      esc(t.title) + '<small> · ' + esc(t.role) + '</small></span><span class="hs">' + esc(taskStatus(t)) + '</span></button>';
+    const active = queue.filter(x => x.inProgress || x.needsAttention);
+    const earlier = queue.filter(x => !x.inProgress && !x.needsAttention);
     const jobs = p.handoffs.map(h => '<div class="lrow hrow' + (jobWord(h) === "failed" ? ' bad' : '') + '" data-job="' + esc(h.name) + '" data-ray="' + esc(p.ray) + '"><span class="t">' + esc(h.name) + '<small> · chatgpt</small></span><span class="hs" title="' + esc(h.failureReason || h.state) + '">' + esc(jobWord(h)) + (h.minutes ? ' · ' + Math.round(h.minutes) + 'm' : '') + '</span><time>' + esc(String(h.finishedAt || h.startedAt || "").slice(11, 16)) + '</time></div>').join("");
-    return rayHead(p.ray) + open.map(taskRow).join("") + shownDone.map(taskRow).join("") + jobs +
-      (done.length > shownDone.length ? '<button type="button" class="quiet more" data-more-ray="' + esc(p.ray) + '">More</button>' : '') + '<div class="roles">' + roles + '</div>';
+    return (active.length ? active.map(taskRow).join("") : '<p class="empty">No active tasks.</p>') +
+      (earlier.length ? '<section class="worker-history content-group"><h3>Task history (' + earlier.length + ')</h3>' +
+        '<div class="scroll-pane" tabindex="0" aria-label="Task history" data-scroll-key="tasks:' + esc(p.ray) + '">' +
+        earlier.map(taskRow).join("") + '</div></section>' : '') + jobs +
+      (roles ? '<div class="roles"><h3>Worker models</h3>' + roles + '</div>' : '');
   }).join("");
-  const add = edit && (d.projects || []).length ? '<form id="role-add" class="role-add"><select name="ray" aria-label="Project">' + (d.projects || []).map(p => '<option data-no-translate' + (p.ray === RAY ? ' selected' : '') + '>' + esc(p.ray) + '</option>').join("") + '</select><input name="role" placeholder="Role" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" required><button type="submit">Add</button></form>' : '';
+  const add = edit && (d.projects || []).length ? '<form id="role-add" class="role-add"><input name="role" aria-label="Role name" placeholder="Role" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" required><button type="submit">Add</button></form>' : '';
   return sections + add + '<p class="err" id="roles-err"></p>';
 }
 async function postRole(ray, body) {
@@ -1797,31 +2312,22 @@ async function postRole(ray, body) {
     return true;
   } catch (e) { if (err) err.textContent = e.message; return false; }
 }
-// Skills: the library, alphabetical, one switch each. "New projects" switches the defaults; a project switches its own.
-var skillsFor = ""; try { skillsFor = localStorage.getItem("board-skills-for") || ""; } catch {}
-// Which projects have a skill on: their names when a few, else how many (all names on hover).
-const usedText = (list) => list.length <= 4 ? list.join(", ") : list.length + " projects";
-const skillOn = (d, s) => { if (!skillsFor) return !!s.on; const p = (d.projects || []).find(x => x.ray === skillsFor); return !!(p && p.on[s.name]); };
 function skillRows(d) {
-  if (skillsFor && !(d.projects || []).some(p => p.ray === skillsFor)) skillsFor = "";
-  const edit = canEdit();
-  return '<label class="skills-for"><select id="skills-for" aria-label="Skills for"><option value="">New projects</option>' + (d.projects || []).map(p => '<option data-no-translate value="' + esc(p.ray) + '"' + (p.ray === skillsFor ? ' selected' : '') + '>' + esc(p.ray) + '</option>').join("") + '</select></label>' +
-    '<div class="skills">' + (d.skills || []).map(s => '<label class="lrow sk"><span class="t">' + esc(s.name) + '<small>' + esc(s.description || (s.missing ? "not in the skills folder" : "")) + '</small><small class="used" data-used="' + esc(s.name) + '" title="' + esc((s.projects || []).join(", ")) + '">' + esc(usedText(s.projects || [])) + '</small></span>' +
-      '<input type="checkbox" data-skill="' + esc(s.name) + '"' + (skillOn(d, s) ? " checked" : "") + (edit ? "" : " disabled") + ' aria-label="' + esc(s.name) + '"></label>').join("") + '</div><p class="err" id="skills-err"></p>';
+  const edit = canEdit(), enabled = d.projects?.find(p => p.ray === RAY)?.on || {};
+  return '<div class="skills">' + (d.skills || []).map(s => '<label class="lrow sk"><span class="t">' + esc(s.name) + '<small>' + esc(s.description || (s.missing ? "Missing from the skills folder" : "")) + '</small></span>' +
+    '<input type="checkbox" data-skill="' + esc(s.name) + '"' + (enabled[s.name] ? " checked" : "") + (edit ? "" : " disabled") + ' aria-label="' + esc(s.name) + '"></label>').join("") + '</div><p class="err" id="skills-err"></p>';
 }
 async function flipSkill(c) {
-  const d = SHARED.skills, name = c.dataset.skill, on = c.checked, err = document.getElementById("skills-err"); if (err) err.textContent = "";
-  const s = (d.skills || []).find(x => x.name === name), ray = skillsFor;
-  const apply = (v) => { if (!s) return;
-    if (!ray) s.on = v; else { const p = d.projects.find(x => x.ray === ray); if (p) p.on[name] = v;
-      s.projects = d.projects.filter(x => x.on[name]).map(x => x.ray);
-      const used = document.querySelector('[data-used="' + CSS.escape(name) + '"]'); if (used) { used.textContent = usedText(s.projects); used.title = s.projects.join(", "); } } };
-  apply(on);
+  const name = c.dataset.skill, on = c.checked, err = document.getElementById("skills-err");
+  if (err) err.textContent = "";
+  c.disabled = true;
   try {
-    const r = ray ? await fetch("/api/rays/" + encodeURIComponent(ray) + "/skills", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ skills: { [name]: on } }) })
-      : await fetch("/api/board/defaults", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ skills: { [name]: on } }) });
+    const r = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/skills", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ skills: { [name]: on } }) });
     const x = await r.json(); if (!r.ok) throw Error(x.error || "Not saved");
-  } catch (x) { c.checked = !on; apply(!on); if (err) err.textContent = x.message; }
+    const project = SHARED.skills?.projects?.find(p => p.ray === RAY);
+    if (project) project.on[name] = on;
+  } catch (x) { c.checked = !on; if (err) err.textContent = x.message; }
+  finally { c.disabled = false; }
 }
 const SHARED_RENDER = { skills: skillRows, workers: workerRows, code: codeRows, services: serviceRows };
 function renderShared() {
@@ -1831,16 +2337,18 @@ function renderShared() {
   // A model select the owner is using is not redrawn under them.
   if (list.dataset.view === VIEW && list.contains(document.activeElement) && document.activeElement.matches("select,input")) return;
   const top = list.scrollTop;
-  list.innerHTML = (d.error ? '<p class="err">' + esc(d.error) + '</p>' : '') + (SHARED_RENDER[VIEW] ? SHARED_RENDER[VIEW](d) : "");
-  if (list.dataset.view === VIEW) list.scrollTop = top; list.dataset.view = VIEW;
+  const content = SHARED_RENDER[VIEW]?.(d);
+  replaceScrollContent(list, (d.error ? '<p class="err">' + esc(d.error) + '</p>' : "") +
+    (content || (d.error ? "" : '<p class="empty">' + ({ services:"No services", code:"No repositories", workers:"No workers" })[VIEW] + '</p>')));
+  if (list.dataset.view === VIEW) list.scrollTop = top;
+  list.dataset.view = VIEW;
 }
 function placeCounts() {
   const d = SHARED.workers, i = document.getElementById("workers-count"); if (!i || !d || !d.projects) return;
-  i.textContent = d.projects.reduce((n, p) => n + p.tasks.filter(taskFailed).length + p.handoffs.filter(handoffBad).length, 0) || "";
+  i.textContent = d.projects.reduce((n, p) => n + workerQueue(p.tasks).filter(task => task.needsAttention).length + p.handoffs.filter(handoffBad).length, 0) || "";
 }
 const sharedList = document.getElementById("shared-list");
 sharedList.addEventListener("change", async (e) => {
-  if (e.target.id === "skills-for") { skillsFor = e.target.value; try { localStorage.setItem("board-skills-for", skillsFor); } catch {} renderShared(); return; }
   const c = e.target.closest("input[data-skill]"); if (c) { flipSkill(c); return; }
   const s = e.target.closest("select[data-role]");
   if (s) { const was = [...s.options].find(o => o.defaultSelected); if (!(await postRole(s.dataset.ray, { role: s.dataset.role, model: s.value })) && was) s.value = was.value; }
@@ -1848,19 +2356,45 @@ sharedList.addEventListener("change", async (e) => {
 sharedList.addEventListener("submit", async (e) => {
   if (e.target.id !== "role-add") return; e.preventDefault();
   const f = e.target, role = f.elements.role.value.trim(); if (!role) return;
-  if (await postRole(f.elements.ray.value, { role, model: "claude-opus-5-5" })) { f.reset(); renderShared(); }
+  if (await postRole(RAY, { role, model: SHARED.workers?.projects?.[0]?.roles?.find(r => r.builtIn)?.model || SHARED.workers?.models?.[0]?.id })) { f.reset(); renderShared(); }
 });
+function openCommitDiff(commit) {
+  const url = new URL(commit.href);
+  url.searchParams.set("embed", "1");
+  beginPanel({ diff: url.href });
+  panel.classList.add("wide");
+  const frame = document.createElement("iframe");
+  frame.className = "commit-diff-frame";
+  frame.title = commit.textContent;
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.src = url.pathname + url.search;
+  pbody.replaceChildren(frame);
+  showPanel();
+}
 sharedList.addEventListener("click", (e) => {
-  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.target.closest("a")) return;
-  const more = e.target.closest("button[data-more-ray]"); if (more) { sharedMore.add(more.dataset.moreRay); renderShared(); return; }
-  const t = e.target.closest(".trow[data-task]");
-  if (t) { const p = (SHARED.workers.projects || []).find(x => x.ray === t.dataset.ray), task = p && p.tasks.find(x => x.id === t.dataset.task); if (task) openTaskCard("task", task.id, task, 0, p.ray); return; }
+  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const commit = e.target.closest("a[data-commit]");
+  if (commit) {
+    e.preventDefault();
+    openCommitDiff(commit);
+    return;
+  }
+  if (e.target.closest("a")) return;
+  const row = e.target.closest("[data-task]");
+  if (row) {
+    const task = projectTask(row.dataset.task, row.dataset.ray);
+    if (task) {
+      if (findTaskCard(task, row.dataset.ray) || row.hasAttribute("data-earlier-task")) openWorkerActivity(task.id, row.dataset.ray, task.title);
+      else openTaskCard(task, row.dataset.ray);
+    }
+    return;
+  }
   const j = e.target.closest(".hrow[data-job]");
   if (j) { const p = (SHARED.workers.projects || []).find(x => x.ray === j.dataset.ray), h = p && p.handoffs.find(x => x.name === j.dataset.job); if (h) openJob(h.name, p.ray, h); return; }
-  const s = e.target.closest(".srow[data-svc]"); if (s) openService(s.dataset.ray, s.dataset.svc);
+  const s = e.target.closest("button[data-svc]"); if (s) openService(s.dataset.ray, s.dataset.svc);
 });
-// Docs: one list of documents, notes, plans and insights, newest first; each item folds to its title and two lines,
-// and opens in the reader. The light list comes from its own cached endpoint; the full text loads only when opened.
+// The workspace library shows short previews and loads the full document when opened.
+const workspaceLibrary = document.getElementById("workspace-library");
 var DOCS = null, docsBusy = false, docsShown = 60;
 async function loadDocs() {
   if (docsBusy) return; docsBusy = true;
@@ -1870,7 +2404,7 @@ async function loadDocs() {
     DOCS = d.items || [];
   } catch (e) { if (!DOCS) DOCS = { error: e.message }; }
   finally { docsBusy = false; }
-  if (sideTab === "docs") renderSideTabs();
+  renderLibrary();
 }
 const itemTime = (x) => x.mtime != null ? x.mtime : (Date.parse(x.date) || 0);
 const newest = (items) => [...items].sort((a, b) => itemTime(b) - itemTime(a) || String(b.path).localeCompare(String(a.path)));
@@ -1881,30 +2415,63 @@ function foldRow(x, preview, kind) {
     (preview ? '<p>' + esc(preview) + '</p>' : '') + '</a>';
 }
 function docRow(x) { return foldRow(x, String(x.text || "").replace(/\\s+/g, " ").trim(), ""); }
-function docsRows() {
-  if (!DOCS) { loadDocs(); return '<p class="empty">Loading…</p>'; }
-  if (DOCS.error) return '<p class="err">' + esc(DOCS.error) + '</p>';
-  return DOCS.slice(0, docsShown).map(x => foldRow(x, x.preview, KIND_WORD[x.kind] || "")).join("") +
-    (DOCS.length > docsShown ? '<button type="button" class="quiet more" data-more="docs">More</button>' : '');
+function docsRows(items) {
+  return items.slice(0, docsShown).map(x => foldRow(x, x.preview, KIND_WORD[x.kind] || "")).join("") +
+    (items.length > docsShown ? '<button type="button" class="quiet more" data-more="docs">More</button>' : '');
 }
-// Decisions: open ones first, then answered; each opens the decision window. The decision records follow.
-const decisionWhen = (x) => { const m = /(\\d{4})(\\d{2})(\\d{2})T/.exec(x.id || ""); return m ? shortDate(m[1] + "-" + m[2] + "-" + m[3] + "T12:00:00") : ""; };
-// Only a pending decision waits on the owner: one with an answer file (even still in pending/) is answered, and a
-// broken record is not a question; neither counts toward the badge.
-const decisionOpen = (x) => x.state === "pending" && !x.answer;
-function decisionRows() {
-  const D = P.decisionInbox || [];
-  const row = (x) => '<div class="lrow' + (x.state === "error" ? ' bad' : '') + '"><a class="t" data-decision="' + esc(x.id) + '" href="' + API + '/decision?id=' + encodeURIComponent(x.id) + '">' + esc(x.decision?.title || x.id) + '</a><time>' + esc(decisionWhen(x)) + '</time></div>';
-  const open = D.filter(decisionOpen), done = D.filter(x => !decisionOpen(x));
-  const records = newest((P.library || {}).decisions || []);
-  return '<h3>Open</h3>' + (open.map(row).join("") || '<p class="empty">None.</p>') +
-    (done.length ? '<h3>Answered</h3>' + done.map(row).join("") : '') +
-    (records.length ? '<h3>Records</h3>' + records.map(docRow).join("") : '');
+const decisionOpen = (x) => !!x?.decision && (x.applicationPending || x.state === "pending" && !x.answer);
+function decisionRows(resultId, decisions, records) {
+  const row = (x) => {
+    const answer = x.answer;
+    const label = (options, value) => options?.find(o => o.key === value?.key)?.label || value?.note || value?.key || "";
+    const summary = !answer || decisionOpen(x) ? "" : answer.key === "dismissed" ? "Dismissed" : answer.answers
+      ? (x.decision?.questions || []).map(q => label(q.options, answer.answers[q.key])).filter(Boolean).join(" · ")
+      : label(x.decision?.options, answer);
+    return '<a class="decision-row" data-decision="' + esc(x.id) +
+      '" href="' + placeHref("decisions") + '&amp;decision=' + encodeURIComponent(x.id) + '">' +
+      '<span class="decision-title">' + esc(x.decision?.title || "Unavailable decision") + '</span>' +
+      (summary ? '<span class="decision-choice" title="' + esc(summary) + '">' + esc(summary) + '</span>' : '') + '</a>';
+  };
+  const open = decisions.filter(decisionOpen), done = decisions.filter(x => !decisionOpen(x));
+  return (open.length ? '<h3>Decisions to answer</h3><div class="scroll-pane" tabindex="0" aria-label="Decisions to answer" data-scroll-key="pending:' + esc(resultId) + '">' + open.map(row).join("") + '</div>' : '') +
+    (done.length || records.length ? '<section class="decision-history"><h3>Decision history (' + (done.length + records.length) + ')</h3>' +
+      '<div class="scroll-pane" tabindex="0" aria-label="Decision history" data-decision-history="' + esc(resultId) + '" data-scroll-key="decisions:' + esc(resultId) + '">' +
+      done.map(row).join("") + records.map(docRow).join("") + '</div></section>' : '');
 }
-function sideRows(key) {
-  if (key === "docs") return docsRows();
-  if (key === "decisions") return decisionRows();
-  return "";
+function renderLibrary() {
+  const showDocs = VIEW === "docs";
+  if (!showDocs && VIEW !== "decisions") return;
+  const update = (html) => {
+    if (workspaceLibrary.rendered !== html) {
+      replaceScrollContent(workspaceLibrary, html);
+      workspaceLibrary.rendered = html;
+    }
+  };
+  if (!P || (showDocs && !DOCS)) return update('<p class="empty">Loading…</p>');
+  if (showDocs && DOCS.error) return update('<p class="err">' + esc(DOCS.error) + '</p>');
+  const results = P.results || [];
+  const groups = results.length ? results : [{ id: "workspace", title: "" }];
+  const primary = groups[0].id;
+  const docOwners = new Map(), decisionOwners = new Map();
+  for (const result of results) for (const card of result.cards) {
+    for (const proof of card.proofLinks || []) {
+      const relative = new URL(proof.href, location.href).searchParams.get("path");
+      if (relative) docOwners.set(relative.startsWith(RAY + "/") ? relative : RAY + "/" + relative, result.id);
+    }
+    if (card.decision) decisionOwners.set(card.decision, result.id);
+  }
+  const docs = Array.isArray(DOCS) ? DOCS : [];
+  const decisions = P.decisionInbox || [];
+  const records = newest(P.library?.decisions || []);
+  const content = groups.map(({ id, title }) => {
+    const rows = showDocs
+      ? docsRows(docs.filter(x => (docOwners.get(x.path) ?? primary) === id))
+      : decisionRows(String(id), decisions.filter(x => (decisionOwners.get(x.id) ?? primary) === id), id === primary ? records : []);
+    if (!rows) return "";
+    return '<section class="library-group">' + (title ? '<h2>' + esc(title) + '</h2>' : '') +
+      '<div class="' + (showDocs ? 'library-strip' : 'decision-list') + '">' + rows + '</div></section>';
+  }).join("");
+  update(content || '<p class="empty">' + (showDocs ? "No documents yet." : "No decisions yet.") + '</p>');
 }
 // Owner 27 Nov: the chat column is resizable; the width is remembered per browser.
 (function () {
@@ -1918,23 +2485,51 @@ function sideRows(key) {
     grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up);
   });
 })();
-function renderSideTabs() {
-  for (const b of document.querySelectorAll("#side-tabs button")) {
-    const k = b.dataset.tab, i = b.querySelector("i");
-    if (i) i.textContent = k === "decisions" ? ((P.decisionInbox || []).filter(decisionOpen).length || "") : "";
-    if (k === sideTab) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
-  }
-  const lib = document.getElementById("side-lib"), chatOn = sideTab === "chat";
-  document.getElementById("log").hidden = !chatOn; document.getElementById("chat-opts").hidden = !chatOn;
-  const compose = document.getElementById("chat-compose"); if (compose) compose.style.display = sideTab === "chat" ? "" : "none";
-  lib.hidden = chatOn; if (!chatOn) lib.innerHTML = sideRows(sideTab);
-  lib.closest(".chat").classList.toggle("lib-on", !chatOn);
+function projectTasksForChat(ray = RAY, fallback = ray === RAY ? P?.tasks : null) {
+  return SHARED.workers?.projects?.find(p => p.ray === ray)?.tasks || fallback || [];
 }
-document.getElementById("side-tabs").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-tab]"); if (!b) return;
-  sideTab = b.dataset.tab; try { localStorage.setItem("board-side-tab-" + RAY, sideTab); } catch {}
-  renderSideTabs();
-  if (sideTab === "docs") loadDocs();
+function projectTask(id, ray = RAY) {
+  return projectTasksForChat(ray).find(t => t.id === id);
+}
+function findTaskCard(task, ray) {
+  if (ray !== RAY || !task?.card) return null;
+  for (const result of P?.results || []) {
+    const card = result.cards.find(c => c.text.startsWith(task.card));
+    if (card) return { result, card };
+  }
+  return null;
+}
+function openWorkerActivity(id, ray = RAY, title = "", view = "updates") {
+  const task = projectTask(id, ray);
+  const session = { activity: { id, ray, title }, taskUrl: "/api/rays/" + encodeURIComponent(ray) + "/tasks/" + encodeURIComponent(id) };
+  beginPanel(session);
+  panel.classList.add("wide");
+  workerTools.clear();
+  const linked = findTaskCard(task, ray);
+  const cardLink = linked ? '<button type="button" class="quiet" data-activity-card="' + esc(linked.result.id) +
+    '" data-card-index="' + esc(linked.card.index) + '">View board card</button>' : "";
+  pbody.innerHTML = '<article class="pcard worker-activity">' +
+    '<h2>' + esc(task?.title || title || "Worker activity") + '</h2>' + cardLink + '<div id="worker-progress"></div></article>';
+  showPanel();
+  startProgress(session, document.getElementById("worker-progress"), view);
+}
+pbody.addEventListener("click", e => {
+  const card = e.target.closest("[data-activity-card]");
+  if (card) { openCard(card.dataset.activityCard, Number(card.dataset.cardIndex)); return; }
+  const back = panelCard?.activityBack;
+  if (back && e.target.closest("[data-activity-back]")) openWorkerActivity(back.id, back.ray, back.title, "tools");
+});
+function openRequestedActivity() {
+  if (!requestedWorker || !projectTask(requestedWorker) || panelCard) return;
+  const id = requestedWorker;
+  requestedWorker = null;
+  openWorkerActivity(id);
+}
+document.addEventListener("click", e => {
+  const link = e.target.closest("a[data-worker-chat]");
+  if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  openWorkerActivity(link.dataset.workerChat, link.dataset.workerRay || RAY, link.dataset.workerTitle);
 });
 function openJob(name, ray, job) {
   const h = job || (P.handoffs || []).find(x => x.name === name); if (!h) return;
@@ -1946,51 +2541,72 @@ function openJob(name, ray, job) {
   showPanel();
   hydrateJob(pbody.querySelector(".job"));
 }
-document.getElementById("side-lib").addEventListener("click", (e) => { if (changeVisibility(e)) return; const j = e.target.closest(".hrow[data-job]"); if (j) { openJob(j.dataset.job); return; }
-  const more = e.target.closest("button[data-more]"); if (more) { docsShown += 60; renderSideTabs(); return; } });
-document.getElementById("side-lib").addEventListener("click", (e) => {
-  const sort = e.target.closest("button[data-sort]"); if (sort) { docSort = sort.dataset.sort; renderSideTabs(); updateDocTree(true); return; }
-  const decision = e.target.closest("a[data-decision]"); if (decision && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); openDecision(RAY, decision.dataset.decision); return; }
-  const a = e.target.closest("a[data-doc]"); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); openDocument(a.dataset.doc); } });
+workspaceLibrary.addEventListener("click", (e) => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (e.target.closest("button[data-more]")) { docsShown += 60; renderLibrary(); return; }
+  const decision = e.target.closest("a[data-decision]");
+  if (decision) { e.preventDefault(); openDecision(RAY, decision.dataset.decision); return; }
+  const doc = e.target.closest("a[data-doc]");
+  if (doc) { e.preventDefault(); openDocument(doc.dataset.doc); }
+});
 rpm.addEventListener("click", (e) => { const a = e.target.closest("a[data-doc]"); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); openDocument(a.dataset.doc); } });
 chatText.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); compose.requestSubmit(); } });
 chatText.addEventListener("input", () => { chatText.style.height = "auto"; chatText.style.height = chatText.scrollHeight + "px"; });
 // The shared places switch in place (no reload); the address follows, so Back and a pasted link work.
 const placeHref = (v) => v === "project" ? "/board/p/" + encodeURIComponent(RAY) : "/board/" + v + "?p=" + encodeURIComponent(RAY);
-const placeTitle = { skills: "Skills", workers: "Workers", code: "Code", services: "Services" };
+const placeTitle = { skills: "Skills", workers: "Workers", code: "Code", services: "Services", docs: "Documents", decisions: "Decisions", settings: "Settings" };
 function showView(v, push) {
-  VIEW = v; const shared = v !== "project";
-  document.getElementById("project-layout").hidden = shared; document.getElementById("shared").hidden = !shared;
-  for (const a of document.querySelectorAll("#places a[data-place]")) { if (a.dataset.place === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
-  document.title = (shared ? placeTitle[v] : RAY) + " · board";
-  document.getElementById("place-now").textContent = shared ? placeTitle[v] : "";
-  if (push) history.pushState({ view: v }, "", placeHref(v));
-  placesClose();
-  if (shared) { renderShared(); loadShared(v); } else { renderSideTabs(); loadChat(); }
+  VIEW = v;
+  const board = v === "project", showSettings = v === "settings";
+  const library = v === "docs" || v === "decisions";
+  rpm.hidden = !board;
+  settings.hidden = !showSettings;
+  document.getElementById("shared").hidden = board || showSettings || library;
+  workspaceLibrary.hidden = !library;
+  if (library) workspaceLibrary.setAttribute("aria-label", placeTitle[v]);
+  for (const a of document.querySelectorAll("#places a[data-place]")) {
+    if (a.dataset.place === v) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  document.title = (board ? RAY : placeTitle[v]) + " · board";
+  if (push) {
+    history.pushState({ view: v }, "", placeHref(v));
+    rpm.parentElement.scrollTop = 0;
+  }
+  if (showSettings) loadSettings();
+  else if (library) {
+    if (v === "docs") loadDocs();
+    renderLibrary();
+  }
+  else if (!board) { renderShared(); loadShared(v); }
 }
-const placesBtn = document.getElementById("places-btn"), placesList = document.getElementById("places-list");
-function placesClose() { placesList.classList.toggle("open", false); placesBtn.setAttribute("aria-expanded", "false"); }
-placesBtn.onclick = (e) => { e.stopPropagation(); const open = !placesList.classList.contains("open"); placesList.classList.toggle("open", open); placesBtn.setAttribute("aria-expanded", String(open)); };
-document.addEventListener("click", (e) => { if (placesList.classList.contains("open") && !e.target.closest("#places")) placesClose(); });
 document.getElementById("places").addEventListener("click", (e) => {
   const a = e.target.closest("a[data-place]"); if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button) return;
   e.preventDefault(); showView(a.dataset.place, VIEW !== a.dataset.place);
 });
-// From a shared page, choosing the same project in the switcher goes back to it in place.
-pickMenu.addEventListener("click", (e) => {
-  const a = e.target.closest("a.on"); if (!a || VIEW === "project" || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-  e.preventDefault(); pickMenu.hidden = true; showView("project", true);
+window.addEventListener("popstate", () => {
+  const v = location.pathname.split("/").at(-1);
+  const place = Object.hasOwn(placeTitle, v) && location.pathname === "/board/" + v ? v : "project";
+  if (place !== VIEW) showView(place, false);
 });
-window.addEventListener("popstate", () => { const m = new RegExp("^/board/(skills|workers|code|services)$").exec(location.pathname); const v = m ? m[1] : "project"; if (v !== VIEW) showView(v, false); });
-load(true); tabs(); loadChat();
-if (VIEW !== "project") showView(VIEW, false); loadShared("workers");
+${PROJECT_CHAT_CLIENT}
+const oldLibrary = { "#project-documents": "docs", "#project-decisions": "decisions" }[location.hash];
+if (VIEW === "project" && oldLibrary) {
+  VIEW = oldLibrary;
+  history.replaceState(history.state, "", placeHref(VIEW));
+}
+load(true); tabs(); loadChat(); restoreWorkspaceChat();
+setInterval(() => { if (VIEW === "docs" && !document.hidden) loadDocs(); }, 15000);
+showView(VIEW, false); loadShared("workers");
 // 29 Nov (desktop: nine board windows hold about 3 GB): a hidden window stops polling and redrawing; it catches up
-// the moment it is shown again. The chat polls only while the project is shown; Workers refresh live.
+// the moment it is shown again.
 const whenShown = (fn) => () => { if (document.visibilityState !== "hidden") fn(); };
-primeChat(); setInterval(whenShown(load), 15000); setInterval(whenShown(() => { if (VIEW === "project") loadChat(); }), 2000);
-setInterval(whenShown(() => { if (VIEW === "workers") loadShared("workers"); }), 5000);
-setInterval(whenShown(() => { if (VIEW === "code" || VIEW === "services") loadShared(VIEW); else if (VIEW !== "workers") loadShared("workers"); }), 30000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { load(); if (VIEW === "project") loadChat(); else loadShared(VIEW); } });
+primeChat(); setInterval(whenShown(load), 15000); setInterval(whenShown(loadChat), 2000);
+setInterval(whenShown(loadParallelChat), 2000);
+setInterval(whenShown(loadParallelChats), 5000);
+setInterval(whenShown(() => loadShared("workers")), 5000);
+setInterval(whenShown(() => { if (VIEW === "code" || VIEW === "services") loadShared(VIEW); else if (VIEW === "skills") loadShared(VIEW); }), 30000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { load(); loadChat(); loadShared("workers"); if (["services", "code", "skills"].includes(VIEW)) loadShared(VIEW); } });
 `;
 
 /** Owner 2 Dec: the "Fix" link on the new-project screen; how to sign in so Claude or Codex answers. */

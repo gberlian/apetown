@@ -312,8 +312,8 @@ export function projectDetail(root: string, ray: string, running: string[], sess
   // Card sync needs only the cards: skip the documents, library, repos and services (1 Dec: they made each sync
   // of every project take seconds).
   const listed = opts.lite ? { decisions: [], goals: [], changes: [], books: [] } as unknown as ReturnType<typeof listDocs> : memo("docs|" + root + "|" + ray, () => listDocs(root, ray));
-  if (listed.decisions.length) docs.push({ label: `Decisions (${listed.decisions.length})`, href: `/board/docs?ray=${encodeURIComponent(ray)}` });
-  if (listed.goals.length + listed.changes.length) docs.push({ label: "Docs", href: `/board/docs?ray=${encodeURIComponent(ray)}` });
+  if (listed.decisions.length) docs.push({ label: `Decisions (${listed.decisions.length})`, href: `/board/decisions?p=${encodeURIComponent(ray)}` });
+  if (listed.goals.length + listed.changes.length) docs.push({ label: "Documents", href: `/board/docs?p=${encodeURIComponent(ray)}` });
   for (const b of listed.books) docs.push(doc("Books: " + b.rel.split("/").pop()!, b.rel));
   const live = running.some((r) => r.toLowerCase() === ray.toLowerCase());
   // Owner 26 Nov: a Handoffs tab "so we can figure out which one missed or failed".

@@ -1,22 +1,25 @@
 #!/usr/bin/env bun
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Companies, ownerRequest } from './companies.ts';
 import { StatsCache } from './stats.ts';
 import { sendNote } from './ray-note.ts';
 import { sessionUsage } from './session-usage.ts';
 import { chatFor } from './chat-export.ts';
-import { DecisionService, handleDecisionsApi, MAX_JSON_BYTES } from './decisions.ts';
+import { DecisionService, authorizeDecisionPost, handleDecisionsApi, MAX_JSON_BYTES } from './decisions.ts';
 import { CheckService, handleChecksApi } from './checks.ts';
 import { handleProjects } from './projects-api.ts';
 import { loadConfig } from './config.ts';
 import { notificationScript } from './decision-notifications.ts';
 import { settings, loopback, installDir, home } from './config.ts';
+import { renderDiffPage, renderRangeDiff, serveBlob } from './diff-page.ts';
 import { clearFolderMemo, listProjects, projectNames } from './projects.ts';
 import { projectsPage, projectPage } from './projects-page.ts';
-import { renderDocsIndex, renderDoc, serveDocAsset, safeUnder } from './docs-page.ts';
+import { renderDoc, serveDocAsset, safeUnder } from './docs-page.ts';
 import { handleHarnessRoutes, startHarness, isHarnessProject } from './harness-routes.ts';
-import { handleTasksApi } from './harness/tasks-api.ts';
+import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts';
+import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
 import { handleThemes, readThemes, injectTheme } from './themes.ts';
 import { injectLocale } from './locale.ts';
 import { RouteCache } from './route-cache.ts';
@@ -27,7 +30,9 @@ import { handleServicesApi } from './services-api.ts';
 import { activeServices, startServiceManager } from './services.ts';
 import { handleDocsList } from './docs-list.ts';
 import { startJobScanStore } from './jobs-cache-store.ts';
+const markdownModule = readFileSync(new URL(import.meta.resolve("markdown-it/browser")));
 const s=settings();
+process.env.APETOWN_WORKSPACE_ROOT = s.root;
 const config=loadConfig();
 const decisions=new DecisionService(s.root);
 const checks=new CheckService(s.root,installDir(),Date.now,false,config.features?.priorityChecks);
@@ -59,12 +64,19 @@ const server=createServer(async(req,res)=>{
     if(!req.url?.startsWith('/')||req.url.startsWith('//')||Object.keys(req.headers).some(k=>/^(tailscale-|x-forwarded-|forwarded$)/i.test(k))){res.writeHead(403).end();return;}
     if (![`${loopback}:${s.port}`,`${[127,0,0,1].join(".")}:${s.port}`,`[::1]:${s.port}`].includes(host || '')) {res.writeHead(403).end();return;}
     const u=new URL(req.url || '/',`http://${host}`); const p=u.pathname;
-    if(req.method!=='GET'&&req.method!=='HEAD'){clearFolderMemo();if(!/\/(?:chat|model|wake)$/.test(p))routeCache.invalidate();}
+    if(req.method!=='GET'&&req.method!=='HEAD'){clearFolderMemo();if(!/\/(?:chat|model|wake|page-token)$/.test(p))routeCache.invalidate();}
     // The board listens on loopback only (Host checked above); a write must also come from a page it served.
     const owner=()=>req.method==='GET'||req.method==='HEAD'||req.headers.origin===`http://${host}`;
     let r:Response; let harness:Response|null=null;
     if (p==='/health' && req.method==='GET') r=Response.json({ok:true,owned:req.headers.authorization===`Bearer ${s.token}`});
+    else if (p==='/api/board/page-token' && req.method==='POST') {
+      const site=req.headers['sec-fetch-site'];
+      r=req.headers.origin===`http://${host}` && (!site || site==='same-origin')
+        ? Response.json({token:decisions.issueToken()})
+        : Response.json({error:'Forbidden'},{status:403});
+    }
     else if (p==='/shutdown' && req.method==='POST' && req.headers.authorization===`Bearer ${s.token}`) {r=Response.json({ok:true});res.once('finish',()=>{setTimeout(()=>process.exit(0),1500).unref();guest?.close();guest?.closeAllConnections();server.close();server.closeAllConnections();alt.close();alt.closeAllConnections();});}
+    else if(p==='/board/vendor/markdown-it.js' && req.method==='GET') r=new Response(markdownModule,{headers:{'content-type':'text/javascript; charset=utf-8'}});
     else if(p==='/board/sharing'||p==='/api/companies'||p.startsWith('/api/companies/')){
       const q=await request(req);r=ownerRequest(q,req.socket.remoteAddress)?await companies.owner(q):new Response('forbidden',{status:403});
     } else if(p==='/board/notifications.js') r=new Response(notificationScript(config.features?.lightweightNotifications),{headers:{'content-type':'text/javascript'}});
@@ -75,10 +87,15 @@ const server=createServer(async(req,res)=>{
       r=(await handleDecisionsApi(await request(req),u,decisions,loopback,req.socket.remoteAddress))??new Response('not found',{status:404});
     } else if(p==='/api/board/themes') {
       r=req.method==='GET'||req.headers.origin===`http://${host}`?await handleThemes(await request(req),config):Response.json({error:'Forbidden'},{status:403});
+    } else if(PROJECT_CHAT_ROUTE.test(p)) {
+      r=await handleProjectChats(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
     } else if((/^\/api\/(?:rays|board\/project)\/[^/]+\/(?:wake|model|requests|harness-context)$/.test(p)||(/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/.test(p)&&!u.searchParams.has('legacy')&&isHarnessProject(s.root,p.split('/').at(-2)!)))&&(harness=await handleHarnessRoutes(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||'')),decisions))) {
       r=harness;
-    } else if(req.method==='GET'&&(p==='/api/workers'||/^\/api\/rays\/[^/]+\/tasks(\/|$)/.test(p))) {
-      r=handleTasksApi(await request(req),s.root,home())??new Response('not found',{status:404});
+    } else if(/^\/api\/rays\/[^/]+\/tasks\/[^/]+\/validate$/.test(p)) {
+      const q=await request(req);
+      r=(await handleTaskRecheck(q,s.root,authorizeDecisionPost(q,u,decisions,loopback)))!;
+    } else if(req.method==='GET'&&(p==='/api/workers' ||/^\/api\/rays\/[^/]+\/tasks(\/|$)/.test(p))) {
+      r=handleTasksApi(await request(req),s.root,s.root)??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[^/]+\/chat$/.test(p)) {
       const ray=p.split('/')[3]!;
       if(!projectNames(s.root).includes(ray))r=new Response('not found',{status:404});
@@ -97,7 +114,7 @@ const server=createServer(async(req,res)=>{
       r=(await handleServicesApi(await request(req),s.root,activeServices(),owner))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/docs$/.test(p)) {
       r=handleDocsList(await request(req),s.root)??new Response('not found',{status:404});
-    } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services)$/.test(p)||p==='/api/board/projects'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
+    } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services|docs|decisions|settings)$/.test(p)||p==='/api/board/projects'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
       const q=await request(req);
       // Board and project data answer at once from the last built answer (kept on disk) and are rebuilt in the background.
       r=req.method==='GET'&&/^\/api\/board(?:\/projects|\/project\/[^/]+)$/.test(p)&&process.env.NODE_ENV!=='test'
@@ -119,16 +136,14 @@ const server=createServer(async(req,res)=>{
       // Initial HTML also exposes the real project names before browser JS loads.
       const initial=listProjects(s.root,[],{}).map(x=>`<div class="prow stopped"><a class="name" href="/board/p/${encodeURIComponent(x.ray)}">${esc(x.ray)}</a><span class="vision">${esc(x.vision)}</span></div>`).join('');
       r=html(projectsPage(decisions.issueToken()).replace('<main class="list" id="list"></main>',()=>`<main class="list" id="list">${initial}</main>`));
-    } else if(p==='/board/decisions') {
-      const items=decisions.list().filter(x=>x.state==='pending'||x.applicationPending).map(x=>{const ray=x.ray;return `<section><h2>${esc(x.decision.title)}</h2><p><a href="/board/p/${encodeURIComponent(ray)}?decision=${encodeURIComponent(x.id)}">${esc(ray)} · ${esc(x.id)}</a></p>${x.decision.questions ? '<p>Open the project link to complete this questionnaire.</p></section>' : `<p>${esc(x.decision.question)}</p><form data-ray="${esc(ray)}" data-id="${esc(x.id)}">${x.decision.options.map((o:any)=>`<label><input type="radio" name="key" value="${esc(o.key)}"> ${esc(o.label)}${o.detail?`<p>${esc(o.detail)}</p>`:''}${(o.images||[]).map((img:string)=>`<img alt="${esc(o.label)}" src="/api/decisions/image?ray=${encodeURIComponent(ray)}&amp;path=${encodeURIComponent(img)}">`).join('')}</label>`).join('')}${x.decision.allowNote?'<label>Note <textarea name="note" maxlength="500"></textarea></label>':''}<button type="submit">Answer</button> <button type="submit" value="dismissed">Dismiss</button><output></output></form></section>`}`;});
-      r=html(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Decision inbox</title><style>body{color-scheme:dark;background:#0e1621;color:#e3eaf2;font:15px system-ui;margin:20px auto;max-width:900px;padding:0 16px}a{color:#b6c3d1}section{padding:16px;background:#132033;border:1px solid #22344a;margin:12px 0}label{display:block;margin:10px 0}img{max-width:220px;display:block}button,textarea{font:inherit}output{display:block;color:#e1b56a}p{white-space:pre-wrap}</style><body><a href="/board">Projects</a><h1>Decision inbox</h1>${items.join('')||'<p>No pending decisions</p>'}<script>document.addEventListener('submit',async e=>{const f=e.target;if(!f.matches('form[data-id]'))return;e.preventDefault();const data=new FormData(f),dismiss=e.submitter?.value==='dismissed';for(const b of f.querySelectorAll('button'))b.disabled=true;try{const r=await fetch('/api/decisions/answer',{method:'POST',headers:{'content-type':'application/json','x-decision-token':${JSON.stringify(decisions.issueToken())}},body:JSON.stringify({ray:f.dataset.ray,id:f.dataset.id,key:dismiss?'dismissed':data.get('key')||'',note:dismiss?'':data.get('note')||''})});if(!r.ok)throw Error('Answer failed');f.closest('section').remove()}catch(e){f.querySelector('output').textContent=e.message;for(const b of f.querySelectorAll('button'))b.disabled=false}})</script></body></html>`);
     } else if(p==='/api/board') r=Response.json({projects:listProjects(s.root,[],{}),editEnabled:false});
-    else if(p==='/board/docs') r=html(renderDocsIndex(s.root,projectNames(s.root),u.searchParams.get('ray')));
+    else if(p==='/board/diff') r=u.searchParams.has('hash')?renderDiffPage(u,s.root):u.searchParams.has('base')?renderRangeDiff(u,s.root):new Response('Commit required',{status:400});
+    else if(p==='/board/blob') r=serveBlob(u,s.root);
     else if(p==='/board/doc') r=renderDoc(s.root,u.searchParams.get('path')||'');
     else if(p==='/board/doc-asset') r=serveDocAsset(s.root,u.searchParams.get('path')||'');
     else r=new Response('not found',{status:404});
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
-    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true),config.features?.settingsLanguage),{status:r.status,headers});}
+    if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),{status:r.status,headers});}
     res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});res.end(Buffer.from(await r.arrayBuffer()));
   } catch(e){console.error(e);if(!res.headersSent)res.writeHead((e as {status?:number})?.status===413?413:500);res.end((e as {status?:number})?.status===413?'Request too large':'board error');}
 });

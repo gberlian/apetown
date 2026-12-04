@@ -22,6 +22,7 @@ export function safeArtifact(root: string, ray: string, relative: string): strin
   try {
     const base = realpathSync(path.join(root, ray));
     const target = realpathSync(path.join(base, relative));
+    if (within(path.join(base, ".board", "harness", "traces"), target)) return null;
     if (!within(realpathSync(root), base) || !within(base, target) || path.relative(base, target).split(path.sep).some(p => p.toLowerCase() === ".git") || !statSync(target).isFile()) return null;
     return target;
   } catch { return null; }

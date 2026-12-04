@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { expect, test } from "bun:test";
 import { toolTitle, commandTitle } from "./chat-view.ts";
 import { callTitle } from "./runner.tsx";
@@ -34,4 +35,13 @@ test("old turns get a specific title from their input", () => {
   expect(toolTitle("card_mark", '{"result":3,"card":"Serve the page","mark":"done"}')).toBe("Mark done: Serve the page");
   expect(toolTitle("read_file", '{"path":"D:/projects/x/GOALS.md","offset":40,"limit":20}')).toBe("Read GOALS.md lines 40-59");
   expect(toolTitle("plan_task", '{"role":"dev","title":"serve the timer page"}')).toBe("Plan task for dev: serve the timer page");
+});
+
+
+test("project startup is hidden while owner text remains visible", async () => {
+  const { splitMessage } = await import("./chat-view.ts");
+  const oldStart = "start: the board is empty; its vision and purpose are set. Add result 1 with one result_add call.";
+  assert.deepEqual(splitMessage("## From the owner\n" + oldStart), { text: "", events: [] });
+  assert.deepEqual(splitMessage("## Since the last turn\n- 2026-12-04 10:00 start (new-project): "), { text: "", events: [] });
+  assert.equal(splitMessage("## From the owner\n- 2026-12-04 10:00 owner: " + oldStart + "\n- 2026-12-04 10:01 owner: Please run the check").text, "Please run the check");
 });

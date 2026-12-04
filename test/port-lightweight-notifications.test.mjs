@@ -7,20 +7,33 @@ import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 const pause=()=>new Promise(r=>setTimeout(r,0));
-function browser(){
+function browser(pathname = "/board/p/sample"){
   const calls=[], listeners={}, intervals=[];let state={'decision:sample:old':true,'task:sample:1':true}, broken=false;
   const make=tag=>({tag,children:[],textContent:'',append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},setAttribute(){},addEventListener(){},querySelector(){return null;}});
   const header=make('header');const document={head:make('head'),visibilityState:'visible',querySelector:()=>header,createElement:make,addEventListener:(k,f)=>listeners[k]=f};
   const localStorage={getItem:()=>JSON.stringify(state),setItem:(_k,v)=>state=JSON.parse(v)};
-  const fetch=async url=>{calls.push(url);if(broken)throw Error('offline');return {ok:true,json:async()=>url==='/api/decisions'?{items:[{ray:'sample',id:'new',state:'pending',decision:{title:'Question'}},{ray:'hidden',id:'bad',state:'pending',decision:{title:'Hidden'}}]}:{projects:['sample']}};};
-  const window={addEventListener(){}};runInNewContext(notificationScript(true),{window,document,location:{pathname:'/board'},localStorage,fetch,setInterval:f=>intervals.push(f)});
+  const fetch=async url=>{calls.push(url);if(broken)throw Error('offline');return {ok:true,json:async()=>({decisionInbox:[{ray:'sample',id:'new',state:'pending',decision:{title:'Question'}},{ray:'hidden',id:'bad',state:'pending',decision:{title:'Hidden'}} ]})};};
+  const window={addEventListener(){}};runInNewContext(notificationScript(true),{window,document,location:{pathname},localStorage,fetch,setInterval:f=>intervals.push(f)});
   return {calls,header,intervals,storage:()=>state,break:()=>broken=true};
 }
 function text(n){return [n.textContent,...n.children.map(text)].join(' ');}
-test('lightweight bell makes two requests, excludes hidden projects and prunes only obsolete decision read marks',async()=>{
-  const b=browser();await pause();assert.deepEqual(b.calls,['/api/decisions','/api/board/shared/waiting']);
-  assert.match(text(b.header),/Question/);assert.doesNotMatch(text(b.header),/Hidden/);assert.deepEqual(b.storage(),{'task:sample:1':true});assert.equal(b.intervals.length,1);
-  b.break();b.intervals[0]();await pause();assert.match(text(b.header),/Question/);assert.match(text(b.header),/Some notifications unavailable/);assert.deepEqual(b.storage(),{'task:sample:1':true});
+test('workspace has no project notification inbox', async () => {
+  const b = browser('/board');
+  await pause();
+  assert.deepEqual(b.calls, []);
+  assert.equal(b.header.children.length, 0);
+});
+test('project bell loads only pending decisions from the current project', async () => {
+  const b = browser();
+  await pause();
+  assert.deepEqual(b.calls, ['/api/board/project/sample']);
+  assert.match(text(b.header), /Question/);
+  assert.doesNotMatch(text(b.header), /Hidden/);
+  assert.equal(b.intervals.length, 1);
+  b.break();
+  b.intervals[0]();
+  await pause();
+  assert.match(text(b.header), /Decisions unavailable/);
 });
 test('waiting route is GET-only, opt-out restores prior route behavior, hidden folders excluded',async t=>{
   const root=mkdtempSync(path.join(tmpdir(),'arpe-waiting-'));t.after(()=>rmSync(root,{recursive:true,force:true}));

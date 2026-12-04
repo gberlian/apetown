@@ -2,6 +2,8 @@
  * behind a turn. A project without harness.json falls through to the board's note-based chat. */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { codexModels } from "./harness/codex-models.ts";
+import { CODEX_DEFAULT, CLAUDE_DEFAULT } from "./harness/provider.ts";
 
 const ROUTE = /^\/api\/(?:rays|board\/project)\/([a-z0-9][a-z0-9-]{0,63})\/(chat|wake|model|requests|harness-context)$/;
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -9,10 +11,18 @@ export const harnessFile = (root: string, ray: string) => path.join(root, ray, "
 export const isHarnessProject = (root: string, ray: string) => existsSync(harnessFile(root, ray));
 
 /** Models a project may pick without a relay catalog; RAY_BOARD_MODELS lists others (comma separated). */
-function models(provider: string): { id: string; name: string }[] {
+async function models(provider: string) {
   const extra = (process.env.RAY_BOARD_MODELS ?? "").split(",").map(x => x.trim()).filter(Boolean);
-  const base = provider === "codex" ? [process.env.HARNESS_CODEX_MODEL || "gpt-5.6-sol"] : ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
-  return [...new Set([...base, ...extra])].filter(id => provider === "codex" ? !/^claude/i.test(id) : /^claude/i.test(id)).map(id => ({ id, name: id }));
+  const base = provider === "codex" ? [CODEX_DEFAULT] : ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+  const catalog = provider === "codex" ? await codexModels() : [];
+  const entries = new Map([...base, ...extra].filter(id => provider === "codex" ? !/^claude/i.test(id) : /^claude/i.test(id)).map(id => [id, { id, name: id }]));
+  for (const model of catalog) entries.set(model.id, model);
+  return [...entries.values()];
+}
+export async function projectModelOptions(provider: string, saved: unknown) {
+  const list = await models(provider);
+  if (typeof saved === "string" && saved && !list.some(x => x.id === saved)) list.unshift({ id: saved, name: saved });
+  return list;
 }
 function turns(root: string, ray: string): any[] {
   try { return readFileSync(path.join(root, ray, ".board", "harness", "turns.jsonl"), "utf8").split(/\r?\n/).flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } }); }
@@ -40,8 +50,7 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     if (!harness) return req.method === "GET" ? json({ live: null, saved: "default", models: [] }) : json({ error: "This project has no harness" }, 409);
     let cfg: any = {};
     try { cfg = JSON.parse(readFileSync(harnessFile(root, ray), "utf8")); } catch {}
-    const list = models(cfg.provider === "codex" ? "codex" : "claude");
-    if (typeof cfg.model === "string" && cfg.model && !list.some(x => x.id === cfg.model)) list.unshift({ id: cfg.model, name: cfg.model });
+    const list = await projectModelOptions(cfg.provider === "codex" ? "codex" : "claude", cfg.model);
     if (req.method === "POST") {
       const choice = (await req.json().catch(() => null))?.model;
       if (choice !== "default" && !list.some(x => x.id === choice)) return json({ error: "Unknown model" }, 400);
@@ -49,7 +58,7 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
       try { writeFileSync(harnessFile(root, ray), JSON.stringify(cfg, null, 2) + "\n"); } catch { return json({ error: "could not save" }, 500); }
     }
     const last = turns(root, ray).reverse().find(t => typeof t.model === "string" && t.model)?.model ?? null;
-    return json({ live: last, saved: typeof cfg.model === "string" && cfg.model ? cfg.model : "default", models: list, harness: true });
+    return json({ live: last, defaultModel: cfg.provider === "codex" ? CODEX_DEFAULT : CLAUDE_DEFAULT, saved: typeof cfg.model === "string" && cfg.model ? cfg.model : "default", models: list, harness: true });
   }
   if (route === "harness-context") {
     // Exactly what the project's model reads on its next turn, section by section.
@@ -58,8 +67,13 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     const { INSTRUCTION } = await import("./harness/runner.tsx");
     const { boardContext } = await import("./harness/context.ts");
     const { pending, combine } = await import("./harness/inbox.ts");
-    const sections = [{ title: "Instructions", text: INSTRUCTION }];
-    for (const part of boardContext(root, ray).split(/^## (?=README\.md$|GOALS\.md$|Newest resume note|Resume note$|Decisions waiting|Worker tasks$|Roles$|Task planning$|Checks, port and services$|Skills |Status )/m)) {
+    const { HarnessTools } = await import("./harness/tools.tsx");
+    const tools = (HarnessTools() as unknown as { children: Array<{ props: { name: string; description: string } }> }).children;
+    const sections = [
+      { title: "Instructions", text: INSTRUCTION },
+      { title: "Planner tools", text: tools.map(({ props }) => props.name + " — " + props.description).join("\n") },
+    ];
+    for (const part of boardContext(root, ray).split(/^## (?=Workspace overview$|README\.md$|GOALS\.md$|Newest resume note|Resume note$|Decisions waiting|Worker tasks$|Roles$|Task planning$|Checks, port and services$|Skills |Status )/m)) {
       if (!part.trim()) continue;
       const nl = part.indexOf("\n");
       sections.push(nl < 0 ? { title: part.trim(), text: "" } : { title: part.slice(0, nl).trim(), text: part.slice(nl + 1).trim() });
@@ -69,6 +83,14 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     return json({ ray, chars: sections.reduce((a, x) => a + x.title.length + x.text.length, 0), sections });
   }
   if (route === "requests") {
+    if (req.method === "POST") {
+      if (!harness) return json({ error: "No harness trace" }, 404);
+      const body = await req.json().catch(() => null);
+      const turn = turns(root, ray).find(t => t.at === body?.turnId);
+      if (!turn) return json({ error: "Turn unavailable" }, 404);
+      const { inspectTurn } = await import("./harness/turn-trace.ts");
+      return json({ turn: inspectTurn(root, ray, turn) });
+    }
     if (req.method !== "GET") return json({ error: "GET required" }, 405);
     if (!harness) return json({ requests: [] });
     const from = url.searchParams.get("from") ?? "", to = url.searchParams.get("to");
@@ -78,7 +100,8 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     for (const t of turns(root, ray)) {
       const s = Date.parse(t.at), e = s + (t.ms ?? 0);
       if (!((a >= s - 1000 && a <= e + 1000) || (s >= a && s < b))) continue;
-      const u = t.usage ?? {}, input = u.inputTokens ?? 0, cacheRead = u.cacheReadTokens ?? 0, cacheWrite = u.cacheWriteTokens ?? 0, output = (u.outputTokens ?? 0) + (u.thinkingTokens ?? 0);
+      const u = t.usage ?? {}, cacheRead = u.cacheReadTokens ?? 0, cacheWrite = u.cacheWriteTokens ?? 0, output = (u.outputTokens ?? 0) + (t.provider === "codex" ? 0 : u.thinkingTokens ?? 0);
+      const input = t.provider === "codex" ? Math.max(0, (u.inputTokens ?? 0) - cacheRead - cacheWrite) : u.inputTokens ?? 0;
       requests.push({ id: t.at, at: new Date(e).toISOString(), model: t.model ?? null, input, cacheRead, cacheWrite, output, total: input + cacheRead + cacheWrite,
         tools: (t.steps ?? []).flatMap((x: any) => (x.tools ?? []).map((y: any) => y.name)), text: !!t.answer, reply: String(t.answer ?? "").slice(0, 600),
         ...requestPrice(t.model ?? null, input, cacheRead, cacheWrite, output, {}),

@@ -14,7 +14,7 @@ import { rmSync } from "node:fs";
 
 export type ServiceSpec = { name: string; command: string; cwd?: string; env?: Record<string, string> };
 export type ServiceState = { name: string; pid: number | null; wanted: "up" | "down"; status: "running" | "starting" | "crashed" | "stopped";
-  restarts: number; startedAt: string | null; lastExit: string | null; signature: string };
+  restarts: number; startedAt: string | null; lastExit: string | null; signature: string; separateLogs?: boolean };
 export type ServiceRow = { name: string; status: string; pid: number | null; port: number | null; url: string | null; listening: boolean;
   restarts: number; startedAt: string | null; lastExit: string | null; command: string; log: string[]; tailnetUrl: string | null; tailnetDetail: string | null };
 
@@ -22,6 +22,8 @@ const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 export const servicesFile = (projectDir: string) => path.join(projectDir, ".board", "services.json");
 export const servicesDir = (projectDir: string) => path.join(projectDir, ".board", "scratch", "services");
 export const logFile = (projectDir: string, name: string) => path.join(servicesDir(projectDir), `${name}.log`);
+export const streamFile = (projectDir: string, name: string, stream: "stdout" | "stderr") => path.join(servicesDir(projectDir), `${name}.${stream}.log`);
+export const serviceCwd = (projectDir: string, spec: ServiceSpec) => spec.cwd ? path.resolve(projectDir, spec.cwd) : projectDir;
 const stateFile = (projectDir: string, name: string) => path.join(servicesDir(projectDir), `${name}.json`);
 /** Where a service is on the owner's tailnet: {port, url, detail, at}; kept apart from the run state. */
 const tailnetFile = (projectDir: string, name: string) => path.join(servicesDir(projectDir), `${name}.tailnet.json`);
@@ -123,13 +125,26 @@ export function portListening(port: number, timeoutMs = 600): Promise<boolean> {
   });
 }
 
-/** The shell itself appends the output to the log (SERVICE_LOG), so the log keeps filling after a board restart and
- * the board holds no file handle (passing a log fd to spawn crashed Bun's test runner, 2 Dec). */
+/** Keep the log writers with the detached service so output continues across a board restart. */
+function serviceBash() {
+  const bash = process.platform === "win32" ? process.env.BOARD_SERVICE_SHELL || "C:/Program Files/Git/bin/bash.exe" : "/bin/bash";
+  return existsSync(bash) ? bash : null;
+}
 function shellArgs(command: string): [string, string[]] {
-  const sh = 'exec >>"$SERVICE_LOG" 2>&1; eval "$SERVICE_CMD"';
-  if (process.platform !== "win32") return ["/bin/sh", ["-c", sh]];
-  const bash = process.env.BOARD_SERVICE_SHELL || "C:/Program Files/Git/bin/bash.exe";
-  return existsSync(bash) ? [bash, ["-c", sh]] : [process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `(${command}) >>"%SERVICE_LOG%" 2>&1`]];
+  const bash = serviceBash();
+  if (bash) return [bash, ["-c", 'exec > >(tee -a "$SERVICE_STDOUT" "$SERVICE_LOG" >/dev/null) 2> >(tee -a "$SERVICE_STDERR" "$SERVICE_LOG" >/dev/null); set -o posix; eval "$SERVICE_CMD"']];
+  if (process.platform !== "win32") return ["/bin/sh", ["-c", 'exec >>"$SERVICE_STDOUT" 2>>"$SERVICE_STDERR"; eval "$SERVICE_CMD"']];
+  return [process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `(${command}) >>"%SERVICE_STDOUT%" 2>>"%SERVICE_STDERR%"`]];
+}
+
+export function serviceLogs(projectDir: string, name: string, stream: "stdout" | "stderr" | "history", lines = 100): string[] {
+  if (stream !== "history") return logTail(streamFile(projectDir, name, stream), lines);
+  const history = logTail(logFile(projectDir, name), lines);
+  if (serviceBash()) return history;
+  return [...history, ...(["stdout", "stderr"] as const).flatMap(channel => {
+    const output = logTail(streamFile(projectDir, name, channel), lines);
+    return output.length ? [`--- ${channel}`, ...output] : [];
+  })];
 }
 
 type Entry = { ray: string; dir: string; spec: ServiceSpec; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; crashes: number; nextRestarts?: number };
@@ -274,8 +289,10 @@ export class ServiceManager {
     const { dir, spec } = e;
     mkdirSync(servicesDir(dir), { recursive: true });
     const port = readPort(dir);
-    const cwd = spec.cwd ? (path.isAbsolute(spec.cwd) ? spec.cwd : path.join(dir, spec.cwd)) : dir;
-    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_"))), ...(port ? { PORT: String(port) } : {}), BOARD_PROJECT: dir, ...(spec.env ?? {}), SERVICE_LOG: logFile(dir, spec.name), SERVICE_CMD: spec.command } as Record<string, string>;
+    const cwd = serviceCwd(dir, spec);
+    const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_"))), ...(port ? { PORT: String(port) } : {}), BOARD_PROJECT: dir,
+      ...(spec.env ?? {}), SERVICE_LOG: logFile(dir, spec.name), SERVICE_CMD: spec.command,
+      SERVICE_STDOUT: streamFile(dir, spec.name, "stdout"), SERVICE_STDERR: streamFile(dir, spec.name, "stderr") } as Record<string, string>;
     const [exe, args] = shellArgs(spec.command);
     const stamp = new Date().toISOString();
     try { appendFileSync(logFile(dir, spec.name), `\n--- ${stamp} start: ${spec.command}${port ? ` (PORT=${env.PORT})` : ""}\n`); } catch {}
@@ -283,7 +300,7 @@ export class ServiceManager {
     try { child = spawn(exe, args, { cwd, env, stdio: "ignore", windowsHide: true, detached: process.platform !== "win32" }); }
     catch (err) { this.scheduleRestart(e, readState(dir, spec.name), `failed to start: ${err instanceof Error ? err.message : err}`); return; }
     e.child = child;
-    const st: ServiceState = { name: spec.name, pid: child.pid ?? null, wanted: "up", status: "running", restarts, startedAt: stamp, lastExit: readState(dir, spec.name)?.lastExit ?? null, signature: signature(spec) };
+    const st: ServiceState = { name: spec.name, pid: child.pid ?? null, wanted: "up", status: "running", restarts, startedAt: stamp, lastExit: readState(dir, spec.name)?.lastExit ?? null, signature: signature(spec), separateLogs: true };
     saveState(dir, st);
     child.on("error", (err) => {
       try { writeFileSync(logFile(dir, spec.name), `start error: ${err.message}\n`, { flag: "a" }); } catch {}
@@ -368,7 +385,7 @@ export async function servicesStatus(projectDir: string, lines = 20): Promise<{ 
     const p = s.env?.PORT ? Number(s.env.PORT) : port;
     const status = st?.wanted === "down" ? "stopped" : alive ? "running" : st?.status === "crashed" ? "crashed" : st ? "starting" : "not started";
     return { name: s.name, status, pid: alive ? st!.pid : null, port: p, url: p ? `http://${LOOPBACK}:${p}/` : null, listening: !!(p && alive && (await portListening(p))),
-      restarts: st?.restarts ?? 0, startedAt: st?.startedAt ?? null, lastExit: st?.lastExit ?? null, command: s.command, log: logTail(logFile(projectDir, s.name), lines),
+      restarts: st?.restarts ?? 0, startedAt: st?.startedAt ?? null, lastExit: st?.lastExit ?? null, command: s.command, log: serviceLogs(projectDir, s.name, "history", lines),
       tailnetUrl: readTailnet(projectDir, s.name)?.url ?? null, tailnetDetail: readTailnet(projectDir, s.name)?.detail ?? null };
   }));
   return { port, services };

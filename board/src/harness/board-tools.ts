@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { ask, readDecision, wait, type DecisionOption, type DecisionQuestion } from "../decisions.ts";
 import { sendNote } from "../ray-note.ts";
 import { enqueue } from "./inbox.ts";
+import { stepMetadata } from "../rpm.ts";
 import { LOOPBACK } from "../project-port.ts";
 
 const fail = (m: string): never => { throw new Error(m); };
@@ -22,7 +23,7 @@ const DURATION = /^\d+(?:\.\d+)?(?:m|h|d|w)$/;
 
 type Line = { text: string; end: string };
 type Goal = { number: number; title: string; start: number; end: number };
-type Card = { index: number; mark: string; must: boolean; text: string };
+type Card = { index: number; mark: string; must: boolean; text: string; acceptance: string };
 
 /** Write a whole file atomically; exclusive = never replace an existing file. */
 export function atomicWrite(file: string, content: string, exclusive = false): void {
@@ -61,7 +62,17 @@ function planOf(lines: Line[], g: Goal) {
   while (end < g.end && !/^(?:- |#{1,6} )/.test(lines[end]!.text)) end++;
   while (end > start + 1 && !lines[end - 1]!.text.trim()) end--;
   const cards: Card[] = [];
-  for (let i = start + 1; i < end; i++) { const m = lines[i]!.text.match(CARD); if (m) cards.push({ index: i, mark: m[1]!.toLowerCase(), must: !!m[2], text: m[3]! }); }
+  for (let i = start + 1; i < end; i++) {
+    const m = lines[i]!.text.match(CARD);
+    if (!m) continue;
+    const acceptance: string[] = [];
+    for (let j = i + 1; j < end; j++) {
+      const note = stepMetadata.exec(lines[j]!.text);
+      if (!note) break;
+      if (note[1]!.toLowerCase() === "acceptance") acceptance.push(note[2]!.trim());
+    }
+    cards.push({ index: i, mark: m[1]!.toLowerCase(), must: !!m[2], text: m[3]!, acceptance: acceptance.join("\n") });
+  }
   return { start, end, cards };
 }
 function goalOf(goals: Goal[], n: unknown): Goal {
@@ -172,13 +183,36 @@ export async function resultAdd(root: string, a: { title: unknown; result: unkno
   });
 }
 
-export async function cardMark(root: string, a: { result: unknown; card: unknown; mark: unknown; proof?: unknown }): Promise<string> {
+function acceptanceLines(value: unknown): string[] {
+  const text = String(value ?? "").trim();
+  if (text.length > 2000 || text.includes("\0")) fail("Acceptance must be at most 2000 characters");
+  return text.split(/\r\n|\n|\r/).map(line => line.trim()).filter(Boolean);
+}
+
+export async function cardAcceptance(root: string, a: { result: unknown; card: unknown; acceptance: unknown }) {
+  const required = acceptanceLines(a.acceptance);
+  if (!required.length) fail("Describe what counts as passing");
+  return editGoals(root, (lines, goals, eol) => {
+    const g = goalOf(goals, a.result), p = planOf(lines, g), c = cardOf(p.cards, String(a.card));
+    if (c.acceptance === required.join("\n")) return "Acceptance already recorded";
+    for (let i = c.index + 1; i < p.end && stepMetadata.test(lines[i]!.text);) {
+      if (/^\s+acceptance:/i.test(lines[i]!.text)) lines.splice(i, 1);
+      else i++;
+    }
+    if (c.mark === "x") lines[c.index]!.text = lines[c.index]!.text.replace(/^  - \[x\]/i, "  - [ ]");
+    insert(lines, c.index + 1, required.map(line => "    acceptance: " + line), eol);
+    return `Acceptance updated for ${c.text}${c.mark === "x" ? "; reopened for verification" : ""}`;
+  });
+}
+
+export async function cardMark(root: string, a: { result: unknown; card: unknown; mark: unknown; proof?: unknown; expectedAcceptance?: string }): Promise<string> {
   const mark = MARK[String(a.mark ?? "")] ?? fail("mark must be open, running or done");
   const proof = a.proof === undefined ? "" : String(a.proof).trim();
   if (mark === "x" && !proof) fail("marking a card done needs proof (test output, file or commit)");
   if (proof.includes("\0")) fail("proof must not contain NUL");
   return editGoals(root, (lines, goals, eol) => {
     const g = goalOf(goals, a.result), p = planOf(lines, g), c = cardOf(p.cards, String(a.card));
+    if (a.expectedAcceptance !== undefined && c.acceptance !== a.expectedAcceptance) fail("Card acceptance changed; verify the current criteria before closing it");
     for (const o of p.cards) if (o === c || (mark === "~" && o.mark === "~"))
       lines[o.index]!.text = lines[o.index]!.text.replace(/^  - \[[ ~xX]\]/, `  - [${o === c ? mark : " "}]`);
     if (proof) {
@@ -290,13 +324,20 @@ export const scratchDir = (root: string) => {
 export const isFile = (f: string) => { try { return statSync(f).isFile(); } catch { return false; } };
 
 /** Moves the card a task is linked to (its text starts with the task's card prefix), in whichever result holds it. */
-export async function markTaskCard(root: string, prefix: string, mark: "running" | "done" | "open", proof?: string): Promise<string> {
+export function resolveTaskCard(root: string, prefix: string) {
   const file = goalsFile(root);
   if (!existsSync(file)) fail("GOALS.md not found in the project folder");
-  const lines = linesOf(readFileSync(file, "utf8")), p = String(prefix).replace(/^\* /, "");
-  const hits = goalsOf(lines).filter((g) => { try { return planOf(lines, g).cards.some((c) => c.text.startsWith(p)); } catch { return false; } });
-  if (hits.length !== 1) fail(`card ${JSON.stringify(p)}: ${hits.length ? "in several results" : "not found"}`);
-  const card = planOf(lines, hits[0]!).cards.find((c) => c.text.startsWith(p))!;
-  if (card.mark === MARK[mark] && !proof) return `result ${hits[0]!.number}: card already [${card.mark}]`;
-  return cardMark(root, { result: hits[0]!.number, card: p, mark, proof });
+  const p = String(prefix ?? "").trim().replace(/^\* /, "");
+  if (!p) fail("supply the exact text or a unique card prefix");
+  const lines = linesOf(readFileSync(file, "utf8"));
+  const matches = goalsOf(lines).flatMap(g => planOf(lines, g).cards
+    .filter(c => c.text.startsWith(p)).map(card => ({ result: g.number, card })));
+  if (matches.length !== 1) fail(`card ${JSON.stringify(p)}: ${matches.length ? "ambiguous prefix" : "not found"}`);
+  return matches[0]!;
+}
+
+export async function markTaskCard(root: string, prefix: string, mark: "running" | "done" | "open", proof?: string, expectedAcceptance?: string): Promise<string> {
+  const { result, card } = resolveTaskCard(root, prefix);
+  if (card.mark === MARK[mark] && !proof) return `result ${result}: card already [${card.mark}]`;
+  return cardMark(root, { result, card: card.text, mark, proof, expectedAcceptance });
 }

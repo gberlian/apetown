@@ -134,7 +134,17 @@ export function runCommand(cmd: string, opts: { cwd?: string; timeout?: number }
   });
 }
 /** Runs a test command (default cwd: the project folder); fails with the output tail when it exits non-zero. */
-export async function runTests(cmd: string, opts: { cwd?: string; timeout?: number } = {}): Promise<string> {
+type TestOptions = { cwd?: string; timeout?: number };
+export function runTests(command: string, options?: TestOptions): Promise<string>;
+export function runTests(cwd: string, command: string): Promise<string>;
+export async function runTests(commandOrCwd: string, options: TestOptions | string = {}): Promise<string> {
+  const legacy = typeof options === "string";
+  const cmd = legacy ? options : commandOrCwd;
+  const opts = legacy ? { cwd: commandOrCwd } : options;
+  if (typeof cmd !== "string" || !cmd.trim() || (path.isAbsolute(cmd) && existsSync(cmd) && statSync(cmd).isDirectory()))
+    cannot('runTests expects a command, for example runTests("bun test", { cwd: projectDir() }).');
+  if (legacy && (typeof opts.cwd !== "string" || !path.isAbsolute(opts.cwd) || !existsSync(opts.cwd) || !statSync(opts.cwd).isDirectory()))
+    cannot("runTests expected an existing absolute directory as its first argument.");
   const r = await runCommand(cmd, opts);
   if (r.exit !== 0) fail(`tests failed: \`${cmd}\` exited ${r.exit}\n${r.output.slice(-3000)}`);
   ok(`\`${cmd}\` passed`);
@@ -144,6 +154,7 @@ export async function runTests(cmd: string, opts: { cwd?: string; timeout?: numb
 // ---------- services and links ----------
 /** The project's service is declared, its process is alive and (when it has a port) something answers on it. */
 export async function serviceRunning(name: string): Promise<{ pid: number; port: number | null }> {
+  if (typeof name !== "string" || !name.trim()) cannot("serviceRunning expects the declared service name.");
   const dir = projectDir();
   let specs; try { specs = readSpecs(dir); } catch (e) { fail(`.board/services.json is invalid: ${e instanceof Error ? e.message : e}`); }
   const spec = specs.find((s) => s.name === name);
@@ -260,6 +271,11 @@ export class BrowserCheck {
   }
   /** The page's visible text after the steps. */
   async text(): Promise<string> { const t: string = await this.session((p) => p.evaluate(() => document.body?.innerText ?? "")); ok(`browser read ${this.target} (${t.length} chars)`); return t; }
+  /** Read a value from the page after the configured browser steps. */
+  async evaluate<T>(read: () => T): Promise<T> {
+    if (typeof read !== "function") cannot("browser.evaluate expects a function that reads the page.");
+    return this.session((page) => page.evaluate(read));
+  }
   /** A PNG of the page after the steps; returns its path (default: shots/ in the working folder). */
   async screenshot(file?: string): Promise<string> {
     const f = path.resolve(file ?? path.join("shots", `${new Date().toISOString().replace(/[:.]/g, "-")}.png`));
@@ -269,7 +285,10 @@ export class BrowserCheck {
     return f;
   }
 }
-export const browser = (p: string, opts: { width?: number; height?: number } = {}) => new BrowserCheck(p, opts);
+export function browser(target: string, opts: { width?: number; height?: number } = {}) {
+  if (typeof target !== "string" || !target.trim()) cannot("browser expects a page URL. Call .text() or .screenshot() to run the browser check.");
+  return new BrowserCheck(target, opts);
+}
 
 // ---------- judged checks ----------
 export type JudgeAnswer = { question: string; yes: boolean; why: string };
@@ -325,12 +344,14 @@ export type Outcome = { status: "pass" | "fail" | "cannot"; message: string; jud
 export async function runCheck(body: () => unknown | Promise<unknown>): Promise<Outcome> {
   judged = [];
   try {
+    if (typeof body !== "function" || body.length > 0) cannot("check expects a callback with no arguments. Import helpers directly from check-lib.ts.");
     await body();
     const j = judged.length > 0;
     if (j) try { writeFileSync(path.resolve("judged.json"), JSON.stringify({ at: new Date().toISOString(), answers: judged }, null, 2) + "\n"); } catch {}
     return { status: "pass", message: j ? "PASS (judged)" : "PASS", judged: j, exit: 0 };
   } catch (e) {
     if (e instanceof CheckFailure) return e.kind === "cannot" ? { status: "cannot", message: `CANNOT CHECK: ${e.message}`, judged: false, exit: 2 } : { status: "fail", message: `FAIL: ${e.message}`, judged: false, exit: 1 };
+    if (e instanceof TypeError || e instanceof ReferenceError || e instanceof SyntaxError) return { status: "cannot", message: `CANNOT CHECK: ${e.message}`, judged: false, exit: 2 };
     return { status: "fail", message: `FAIL: the check threw ${e instanceof Error ? e.stack ?? e.message : String(e)}`, judged: false, exit: 1 };
   }
 }

@@ -7,14 +7,19 @@ export const DESCRIBE = "A 3-8 word plain description of what this call does, sh
 export function HarnessTools() {
   return (
     <>
+      <tool name="validate_task" description="Rerun the saved validation for a finished task in this project. Records the latest verdict on the card without spending a worker attempt.">
+        <param name="id" type="string" required>Task ID from Worker tasks</param>
+        <param name="description" type="string" required>{DESCRIBE}</param>
+      </tool>
       <tool name="plan_task" description="Plan a worker task linked to a GOALS.md card. Validation must exit zero only for correct output; it is run once at planning and must fail then, or the task is refused.">
         <param name="description" type="string" required>{DESCRIBE}</param>
         <param name="title" type="string" required>Task title</param>
         <param name="role" type="string" required>A role from the project's Roles (dev is the built-in coding executor by default)</param>
         <param name="card" type="string" required>Card text prefix</param>
         <param name="message" type="string" required>Complete worker instructions and context</param>
-        <param name="files" type="string" required>JSON array of relative paths or repo/ref objects</param>
+        <param name="files" type="string" required>JSON array of workspace-relative paths without trailing slashes, or repo/ref objects. Use [] when an in-place worker can read the workspace directly</param>
         <param name="order" type="number">Order among the planned tasks (1 first); the executor takes them in this order</param>
+        <param name="checks" type="string" required>Plain-language description of what validate.ts actually measures. Cover every acceptance criterion of this card. If you only check a narrower outcome, create a separate card</param>
         <param name="validate" type="string" required>Full validate.ts script, run as `bun validate.ts OUTPUT` with the task folder as working directory. A built-in role (claude or codex in Roles) works in place, so check the project itself by absolute path: fetch its port, check its process, run its tests. An external role (chatgpt) returns files under path.join(process.argv[2], "files"); read and test them there. Print what you checked; exit 0 only when it is right</param>
       </tool>
       <tool name="apply_task" description="Apply a done task's passing output, run known project tests and record diff.">
@@ -40,6 +45,12 @@ export function HarnessTools() {
         <param name="duration" type="string" required>How long, e.g. 20m, 2h, 1d</param>
         <param name="mark" type="string">open (default) or running; running makes it the result's only [~] card</param>
         <param name="before" type="string">Insert before the card starting with this text (default: end of the Plan)</param>
+      </tool>
+      <tool name="card_acceptance" description="Record what must be true for a card to pass. Changing it reopens a completed card for verification.">
+        <param name="description" type="string" required>{DESCRIBE}</param>
+        <param name="result" type="number" required>Result number</param>
+        <param name="card" type="string" required>Unique card text prefix</param>
+        <param name="acceptance" type="string" required>Measurable outcomes, one condition per line</param>
       </tool>
       <tool name="card_mark" description="Mark a card open, running ([~], the only one in its result) or done ([x], needs proof, written as an indented proof: line).">
         <param name="description" type="string" required>{DESCRIBE}</param>
@@ -104,7 +115,7 @@ export function HarnessTools() {
         <param name="full_page" type="boolean">Capture the whole page height</param>
         <param name="wait_ms" type="number">Extra wait after load (default 300)</param>
       </tool>
-      <tool name="run_background" description="Start a long command (build, test suite, render) in the background; output goes to a log in scratch. Returns a job id at once.">
+      <tool name="run_background" description="Start a long command (build, test suite, render) in the background; output goes to a log in scratch. Returns a job id at once. Worker jobs finish before automatic task validation. Jobs have a 30-minute limit.">
         <param name="description" type="string" required>{DESCRIBE}</param>
         <param name="command" type="string" required>The command line (bash)</param>
         <param name="cwd" type="string">Working folder (default: the project folder)</param>

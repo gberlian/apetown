@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createTask, readTask, taskDir, updateTask } from "./tasks.ts";
 import { executeTask, nextTask, readProgress, type AttemptInput } from "./executor.ts";
+import { jobStatus, runBackground } from "./background-jobs.ts";
 import { DEFAULT_ROLES, readRoles, setRole } from "./roles.ts";
-import { markTaskCard } from "./board-tools.ts";
+import { cardAcceptance, markTaskCard } from "./board-tools.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import { collectEvents } from "./runner.tsx";
 import { drain, pending } from "./inbox.ts";
 import { handleRolesApi } from "./roles-api.ts";
 
-process.env.RPM_CHECK = "none";   // the RPM checker lives outside this repo
 const GOALS = ["# alpha", "", "## 1. Clock", "- **Result:** r", "- **Plan:**", "  - [ ] * Serve the clock page (session, 1h)", "  - [ ] Style it (session, 20m)", "- **Now:** n", ""].join("\n");
 
 function fixture(t: any, roles: unknown = DEFAULT_ROLES) {
@@ -48,6 +48,46 @@ test("a task that passes on the first attempt is applied in place and its card m
   assert.equal(existsSync(path.join(folder, "claim")), false, "the claim is released");
   const kinds = readProgress(folder).items.map((p) => p.kind);
   for (const k of ["status", "text", "tool", "validation"]) assert.ok(kinds.includes(k as any), k);
+});
+
+test("validation waits for worker setup and a failed job feeds the retry", async t => {
+  const { root, dir } = fixture(t);
+  const task = createTask(root, "alpha", plan(dir));
+  const prompts: string[] = [];
+  const finished = await executeTask(root, "alpha", task.id, {
+    attempt: async a => {
+      prompts.push(a.prompt);
+      const cwd = dir;
+      const owner = { taskId: a.task.id, attempt: a.n };
+      runBackground(dir, a.n === 1 ? "sleep 0.2; echo download-failed; exit 7" : "sleep 0.2; printf tick > clock.txt", cwd, owner);
+      return { text: "Setup started" };
+    },
+  });
+  assert.equal(finished.status, "applied");
+  assert.equal(finished.attempts.length, 2);
+  assert.match(prompts[1]!, /Background setup:[\s\S]*exit 7[\s\S]*download-failed/);
+  assert.match(jobStatus(dir), /exit 0/);
+  assert.ok(readProgress(taskDir(root, "alpha", task.id)).items.some(item => /before validation/.test(item.text)));
+});
+
+test("a check for earlier acceptance cannot close a card after its criteria change", async t => {
+  const { root, dir } = fixture(t);
+  await cardAcceptance(dir, { result:1, card:"Serve the clock", acceptance:"The file contains tick." });
+  const task = createTask(root, "alpha", plan(dir, {
+    acceptance:"The file contains tick.",
+    checks:"Reads clock.txt and expects tick."
+  }));
+  const result = await executeTask(root, "alpha", task.id, {
+    attempt: async () => {
+      writeFileSync(path.join(dir, "clock.txt"), "tick");
+      await cardAcceptance(dir, { result:1, card:"Serve the clock", acceptance:"The page shows the current time." });
+      return { text:"Implemented the earlier check" };
+    },
+    markCard: markTaskCard,
+  });
+  assert.equal(result.attempts[0]?.validation?.exit, 0);
+  assert.doesNotMatch(readFileSync(path.join(dir, "GOALS.md"), "utf8"), /\[x\] \* Serve the clock/);
+  assert.match(readProgress(taskDir(root, "alpha", task.id)).items.map(x => x.text).join("\n"), /acceptance changed/i);
 });
 
 test("a failing attempt is retried with the validation output; three failures end as failed", async (t) => {

@@ -1,3 +1,4 @@
+import { projectRays, isHiddenProject } from "../projects.ts";
 import { listTasks, orphanTasks, servedRoles } from "./tasks.ts";
 /** The board state every turn starts from (SPEC "Every message starts from the board"): deterministic text, so the
  * same board gives byte-identical context and the provider's prompt cache hits. */
@@ -7,7 +8,7 @@ import { projectDirs } from "../repos-tab.ts";
 import { harnessDir } from "./inbox.ts";
 import { readRoles } from "./roles.ts";
 import { skillsContext } from "./skills.ts";
-import { servicesLine, CHECK_LIB } from "./check-context.ts";
+import { servicesLine, CHECK_GUIDE } from "./check-context.ts";
 
 function rolesText(root: string): string {
   try { return Object.entries(readRoles(root)).map(([k, v]) => `- ${k}: ${v.provider === "external" ? `external worker (${v.workers.join(", ")})` : `built-in executor, ${v.provider} ${v.model}`}`).join("\n") || "none"; }
@@ -55,23 +56,33 @@ export function boardContext(raysRoot: string, ray: string, roles: readonly stri
   const root = path.join(raysRoot, ray);
   const orphans = orphanTasks(raysRoot, ray, roles, now);
   const planning = roles.length
-    ? `## Task planning\nRoles a worker picks up now: ${roles.join(", ")}. Use plan_task for delegated cards in any turn; supply role, card prefix, full message, attachments, order and validate.ts. Validation must exit 0 only when the outcome is right, and must fail before the work. Apply done tasks of external roles with apply_task; built-in roles apply in place.`
-    : `## Task planning\nNo task worker runs on this machine, so nothing would pick up a planned task: do every card yourself with your own tools.`;
-  const waiting = orphans.length ? `\n\nNo worker has taken these planned tasks for over 10 minutes; do their cards yourself now:\n${orphans.map(t => `- ${t.id}: ${t.title} (card: ${t.card})`).join("\n")}` : "";
+    ? `## Task planning\nRoles a worker picks up now: ${roles.join(", ")}. Use plan_task for delegated cards in any turn; supply role, card prefix, full message, attachments, order and validate.ts. Validation must exit 0 only when the outcome is right, and must fail before the work. Use validate_task to rerun a completed card check and review the latest verdict. Apply done tasks of external roles with apply_task; built-in roles apply in place.`
+    : `## Task planning\nNo worker role is available. Keep implementation cards open and surface the missing role to the owner.`;
+  const waiting = orphans.length ? `\n\nNo worker has taken these planned tasks for over 10 minutes; report which role is missing and keep the cards waiting for a worker:\n${orphans.map(t => `- ${t.id}: ${t.title} (card: ${t.card})`).join("\n")}` : "";
   const resume = newest(path.join(root, "plans"), /^\d{4}-\d\d-\d\d-resume\.md$/);
   const repos = projectDirs(raysRoot, ray).map((d) => `- ${d}`).join("\n");
+  const workspace = projectRays(raysRoot).filter(name => !isHiddenProject(raysRoot, name)).map(name => {
+    const dir = path.join(raysRoot, name);
+    const goals = read(path.join(dir, "GOALS.md"));
+    const vision = goals.split("\n").find(line => line.startsWith("**Ultimate Vision:**"));
+    const tasks = listTasks(raysRoot, name);
+    return "- " + name + ": " + (vision?.slice("**Ultimate Vision:**".length).trim() || "No vision recorded")
+      + " | roles: " + (servedRoles(raysRoot, name).join(", ") || "none")
+      + " | tasks: " + (tasks.map(task => task.title + " (" + task.status + ")").join(", ") || "none");
+  }).join("\n");
   return [
     `# Project ${ray}`,
+    `## Workspace overview\n${workspace || "No projects"}\nCoordinate work across projects through note_to_project. Assign cards in the current project with plan_task.`,
     `Folder: ${root}\nRepos you may work in:\n${repos}`,
     `## README.md\n${read(path.join(root, "README.md"), 12_000)}`,
     `## GOALS.md\n${read(path.join(root, "GOALS.md"))}`,
     resume ? `## Newest resume note (${path.basename(resume)})\n${read(resume, 12_000)}` : "## Resume note\nnone yet",
     `## Decisions waiting for the owner\n${pendingDecisions(root)}`,
-    `## Worker tasks\n${listTasks(raysRoot,ray).map(t=>`${t.id}: ${t.title} (${t.role}, ${t.status}${t.attempts.length ? `, attempt ${t.attempts.length}/${t.maxAttempts}` : ""})`).join("\n") || "none"}`,
+    `## Worker tasks\n${listTasks(raysRoot,ray).map(t=>`${t.id}: ${t.title} (${t.role}, ${t.status}${t.recheck ? ", latest rerun " + (t.recheck.exit === 0 ? "passed" : "failed") : ""}${t.attempts.length ? `, attempt ${t.attempts.length}/${t.maxAttempts}` : ""})`).join("\n") || "none"}`,
     `## Roles\n${rolesText(root)}`,
     planning + waiting,
     `## Checks, port and services
-Write validate.ts with the check library: import { check } from "${CHECK_LIB}" (helpers: projectPort, waitForPage, pageText, expectTimeNear, runTests, browser, serviceRunning, linkAnswers, readSupplied, outsideReport, judge).
+${CHECK_GUIDE}
 ${servicesLine(root)}`,
     `## Skills (open one with skill_read when a task needs it)
 ${skillsContext(root)}`,

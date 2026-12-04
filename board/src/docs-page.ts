@@ -7,7 +7,6 @@
 import { existsSync, readdirSync, readFileSync, statSync, realpathSync } from "node:fs";
 import { readFile as readFileAsync } from "node:fs/promises";
 import path from "node:path";
-import { NOTIFICATION_TAG } from "./decision-notifications.ts";
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 const IMG = /\.(png|jpe?g|gif|webp|svg)$/i;
@@ -169,7 +168,7 @@ ul { margin:0; padding-left:18px; columns: 2 420px; } li { break-inside: avoid; 
 .manifesto h2 { margin-top:0; } .manifesto p { color:var(--soft); margin:2px 0 8px; }</style>
 <nav><a href="/board">board</a><a href="/board/jobs">jobs</a><a class="${only ? "" : "on"}" href="/board/docs">all docs</a>${rays.map((r) => `<a class="${only === r ? "on" : ""}" href="/board/docs?ray=${encodeURIComponent(r)}">${esc(r)}</a>`).join("")}</nav>
 <main>${chapters.length ? `<section class="manifesto"><h2><a href="/board/doc?path=${encodeURIComponent("toolset/docs/manifesto/book")}" style="color:var(--text);text-decoration:none">Manifesto</a></h2><p>How we work, and how every note should read.</p><ul>${chapters.map((c) => `<li><a href="/board/doc?path=${encodeURIComponent(c.rel)}">${esc(c.title)}</a></li>`).join("")}</ul></section>` : ""}
-${sections || "<p>No documents yet.</p>"}</main>${NOTIFICATION_TAG}</html>`;
+${sections || "<p>No documents yet.</p>"}</main></html>`;
 }
 
 /** One document: a .md file, or a folder rendered as one document (book: front.md, then chapters/*.md; else its *.md). */
@@ -202,7 +201,7 @@ ${projectRay ? `<nav><a href="/board/p/${encodeURIComponent(projectRay)}">${esc(
 ${content}
 <script type="module">${DOC_RENDER_JS}
 renderBoardDocument(document.getElementById("doc"), JSON.parse(document.getElementById("doc-data").textContent), ${JSON.stringify(projectRay ?? null)}).then(() => { const q = new URLSearchParams(location.search); if (q.get("print") || q.get("pdf")) setTimeout(() => print(), 700); });
-</script>${projectRay ? "" : NOTIFICATION_TAG}</html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+</script></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
 export const DOC_STYLE = `.board-document { max-width: 76ch; margin: 0 auto; padding: 24px 20px 80px; font: 400 calc(18px * var(--font-scale))/1.65 var(--document-font); color: var(--text); }
@@ -215,7 +214,7 @@ export const DOC_STYLE = `.board-document { max-width: 76ch; margin: 0 auto; pad
 .raw { white-space: pre-wrap; }`;
 export const DOC_RENDER_JS = `async function renderBoardDocument(doc, parts, ray) {
 let md = null;
-try { const L = await import("/board/vendor/libs.js"); if (L.MarkdownIt) md = new L.MarkdownIt({ html: false, linkify: true, typographer: true }); } catch {}
+try { const { default: MarkdownIt } = await import("/board/vendor/markdown-it.js"); md = new MarkdownIt({ html: false, linkify: true, typographer: true }); } catch {}
 const docHref = (p, asset) => ray ? "/api/board/project/" + encodeURIComponent(ray) + (asset ? "/doc-asset?path=" : "/doc?view=1&path=") + encodeURIComponent(p) : (asset ? "/board/doc-asset?path=" : "/board/doc?path=") + encodeURIComponent(p);
 const dirOf = (p) => p.split("/").slice(0, -1).join("/");
 const join = (base, rel) => { const out = base.split("/"); for (const s of rel.split("/")) { if (s === "..") out.pop(); else if (s && s !== ".") out.push(s); } return out.join("/"); };

@@ -1,7 +1,4 @@
-/** The board-wide places (owner, 2 Dec: "settings, skills, workers, code, and services should be in top left corner
- * as they are shared across projects"). GET /api/board/shared/<skills|workers|code|services> returns every project's
- * rows, grouped by project; projects with nothing to show are left out (no empty sections). Writes stay on the
- * per-project APIs (skills, roles, services) so one switch still changes one project. */
+/** Project pages use a project scope; aggregate callers can omit it. */
 import path from "node:path";
 import type { BoardConfig } from "./config.ts";
 import { appliedMarker, isHiddenProject, projectRays } from "./projects.ts";
@@ -19,12 +16,12 @@ export type SharedPlace = typeof SHARED_PLACES[number];
 const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
 
 /** The projects on the daily board, alphabetical (hidden projects keep their folder but leave the shared pages). */
-export function boardProjects(root: string): string[] {
-  return projectRays(root).filter((ray) => !isHiddenProject(root, ray));
+export function boardProjects(root: string, scope?: string): string[] {
+  return projectRays(root).filter((ray) => scope !== undefined ? ray === scope : !isHiddenProject(root, ray));
 }
 
-export function sharedSkills(root: string, env = process.env) {
-  const defaults = skillDefaults(env), projects = boardProjects(root);
+export function sharedSkills(root: string, env = process.env, scope?: string) {
+  const defaults = skillDefaults(env), projects = boardProjects(root, scope);
   const own = projects.map((ray) => ({ ray, skills: projectSkills(path.join(root, ray), env).skills }));
   // The folder's skills plus any a project still has on after it left the folder (shown as missing, never dropped).
   const folder = folderSkills(skillsDir(env)), names = new Set(folder.map((s) => s.name));
@@ -37,12 +34,12 @@ export function sharedSkills(root: string, env = process.env) {
 }
 
 const LIVE = new Set(["running", "validating", "fixing"]);
-export async function sharedWorkers(config: BoardConfig, now = Date.now()) {
+export async function sharedWorkers(config: BoardConfig, now = Date.now(), scope?: string) {
   const root = config.raysRoot, today = new Date(now).toISOString().slice(0, 10);
   const led = config.integrations.ledger.enabled || process.env.RAY_BOARD_LEDGER_FIXTURE
     ? await readLedger(root, now, config.integrations.ledger.path).catch(() => ({ jobs: [], error: null })) : { jobs: [], error: null };
   const models = await catalog(process.env.RAY_BOARD_MODELS_URL ?? "");
-  const projects = boardProjects(root).map((ray) => {
+  const projects = boardProjects(root, scope).map((ray) => {
     let roles: ReturnType<typeof roleView> = []; try { roles = roleView(readRoles(path.join(root, ray))); } catch {}
     const tasks = listTasks(root, ray);
     const handoffs = led.jobs.filter((j) => ledgerRay(j)?.toLowerCase() === ray.toLowerCase())
@@ -55,27 +52,29 @@ export async function sharedWorkers(config: BoardConfig, now = Date.now()) {
   return { projects, models, ledgerError: led.error ?? null };
 }
 
-export function sharedCode(root: string) {
-  return { projects: boardProjects(root).map((ray) => ({ ray, repos: projectRepos(root, ray) })).filter((p) => p.repos.length) };
+export function sharedCode(root: string, scope?: string) {
+  return { projects: boardProjects(root, scope).map((ray) => ({ ray, repos: projectRepos(root, ray) })).filter((p) => p.repos.length) };
 }
 
-export function sharedServices(root: string) {
-  return { projects: boardProjects(root).map((ray) => {
+export function sharedServices(root: string, scope?: string) {
+  return { projects: boardProjects(root, scope).map((ray) => {
     const managed = new Set(boardServices(path.join(root, ray)).map((s) => s.name));
     return { ray, services: projectServices(root, ray).map((s) => ({ ...s, managed: managed.has(s.name) })) };
   }).filter((p) => p.services.length) };
 }
 
 export async function handleSharedApi(req: Request, config: BoardConfig): Promise<Response | null> {
-  const m = /^\/api\/board\/shared\/([a-z]+)$/.exec(new URL(req.url).pathname);
+  const url = new URL(req.url);
+  const scope = url.searchParams.get("project") ?? undefined;
+  const m = /^\/api\/board\/shared\/([a-z]+)$/.exec(url.pathname);
   if (!m) return null;
   if (req.method !== "GET") return json({ error: "GET required" }, 405);
   try {
     if (m[1] === "waiting" && config.features?.lightweightNotifications) return json({ projects: boardProjects(config.raysRoot) });
-    if (m[1] === "skills") return json(sharedSkills(config.raysRoot));
-    if (m[1] === "workers") return json(await sharedWorkers(config));
-    if (m[1] === "code") return json(sharedCode(config.raysRoot));
-    if (m[1] === "services") return json(sharedServices(config.raysRoot));
+    if (m[1] === "skills") return json(sharedSkills(config.raysRoot, process.env, scope));
+    if (m[1] === "workers") return json(await sharedWorkers(config, Date.now(), scope));
+    if (m[1] === "code") return json(sharedCode(config.raysRoot, scope));
+    if (m[1] === "services") return json(sharedServices(config.raysRoot, scope));
   } catch (e) { return json({ error: e instanceof Error ? e.message : String(e) }, 500); }
   return json({ error: "no such place" }, 404);
 }

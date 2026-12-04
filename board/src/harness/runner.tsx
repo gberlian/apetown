@@ -4,15 +4,18 @@
  * tools in one step (run concurrently); every turn is recorded in .board/harness/turns.jsonl. */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { runAgent, type CanonicalToolCall, type ExtractedMessage } from "jsx-ai";
+import { extract, runAgent, type CanonicalToolCall, type ExtractedMessage } from "jsx-ai";
+import { replyInstruction } from "./reply-language.ts";
 import { boardContext } from "./context.ts";
-import { combine, drain, enqueue, harnessDir, pending, recoverInflight, settle } from "./inbox.ts";
+import { combine, drain, enqueue, harnessDir, inflightToolsFile, pending, recoverInflight, settle } from "./inbox.ts";
 import { callOptions, CLAUDE_CODE_LINE, readConfig, type HarnessConfig } from "./provider.ts";
 import { Confined, executeTool, HarnessTools } from "./tools.tsx";
 
 import { handoffText } from "./tasks.ts";
 import { collectProjectEvents, snapshotCards } from "./events.ts";
 import { startExecutor } from "./executor-loop.ts";
+import { capturePayload, traceFile, type RuntimeCapture } from "./turn-trace.ts";
+import { atomicWrite } from "./board-tools.ts";
 export { pausedFile, wakeText } from "./events.ts";
 
 const running = new Set<string>();
@@ -41,11 +44,15 @@ How you work:
 - Use several tools in one step when they do not depend on each other.
 - Commit in small steps with git, staging files by path, with a message that says what changed.
 - Keep the newest plans/YYYY-MM-DD-resume.md current (Now, In flight, Next) when something meaningful changed.
-- Write for the owner in plain words: no file paths, hashes or tool names in what you tell them.
-- Hard work goes to role workers with plan_task, never done inline and never left undone: building code beyond a
-  small fix, research, a chapter or document, a computation or test run that takes long, and the retry of a failed
-  task. A task is a title, a description (the full brief: what to build, where, how it should behave) and a
+- Write for the owner in plain words. Report what was assigned, what evidence landed, and any decision they
+  need to make. Keep routine tool activity out of the reply. Only claim a check that actually ran.
+- Delegate implementation cards to role workers with plan_task, including code, research, documents,
+  and retries. Own the plan, decisions, coordination, and review. A task is a title, a description (the full brief: what to build, where, how it should behave) and a
   validate.ts. Its card (the card prefix) moves by itself: running when a worker takes it, done when it passes.
+- End the turn when the next action depends on a worker. The board wakes you when the task passes or fails, with its handoff or validation error. Do not spend tool calls polling or sleeping for a worker.
+- Give deliverable cards observable acceptance criteria with card_acceptance. In plan_task describe what the executable check actually measures.
+  Match the entire promise: proving three installed language routes or counting catalog entries does not prove twenty genuinely usable languages.
+  If only part is verified, keep the broader card open. Put the verified slice on its own card and state the remaining scope to the owner.
 - Every validate.ts checks the real outcome and exits 0 only when it is right: fetch the port and match the body
   (e.g. a page on localhost:3000 that shows the time), check the process runs, run the tests, read the files by
   absolute path; print what it checked. It runs once when you plan the task and must FAIL then, otherwise the task
@@ -61,8 +68,8 @@ How you work:
   the role never idles; it takes them in that order, one at a time. Every task change (taken, passed, failed) wakes
   you; a failed task needs a fix task or a changed plan. Never say you cannot send work out: plan_task is how work
   is sent.
-- An empty board (vision and purpose, no results yet): in your first step call result_add (3-5 cards, a runnable
-  checkLine) and, in the same step, plan_task for the first task or two for the dev role, each linked to its card,
+- An empty board (vision and purpose, no results yet): call result_add with a plan and a runnable
+  checkLine. Once the cards exist, call plan_task for the first task or two for the dev role, each linked to its card,
   each with a concrete validate.ts. Do not read files first: the board above is all there is.
 - Facts only the owner can give (his business's name, hours, prices or address, his own situation, budget or taste,
   a login) are never invented. Ask them in that same first step with one ask_decision (a questionnaire, options where
@@ -99,7 +106,7 @@ export function callTitle(args: unknown): { title?: string } {
 function prompt(cfg: HarnessConfig, board: string, history: readonly ExtractedMessage[]) {
   return (
     <prompt>
-      <system>{`${cfg.provider === "claude" ? CLAUDE_CODE_LINE + "\n\n" : ""}${INSTRUCTION}\n\n${board}`}</system>
+      <system>{`${cfg.provider === "claude" ? CLAUDE_CODE_LINE + "\n\n" : ""}${INSTRUCTION}${replyInstruction(cfg.replyLanguage)}\n\n${board}`}</system>
       <HarnessTools />
       {history.map((m) => (
         <message role={m.role} toolCalls={m.toolCalls} toolCallId={m.toolCallId} toolName={m.toolName} isError={m.isError} attachments={m.attachments}>
@@ -113,8 +120,12 @@ function prompt(cfg: HarnessConfig, board: string, history: readonly ExtractedMe
 export type TurnRecord = {
   at: string; ms: number; message: string; answer: string; reason: string; provider: string; model: string;
   auth?: HarnessConfig["auth"];
-  steps: { index: number; ms: number; ctx?: number; usage?: { input: number; cached: number; output: number }; tools: { name: string; title?: string; args: string; ms?: number; error?: boolean; out?: string }[] }[];
+  steps: { index: number; ms: number; ctx?: number; responseText?: string; usage?: { input: number; cached: number; output: number }; tools: { name: string; title?: string; args: string; startedMs?: number; ms?: number; error?: boolean; out?: string }[] }[];
   usage: { inputTokens: number; outputTokens: number; thinkingTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number }; error?: string;
+};
+
+export type LiveTurnTools = Pick<TurnRecord, "at" | "provider"> & {
+  steps: { index: number; tools: (TurnRecord["steps"][number]["tools"][number] & { pending?: boolean })[] }[];
 };
 
 /** 1 Dec: a turn in the board's own process froze the board for 94 s (apply_task's git and npm test run synchronously),
@@ -164,21 +175,52 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
   const started = Date.now(), message = combine(items.map(i => { if (i.kind !== "handoff" || !i.ref) return i; try { return { ...i, text: handoffText(raysRoot, ray, i.ref) || i.text }; } catch { return i; } }));
   const rec: TurnRecord = { at: new Date(started).toISOString(), ms: 0, message, answer: "", reason: "", provider: cfg.provider, auth: cfg.auth, model: "",
     steps: [], usage: { inputTokens: 0, outputTokens: 0, thinkingTokens: 0 } };
+  const captures: RuntimeCapture[] = [];
   try {
     const opts = callOptions(cfg); rec.model = String(opts.model);
     const board = boardContext(raysRoot, ray);   // fixed for the whole turn, so every step hits the cache
     const confined = new Confined(raysRoot, ray);
-    const toolMs = new Map<string, number>(), toolOut = new Map<string, string>();
+    const toolMs = new Map<string, number>(), toolStarted = new Map<string, number>(), toolOut = new Map<string, string>();
+    const live: LiveTurnTools = { at: rec.at, provider: cfg.provider, steps: [] };
+    const liveCalls = new Map<string, LiveTurnTools["steps"][number]["tools"][number]>();
+    const liveFile = inflightToolsFile(raysRoot, ray, process.pid);
     const result = await runAgent({
       history: [{ role: "user", content: message }],
-      buildPrompt: (h) => prompt(cfg, board, h),
+      buildPrompt: (h) => {
+        const tree = prompt(cfg, board, h);
+        const capture: RuntimeCapture = {};
+        captures.push(capture);
+        try {
+          capturePayload(capture, "request", { provider: cfg.provider, model: rec.model, prompt: extract(tree) });
+        } catch { capture.requestOmitted = true; }
+        return tree;
+      },
       executeTool: async (call: CanonicalToolCall) => {
-        const t = Date.now(); const r = await executeTool(confined, call); toolMs.set(call.id, Date.now() - t);
+        const t = Date.now(); toolStarted.set(call.id, t - started);
+        const r = await executeTool(confined, call); toolMs.set(call.id, Date.now() - t);
         try { toolOut.set(call.id, (typeof r.content === "string" ? r.content : JSON.stringify(r.content)).slice(0, 8000)); } catch {}
         // Images reach the model when its runtime takes them (Codex always; the Anthropic API once jsx-ai sends them).
         const images = r.attachments?.length && (cfg.provider === "codex" || anthropicImages()) ? { attachments: r.attachments } : {};
         const note = r.attachments?.length && !("attachments" in images) ? "\n(this provider cannot show you images yet; the file is saved)" : "";
         return { content: r.content + note, ...(r.isError ? { isError: true } : {}), ...images };
+      },
+      onEvent: event => {
+        if (event.type === "tool_start") {
+          const index = event.context.step;
+          const step = live.steps[index] ??= { index, tools: [] };
+          const { call } = event;
+          const entry = { name: call.name, ...callTitle(call.args), args: JSON.stringify(call.args ?? {}).slice(0, 8000), startedMs: Date.now() - started, pending: true };
+          liveCalls.set(call.id, entry);
+          step.tools.push(entry);
+        } else if (event.type === "tool_end") {
+          const entry = liveCalls.get(event.call.id);
+          if (!entry) return;
+          entry.pending = false;
+          entry.ms = toolMs.get(event.call.id);
+          entry.out = toolOut.get(event.call.id);
+          entry.error = !!event.result.isError;
+        } else return;
+        try { atomicWrite(liveFile, JSON.stringify(live)); } catch { /* Continue running, even when the live log cannot be saved. */ }
       },
       // A Codex turn that runs tools often takes over a minute; jsx-ai defaults to 60 s.
       callOptions: { ...opts, timeoutMs: 10 * 60_000 } as any,
@@ -195,23 +237,35 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
       const cacheRead = u.cacheReadTokens ?? 0, cacheWriteTokens = u.cacheWriteTokens ?? 0;
       return { usage: { input: cfg.provider === "claude" ? (u.inputTokens ?? 0) + cacheRead + cacheWriteTokens : (u.inputTokens ?? 0), cached: cacheRead, output: u.outputTokens ?? 0 } };
     };
+    for (const [i, step] of result.steps.entries()) {
+      const capture = captures[i] ??= {};
+      capturePayload(capture, "response", step.response.raw ?? step.response);
+    }
     rec.steps = result.steps.map((s) => ({ index: s.index, ms: s.durationMs, ctx: ((u) => (u?.inputTokens ?? 0) + (u?.cacheReadTokens ?? 0) + (u?.cacheWriteTokens ?? 0))((s.response as any).usage),
-      ...stepUsage((s.response as any).usage), tools: (s.response.toolCalls ?? []).map((c: CanonicalToolCall) => ({
-      name: c.name, ...callTitle(c.args), args: JSON.stringify(c.args).slice(0, 8000), ms: toolMs.get(c.id), out: toolOut.get(c.id),
+      ...stepUsage((s.response as any).usage),
+      ...(cfg.provider === "claude" && s.response.text?.trim() ? { responseText: s.response.text.trim().slice(0, 8000) } : {}),
+      tools: (s.response.toolCalls ?? []).map((c: CanonicalToolCall) => ({
+      name: c.name, ...callTitle(c.args), args: JSON.stringify(c.args).slice(0, 8000), startedMs: toolStarted.get(c.id), ms: toolMs.get(c.id), out: toolOut.get(c.id),
       error: s.toolResults.some((r) => r.toolCallId === c.id && r.isError) || undefined })) }));
     rec.answer = [...result.steps].reverse().find((s) => s.response.text?.trim())?.response.text?.trim() ?? "";
   } catch (e) {
     rec.error = (e instanceof Error ? e.message : String(e)).slice(0, 1000); rec.reason = "error";
-    // The owner's words must not be lost: put them back for the next turn.
-    for (const i of items.filter((i) => i.kind === "owner")) enqueue(raysRoot, ray, i);
-    // 1 Dec e2e: a provider error lost "task passed" and the planner never planned the next cards. Task, handoff and
-    // decision news come back too, five minutes later, so a provider outage does not spin turns.
+    // Keep the owner's request and operational events, with a cooldown after provider errors.
     const retry = new Date(Date.now() + 5 * 60_000).toISOString();
-    for (const i of items.filter((i) => i.kind === "task" || i.kind === "handoff" || i.kind === "decision")) if (!i.notBefore) enqueue(raysRoot, ray, { ...i, notBefore: retry });
+    for (const item of items) {
+      if (item.kind !== "wake") enqueue(raysRoot, ray, { ...item, notBefore: retry });
+    }
   } finally {
     rec.ms = Date.now() - started;
     mkdirSync(harnessDir(raysRoot, ray), { recursive: true });
     appendFileSync(path.join(harnessDir(raysRoot, ray), "turns.jsonl"), JSON.stringify(rec) + "\n");
+    if (captures.length) {
+      try {
+        const file = traceFile(raysRoot, ray, rec.at);
+        mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+        writeFileSync(file, JSON.stringify(captures), { mode: 0o600 });
+      } catch {}
+    }
     settle(raysRoot, ray);
     // Owner 1 Dec: the status document always ends with the last exchange, so a short reply ("huh") is understood.
     try {

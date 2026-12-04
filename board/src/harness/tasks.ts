@@ -10,9 +10,9 @@ export type Status = 'planned'|'running'|'validating'|'fixing'|'done'|'applied'|
 export type Attachment = string | {repo:string; ref:string};
 /** Tokens one executor attempt used (summed over its steps), its model and steps; ctxMax is the largest request. */
 export type AttemptUsage = {model:string; steps:number; input:number; output:number; cacheRead:number; cacheWrite:number; ctxMax:number};
-export type Task = {id:string; title:string; role:string; card:string; status:Status; createdAt:string; worker?:string; conversation?:string; attempts:{at:string; sent:string; replyAt?:string; validation?:{exit:number;ms:number}; usage?:AttemptUsage}[]; doneAt?:string; appliedAt?:string; maxAttempts:3; order?:number; inPlace?:boolean; precheck?:Precheck};
+export type Task = {id:string; title:string; role:string; card:string; acceptance?:string; checks?:string; status:Status; createdAt:string; worker?:string; conversation?:string; attempts:{at:string; sent:string; replyAt?:string; validation?:{exit:number;ms:number}; usage?:AttemptUsage}[]; doneAt?:string; appliedAt?:string; maxAttempts:3; order?:number; inPlace?:boolean; precheck?:Precheck; recheck?:Precheck};
 export type Precheck = {at:string; exit:number; ms:number; output:string};
-export type Plan = {title:string; role:string; card:string; message:string; files:Attachment[]; validate:string; order?:number; precheck?:Precheck};
+export type Plan = {title:string; role:string; card:string; acceptance?:string; checks?:string; message:string; files:Attachment[]; validate:string; order?:number; precheck?:Precheck};
 const transitions: Record<Status,Status[]> = {planned:['running'],running:['validating'],validating:['fixing','done','failed'],fixing:['validating'],done:['applied'],applied:[],failed:[]};
 const read = (f:string) => fs.readFileSync(f,'utf8');
 const optional = (f:string) => {try{return read(f)}catch{return ''}};
@@ -31,17 +31,64 @@ export function createTask(root:string,ray:string,plan:Plan,now=new Date()):Task
  const project=rootFor(root,ray);const roles=readRoles(project);
  if(!Object.hasOwn(roles,plan.role))throw Error('unknown or unassigned role: '+plan.role+' (roles: '+Object.keys(roles).join(', ')+')');
  if(plan.order!==undefined&&!Number.isFinite(Number(plan.order)))throw Error('order must be a number');
- if(!Array.isArray(plan.files))throw Error('files must be an array');for(const f of plan.files){if(typeof f==='string'){if(!relative(f))throw Error('invalid attachment path')}else if(f&&typeof f.repo==='string'&&typeof f.ref==='string'&&f.ref.trim()){repoFor(root,ray,f.repo)}else throw Error('invalid attachment')}
+ if(!Array.isArray(plan.files))throw Error('files must be an array');
+ for (const attachment of plan.files) {
+   if (typeof attachment === 'string') {
+     if (!relative(attachment)) throw Error(`Invalid attachment path ${JSON.stringify(attachment)}. Use a workspace-relative path without a trailing slash, or omit attachments for an in-place worker.`);
+   } else if (attachment && typeof attachment.repo === 'string' && typeof attachment.ref === 'string' && attachment.ref.trim()) {
+     repoFor(root,ray,attachment.repo);
+   } else {
+     throw Error('invalid attachment');
+   }
+ }
  const stamp=now.toISOString().slice(0,16).replace(/-/g,'').replace('T','-').replace(':','');const slug=plan.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,70)||'task';
  const base=path.join(project,'.board','tasks');fs.mkdirSync(base,{recursive:true});let id=stamp+'-'+slug;while(fs.existsSync(taskDir(root,ray,id)))id=stamp+'-'+slug+'-'+randomUUID().slice(0,8);
- const dir=taskDir(root,ray,id), temp=fs.mkdtempSync(path.join(base,'.planning-'));const t:Task={id,title:plan.title,role:plan.role,card:plan.card,status:'planned',createdAt:now.toISOString(),attempts:[],maxAttempts:3,...(plan.order!==undefined?{order:Number(plan.order)}:{}),...(plan.precheck?{precheck:{...plan.precheck,output:String(plan.precheck.output).slice(-4000)}}:{})};
+ const dir=taskDir(root,ray,id), temp=fs.mkdtempSync(path.join(base,'.planning-'));const t:Task={id,title:plan.title,role:plan.role,card:plan.card,...(plan.acceptance?{acceptance:plan.acceptance}:{}),...(plan.checks?{checks:plan.checks}:{}),status:'planned',createdAt:now.toISOString(),attempts:[],maxAttempts:3,...(plan.order!==undefined?{order:Number(plan.order)}:{}),...(plan.precheck?{precheck:{...plan.precheck,output:String(plan.precheck.output).slice(-4000)}}:{})};
  try{atomicWrite(path.join(temp,'input.md'),plan.message);json(path.join(temp,'files.json'),plan.files);atomicWrite(path.join(temp,'validate.ts'),plan.validate);json(path.join(temp,'task.json'),t);if(plan.precheck)fs.writeFileSync(path.join(temp,'progress.jsonl'),JSON.stringify({at:plan.precheck.at,kind:'validation',text:`check before the work: exit ${plan.precheck.exit} in ${plan.precheck.ms} ms (it must fail)\n${String(plan.precheck.output).slice(-2000)}`})+'\n');fs.renameSync(temp,dir)}finally{fs.rmSync(temp,{recursive:true,force:true})}return t;
 }
 export function outputFiles(dir:string):string[]{const out:string[]=[];function walk(d:string,prefix:string){if(!fs.existsSync(d))return; if(fs.lstatSync(d).isSymbolicLink())throw Error('symlink output refused');for(const e of fs.readdirSync(d,{withFileTypes:true})){const rel=prefix+e.name;if(!relative(rel))throw Error('unsafe output path');if(e.isDirectory())walk(path.join(d,e.name),rel+'/');else if(e.isFile())out.push(rel);else throw Error('non-regular output refused')}}walk(dir,'');return out.sort()}
 export function taskDetail(root:string,ray:string,id:string){const task=readTask(root,ray,id),dir=taskDir(root,ray,id);return {task,input:optional(path.join(dir,'input.md')),files:JSON.parse(optional(path.join(dir,'files.json'))||'[]'),validate:optional(path.join(dir,'validate.ts')),attempts:task.attempts.map((a,i)=>{const n=i+1;return {...a,n,reply:optional(path.join(dir,'output',String(n),'reply.md')),log:optional(path.join(dir,'validation',n+'.log')),files:outputFiles(path.join(dir,'output',String(n),'files'))}}),diff:optional(path.join(dir,'diff.patch'))}}
 export function handoffText(root:string,ray:string,id:string){const d=taskDetail(root,ray,id);if(d.task.status!=='done')return '';const last=d.attempts.at(-1);return `Task ${id}: ${d.task.title} is done. Use apply_task to apply the passing output.\n${last?.reply??''}\nOutput files:\n${last?.files.join('\n')??''}`}
 /** 1 Dec: spawnSync here froze the board for 94 s; every command is async, with a timeout and an output cap. */
-export function spawnAsync(cmd:string,args:string[],opts:{cwd?:string;env?:NodeJS.ProcessEnv;timeout:number;shell?:boolean;max?:number}):Promise<{status:number|null;stdout:string;stderr:string;error?:Error}>{return new Promise(res=>{const max=opts.max??32*1024*1024;const p=spawn(cmd,args,{cwd:opts.cwd,env:opts.env,shell:opts.shell,windowsHide:true});const out:Buffer[]=[],err:Buffer[]=[];let n=0;const add=(a:Buffer[])=>(b:Buffer)=>{n+=b.length;if(n<=max)a.push(b)};p.stdout.on('data',add(out));p.stderr.on('data',add(err));let error:Error|undefined;const t=setTimeout(()=>{error=Error(cmd+' timed out');p.kill()},opts.timeout);p.on('error',e=>{error=e});p.on('close',code=>{clearTimeout(t);res({status:error?null:code,stdout:Buffer.concat(out).toString('utf8'),stderr:Buffer.concat(err).toString('utf8'),error})})})}
+export function spawnAsync(
+  cmd: string,
+  args: string[],
+  opts: { cwd?: string; env?: NodeJS.ProcessEnv; timeout: number; shell?: boolean; max?: number; signal?: AbortSignal },
+): Promise<{ status: number | null; stdout: string; stderr: string; error?: Error }> {
+  return new Promise(resolve => {
+    const group = process.platform !== "win32";
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, shell: opts.shell, windowsHide: true, detached: group });
+    const stdout: Buffer[] = [], stderr: Buffer[] = [];
+    const max = opts.max ?? 32 * 1024 * 1024;
+    let received = 0;
+    const collect = (chunks: Buffer[]) => (chunk: Buffer) => {
+      const left = max - received;
+      if (left > 0) chunks.push(chunk.subarray(0, left));
+      received += chunk.length;
+    };
+    child.stdout.on("data", collect(stdout));
+    child.stderr.on("data", collect(stderr));
+    const finish = (status: number | null, error?: Error) => {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", abort);
+      resolve({ status, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), error });
+    };
+    const stop = (error: Error) => {
+      if (group && child.pid) {
+        try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
+      } else child.kill("SIGKILL");
+      child.stdout.destroy();
+      child.stderr.destroy();
+      finish(null, error);
+    };
+    const abort = () => stop(new Error(cmd + " cancelled"));
+    const timer = setTimeout(() => stop(new Error(cmd + " timed out")), opts.timeout);
+    child.once("error", error => finish(null, error));
+    child.once("close", status => finish(status));
+    if (opts.signal?.aborted) { abort(); return; }
+    opts.signal?.addEventListener("abort", abort, { once: true });
+  });
+}
 async function git(dir:string,args:string[]){const r=await spawnAsync('git',['-C',dir,...args],{timeout:30000});if(r.status!==0)throw Error(r.stderr||r.error?.message||'git failed');return r.stdout}
 function safeTarget(base:string,rel:string){if(!relative(rel)||rel.split('/')[0]==='.board')throw Error('unsafe destination');let current=base;for(const part of rel.split('/')){current=path.join(current,part);if(fs.existsSync(current)&&fs.lstatSync(current).isSymbolicLink())throw Error('symlink destination refused')}return current}
 export async function applyTask(root:string,ray:string,id:string):Promise<Task> {
@@ -58,7 +105,7 @@ export async function applyTask(root:string,ray:string,id:string):Promise<Task> 
 }
 export function listWorkers(home=workersHome(),now=Date.now()){const dir=path.join(home,'.board-workers');try{return fs.readdirSync(dir).filter(f=>f.endsWith('.json')).sort().flatMap(f=>{try{const w=JSON.parse(read(path.join(dir,f)));if(typeof w.worker!=='string'||!Array.isArray(w.roles)||!Number.isFinite(Date.parse(w.at)))return [];return [{worker:w.worker,roles:w.roles,task:w.task,status:w.status,at:w.at,done:w.done,failed:w.failed,ageMs:Math.max(0,now-Date.parse(w.at))}]}catch{return []}})}catch{return []}}
 /** 1 Dec: in the kit nothing runs worker tasks, so a planned task waited forever and the user's app was never built.
- * Delegation is offered only while a worker heartbeats (~/.board-workers/<worker>.json, the Workers tab's source). */
+ * Delegation is offered only while a worker heartbeats (<workspace>/.board-workers/<worker>.json, the Workers tab's source). */
 export const WORKER_FRESH_MS=10*60_000;
 export const workersHome=()=>path.resolve(process.env.HOME||process.env.USERPROFILE||homedir());
 export function liveRoles(home=workersHome(),now=Date.now()):string[]{return [...new Set(listWorkers(home,now).filter(w=>w.ageMs<=WORKER_FRESH_MS).flatMap(w=>w.roles.filter((r:unknown):r is string=>typeof r==='string')))].sort()}
@@ -67,4 +114,4 @@ export function orphanTasks(root:string,ray:string,roles:readonly string[]=serve
 /** Roles a planned task can be served by: live heartbeating workers, plus roles that .board/roles.json gives to a
  * built-in local worker (any assignee other than the external "chatgpt" bridge, which needs a live worker). */
 /** Roles a planned task can be picked up for now: a built-in role (the board's own executor runs it) or an external role a live worker serves. */
-export function servedRoles(root:string,ray:string,home=workersHome(),now=Date.now()):string[]{let builtin:string[]=[];try{builtin=Object.entries(readRoles(rootFor(root,ray))).filter(([,v])=>v.provider!=='external').map(([k])=>k)}catch{}return [...new Set([...liveRoles(home,now),...builtin])].sort()}
+export function servedRoles(root:string,ray:string,home=root,now=Date.now()):string[]{let builtin:string[]=[];try{builtin=Object.entries(readRoles(rootFor(root,ray))).filter(([,v])=>v.provider!=='external').map(([k])=>k)}catch{}return [...new Set([...liveRoles(home,now),...builtin])].sort()}
