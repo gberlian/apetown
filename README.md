@@ -85,7 +85,7 @@ A **service** is a long-running process such as a web app or an API. Declare its
 You need Git, Bash, `curl`, and `unzip`. The installer uses Bun and sets up the local board.
 
 ```sh
-git clone --branch master-4 https://github.com/gberlian/apetown.git
+git clone https://github.com/gberlian/apetown.git
 cd apetown
 bash install.sh
 export PATH="$HOME/.arpe/bin:$PATH"
@@ -98,7 +98,7 @@ Run the `export` in your current terminal if `apetown` is unavailable after inst
 Use Git and PowerShell 5.1 or later.
 
 ```powershell
-git clone --branch master-4 https://github.com/gberlian/apetown.git
+git clone https://github.com/gberlian/apetown.git
 cd apetown
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
