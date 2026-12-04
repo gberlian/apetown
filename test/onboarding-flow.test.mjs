@@ -40,11 +40,11 @@ async function expectStatus(response, status) {
 }
 function parsePage(html) {
   for (const [, js] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(js);
-  const token = /const DECISION_TOKEN = "([^"]+)"/.exec(html)?.[1];
+  const token = /let DECISION_TOKEN = "([^"]+)"/.exec(html)?.[1];
   assert.ok(token, 'project issues an owner decision token'); return token;
 }
 async function fixture(t, {share=false}={}) {
-  const temp = mkdtempSync(path.join(tmpdir(), 'arpe-onboard-'));
+  const temp = realpathSync(mkdtempSync(path.join(tmpdir(), 'arpe-onboard-')));
   const home = path.join(temp, 'home with spaces'); mkdirSync(home);
   const root = path.join(home, 'rays'), managed = path.join(home, '.arpe');
   const port = await free('localhost');
@@ -164,7 +164,8 @@ const saved = (dir,id) => path.join(dir,'decisions','pending',id+'.answer.json')
   writeFileSync(insights,'blocker');const failed=await f.answer(ray,INITIAL_ID,initial,token,500);
   assert.equal(failed.saved,true);assert.match(failed.error,/Answer saved/);const persisted=read(saved(dir,INITIAL_ID));
   assert.equal((await f.detail(ray)).decisionInbox.find(x=>x.id===INITIAL_ID).applicationPending,true);
-  assert.match(await expectStatus(await f.get('/board/decisions'),200),/Project onboarding/);
+  const decisionsPage=await f.page(`/board/decisions?p=${ray}`);
+  assert.match(decisionsPage.html,new RegExp(`const RAY = "${ray}"`));
   rmSync(insights);mkdirSync(insights);
   // A later interruption: the research decision cannot be published. Initial insights and goals persist.
   const blocked=path.join(dir,'decisions','pending',RESEARCH_ID+'.json');mkdirSync(blocked);

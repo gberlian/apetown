@@ -56,7 +56,7 @@ A card is a piece of work with a specific outcome. Acceptance criteria describe 
 | **Passing** | The board recorded a passing outcome. Read the proof on the card. |
 | **Needs you** or **Queued** | The work is waiting for a decision, a worker, or a turn to start. |
 
-Use **Rerun validation** on a worker card to run its saved script again. The board also offers **Run check** for project checks. Both are useful after a service restart or a change to the underlying code.
+Use **Rerun validation** on a worker card to run its saved script again. Both card and project checks can be rerun after a service restart or a change to the underlying code.
 
 ### Planner, workers, and separate chats
 

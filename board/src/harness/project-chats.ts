@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseRpm } from "../rpm.ts";
 import { CLAUDE_DEFAULT, CODEX_DEFAULT, readConfig } from "./provider.ts";
-import { projectChatPrompt } from "./project-chat-prompt.ts";
 import { spawnAsync } from "./tasks.ts";
 import { turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
@@ -22,7 +21,11 @@ export type ChatEvent =
   | { kind: "end"; id: string; at?: string; output: string; failed: boolean };
 
 export class ChatError extends Error {
-  constructor(message: string, readonly status = 400) { super(message); }
+  readonly status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
 }
 
 const chatRoot = (root: string, ray: string) => path.join(root, ray, ".board", "harness", "chats");
@@ -160,9 +163,10 @@ function turnHistory(turns: Turn[]) {
   ]);
 }
 
-export function projectChatContext(root: string, ray: string, id: string) {
+export async function projectChatContext(root: string, ray: string, id: string) {
   const chat = getProjectChat(root, ray, id);
   const cfg = chatConfig(root, ray, chat);
+  const { projectChatPrompt } = await import("./project-chat-prompt.ts");
   const { system, toolList } = projectChatPrompt(ray, chat, checkoutPath(root, ray, id), cfg);
   const turns = getTurns(directory(root, ray, id));
   return { model: cfg.model, system, toolList, history: turnHistory(turns), busy: busy(turns.at(-1)) };

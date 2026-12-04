@@ -17,7 +17,7 @@ export async function handleProjectChats(req: Request, root: string, names: stri
       if (!section) return Response.json(await projectChatView(root, ray, id));
       throw new ChatError("Not found.", 404);
     }
-    if (id && section === "context" && !turnId) return Response.json(projectChatContext(root, ray, id));
+    if (id && section === "context" && !turnId) return Response.json(await projectChatContext(root, ray, id));
     if (id && section === "turns" && turnId) return Response.json(projectChatTurnDetails(root, ray, id, turnId));
     const input = await req.json().catch(() => null);
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new ChatError("Invalid request.");

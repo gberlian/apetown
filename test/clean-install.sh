@@ -3,7 +3,8 @@ set -euo pipefail
 REPO=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 TMP=$(mktemp -d); export HOME="$TMP/home with spaces"; mkdir -p "$HOME"
 unset RAYS_ROOT RAY_BOARD_PORT BUN_INSTALL
-export RAY_NO_BROWSER=1 RAY_RESTORE_MANUAL=1
+export RAY_NO_BROWSER=1 RAY_RESTORE_MANUAL=1 BUN_RUNTIME_TRANSPILER_CACHE_PATH="$TMP/bun-transpiler-cache"
+export BUN_INSTALL_CACHE_DIR="${BUN_INSTALL_CACHE_DIR:-$TMP/bun-install-cache}"
 # A free port avoids interfering with a developer's running board.
 export RAY_BOARD_PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"localhost",()=>{console.log(s.address().port);s.close()})')
 if command -v node >/dev/null; then JS=node; else JS=bun; fi
@@ -20,7 +21,10 @@ start=$SECONDS
 bash "$REPO/install.sh"
 # The installed login shell setup must make ray available without calling its absolute path.
 source "$HOME/.profile"
+command -v apetown
 command -v arpe
+[[ -z $(apetown list) ]]
+apetown new demo 'A small demo of the RPM board'
 arpe list | grep -Fx demo
 ray list >"$TMP/alias-out" 2>"$TMP/alias-err"
 grep -Fx demo "$TMP/alias-out"
@@ -43,7 +47,12 @@ const base=process.argv[2];
 const r=await fetch(base+'/board');assert.equal(r.status,200);const html=await r.text();
 for(const n of ['demo','demo2']) assert.ok(html.includes('/board/p/'+n+'"'));
 const j=await (await fetch(base+'/api/board/projects')).json();assert.deepEqual(j.projects.map(x=>x.ray).sort(),['demo','demo2']);
-for(const n of ['demo','demo2']) {const page=await fetch(base+'/board/p/'+n);assert.equal(page.status,200);for(const script of (await page.text()).matchAll(/<script>([\s\S]*?)<\/script>/g))new Script(script[1]);const p=await (await fetch(base+'/api/board/project/'+n)).json();assert.equal(p.results[0].cards.length,3);assert.equal(p.results[0].cards[0].must,true);assert.match(p.results[0].check,/resume note/i); if(n==='demo'){assert.equal(p.results[0].checkResult.state,'pass');const c=await (await fetch(base+'/api/board/project/demo/card?result=1&step=0&view=check')).json();assert.equal(c.last.state,'pass');console.log('PASS demo Check: '+c.last.output);}const doc=await fetch(base+'/api/board/project/'+n+'/doc?path='+n+'/plans/resume.md');assert.equal(doc.status,200);assert.match(await doc.text(),/Project created/);}
+for(const n of ['demo','demo2']) {const page=await fetch(base+'/board/p/'+n);assert.equal(page.status,200);for(const script of (await page.text()).matchAll(/<script>([\s\S]*?)<\/script>/g))new Script(script[1]);const p=await (await fetch(base+'/api/board/project/'+n)).json();assert.equal(p.results[0].cards.length,3);assert.equal(p.results[0].cards[0].must,true);assert.match(p.results[0].check,/resume note/i);const doc=await fetch(base+'/api/board/project/'+n+'/doc?path='+n+'/plans/resume.md');assert.equal(doc.status,200);assert.match(await doc.text(),/Project created/);}
+const run=await fetch(base+'/api/checks/run?ray=demo&goal=1',{method:'POST',headers:{origin:base}});
+assert.equal(run.status,200);
+const check=await (await fetch(base+'/api/board/project/demo/card?result=1&step=0&view=check')).json();
+assert.equal(check.last.state,'pass');
+console.log('PASS demo Check: '+check.last.output);
 assert.equal((await fetch(base+'/board/p/missing')).status,404);
 for(const script of html.matchAll(/<script>([\s\S]*?)<\/script>/g))new Script(script[1]);
 console.log('PASS board: HTTP 200; projects demo, demo2; both RPM project pages and card APIs answer; scripts parse; resume links resolve');

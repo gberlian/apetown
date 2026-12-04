@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, statSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { atomicWrite } from "./tasks.ts";
 
 export type JobOwner = { taskId: string; attempt: number };
 type Job = { id: string; command: string; cwd: string; started: string; pid?: number; owner?: JobOwner };
-const supervisor = path.join(import.meta.dir, "background-job-cli.ts");
+const supervisor = fileURLToPath(new URL("background-job-cli.ts", import.meta.url));
 const jobsDir = (root: string) => path.join(root, ".board", "scratch", "jobs");
 const fileFor = (dir: string, id: string, extension: string) => path.join(dir, id + "." + extension);
 
