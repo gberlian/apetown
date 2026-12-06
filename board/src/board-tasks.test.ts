@@ -96,7 +96,13 @@ test("a revised Inbox task validates and delivers from its own repository", asyn
     expect(existsSync(path.join(repo, "README.md"))).toBe(true);
     expect(existsSync(path.join(projectRepository(root, ray, sibling.id)!, "README.md"))).toBe(false);
     expect(readFileSync(workspaceReadme, "utf8")).toBe(initialReadme);
-    expect((await revise("Change the title.")).status).toBe(409);
+    // Owner 7 Dec: a title edits in place at any time; new words are a new requirement, so the old check and verdict go
+    // and the run history stays.
+    expect(boardTask(root, ray, project.id, task.id).runs?.at(-1)?.exit).toBe(0);
+    expect((await revise("Change the title.")).status).toBe(200);
+    const revised = boardTask(root, ray, project.id, task.id);
+    expect([revised.text, revised.verdict, revised.script]).toEqual(["Change the title.", undefined, undefined]);
+    expect(revised.runs?.length).toBeGreaterThan(0);
     const preview = await handleDeliveryProjects(new Request(base + "/preview/README.md"), root, [ray], false);
     expect(await preview.text()).toBe("# Welcome\n");
     expect((await handleDeliveryProjects(new Request(base + "/preview/%2egit/config"), root, [ray], false)).status).toBe(404);

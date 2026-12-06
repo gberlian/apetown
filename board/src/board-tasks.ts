@@ -5,13 +5,24 @@ import path from "node:path";
 import { DELIVERY_ID, DeliveryError, deliveryProjectFolder, deliveryStore, getBoardProject, projectCodeRepository } from "./delivery-projects.ts";
 import { atomicWrite, spawnAsync } from "./harness/tasks.ts";
 
-export type TaskVerdict = { at: string; exit: number; output: string; agent?: string; commit?: string };
+export type TaskVerdict = { at: string; exit: number; output: string; agent?: string; commit?: string; ms?: number };
 export type BoardTask = {
   id: string; project: string; text: string; at: string;
   script?: string; reason?: string; verdict?: TaskVerdict; error?: string;
+  /** Detail the owner added when the check writer asked for it; the writer reads it with the task's words. */
+  details?: string;
+  /** The check writer's one-line question when it could not guess what to measure. */
+  question?: string;
+  /** Every run of the check, newest last (time, exit code, duration, output). */
+  runs?: TaskRun[];
   requirementCommit?: string;
   failures: { id: string; at: string; output: string }[];
 };
+export type TaskRun = { at: string; exit: number; ms?: number; output: string };
+/** Runs kept per task. */
+export const TASK_RUNS = 15;
+const withRun = (task: BoardTask, verdict: TaskVerdict): TaskRun[] =>
+  [...(task.runs ?? []), { at: verdict.at, exit: verdict.exit, ...(verdict.ms == null ? {} : { ms: verdict.ms }), output: verdict.output }].slice(-TASK_RUNS);
 
 const dirFor = (root: string, ray: string, project: string) => path.join(deliveryProjectFolder(root, ray, project), "tasks");
 const fileFor = (root: string, ray: string, project: string, id: string) => path.join(dirFor(root, ray, project), id + ".json");
@@ -53,9 +64,21 @@ function taskText(value: unknown) {
   return text;
 }
 
+/** A task's title is edited in place (owner 7 Dec). New words mean a new requirement: the check written for the old
+ * words and its verdict go, and the board writes and runs a check for the new ones. Earlier failures stay. */
 export function reviseInboxTask(task: BoardTask, value: unknown): BoardTask {
-  if (task.verdict) throw new DeliveryError("This task already has a check result.", 409);
-  return { ...task, text: taskText(value), error: undefined, script: undefined, reason: undefined };
+  const text = taskText(value);
+  if (text === task.text) return task;
+  return { ...task, text, error: undefined, question: undefined, script: undefined, reason: undefined, verdict: undefined };
+}
+
+/** The owner's answer to the check writer's question: appended to the task's details, and the check is written again. */
+export function addTaskDetail(task: BoardTask, value: unknown): BoardTask {
+  const detail = typeof value === "string" ? value.trim() : "";
+  if (!detail || detail.length > 2000 || detail.includes("\0")) throw new DeliveryError("Enter a detail of up to 2,000 characters.");
+  const details = [task.details, detail].filter(Boolean).join("\n");
+  if (details.length > 8000) throw new DeliveryError("This task has too much detail; edit its title instead.");
+  return { ...task, details, error: undefined, question: undefined, script: undefined, reason: undefined };
 }
 
 export function taskColumn(task: BoardTask) {
@@ -121,7 +144,9 @@ function commitRequirement(repo: string, task: BoardTask) {
 
 export async function runBoardValidation(script: string, cwd: string, agent?: string): Promise<TaskVerdict> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(JSX_AI_|.*(?:_API_KEY|_TOKEN|_SECRET)$)/i.test(key)));
+  const started = Date.now();
   const result = await spawnAsync(process.execPath, ["--eval", script], { cwd, timeout: 40_000, env, max: 12_000 });
+  const ms = Date.now() - started;
   const output = (result.stdout + result.stderr + (result.error?.message ?? "")).trim().slice(-8000);
   // Code 2 represents a broken or unavailable check. The board leaves its last real verdict in place.
   const expected = result.status === 0 ? /^PASS:/m : /^FAIL:/m;
@@ -129,23 +154,24 @@ export async function runBoardValidation(script: string, cwd: string, agent?: st
   if (exit === 0 && agent) {
     const status = await spawnAsync("git", ["status", "--porcelain"], { cwd, timeout: 4000, max: 2000 });
     if (status.status !== 0 || status.stdout.trim()) {
-      return { at: new Date().toISOString(), exit: 2, output: "The check passed. Commit the verified checkout changes and rerun it.", agent };
+      return { at: new Date().toISOString(), exit: 2, output: "The check passed. Commit the verified checkout changes and rerun it.", agent, ms };
     }
   }
   const git = exit === 0
     ? await spawnAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: 4000, max: 1000 })
     : undefined;
-  return { at: new Date().toISOString(), exit, output, agent, commit: git?.status === 0 ? git.stdout.trim() : undefined };
+  return { at: new Date().toISOString(), exit, output, agent, ms, commit: git?.status === 0 ? git.stdout.trim() : undefined };
 }
 
 export function applyBoardVerdict(task: BoardTask, verdict: TaskVerdict): BoardTask {
   // An unfinished checkout belonging to another watcher cannot revoke a verified commit.
   if (task.verdict?.exit === 0 && verdict.agent !== task.verdict.agent && verdict.exit !== 0) return task;
+  const runs = withRun(task, verdict);
   if (![0, 1].includes(verdict.exit)) {
-    return { ...task, error: verdict.output || "Validation did not report a verdict. Retry the check." };
+    return { ...task, runs, error: verdict.output || "Validation did not report a verdict. Retry the check." };
   }
   const failures = verdict.exit === 1 && task.verdict?.exit !== 1
     ? [...task.failures, { id: randomUUID(), at: verdict.at, output: verdict.output }]
     : task.failures;
-  return { ...task, verdict, failures, error: undefined };
+  return { ...task, verdict, failures, runs, error: undefined, question: undefined };
 }

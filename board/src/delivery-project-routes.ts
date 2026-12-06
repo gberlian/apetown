@@ -1,15 +1,23 @@
 import path from "node:path";
 import { parseRepositoryChoice, provisionRepository } from "./project-repository.ts";
 import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, projectBrief, projectRepository, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, projectPreviewUrl, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
-import { ChatError, enableDeliveryAgent, getProjectChat, listProjectChats, pauseDeliveryAgent, projectAgentCheckout, queueProjectChat, recordProbe, taskReaction } from "./harness/project-chats.ts";
+import { ChatError, enableDeliveryAgent, getProjectChat, listProjectChats, pauseDeliveryAgent, projectAgentCheckout, queueProjectChat, recordProbe } from "./harness/project-chats.ts";
 import { archiveSkill, deleteSkill, deliverySkills, installProjectSkill, projectSkillRows, readDeliverySkill, readInstalledSkill, setProjectSkill } from "./harness/skills.ts";
 import { ask, DecisionError } from "./decisions.ts";
 import { repoRowAsync } from "./repos-tab.ts";
 import { gitQueued } from "./git-queue.ts";
 import { readConfig } from "./harness/provider.ts";
-import { addBoardTask, applyBoardVerdict, boardTask, boardTasks, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
+import { addBoardTask, addTaskDetail, applyBoardVerdict, boardTask, boardTasks, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
 import { boardQueue, writeBoardCheck } from "./board-validator.ts";
 import { lastTurnChecks } from "./turn-checks.ts";
+import { existsSync } from "node:fs";
+import { OUTCOME_PAGE } from "./delivery-projects.ts";
+import { starterOutcomePage, starterVersion } from "./outcome-starter.ts";
+
+const projectRepositoryHas = (root: string, ray: string, id: string, file: string) => {
+  const repo = projectCodeRepository(root, ray, id);
+  return !!repo && existsSync(path.join(repo, file));
+};
 
 /** The skills a project's agent had before per-project switches existed: its own chat's selection (else its watchers'). */
 export function skillSeed(root: string, ray: string, project: string): string[] {
@@ -48,6 +56,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       if (id && action === "preview" && artifact) {
         let file: string;
         try { file = decodeURIComponent(artifact); } catch { throw new DeliveryError("Invalid preview path."); }
+        // No outcome page of its own yet: the board's starter summary stands in (owner 7 Dec).
+        if (file === OUTCOME_PAGE && !projectRepositoryHas(root, ray!, id, OUTCOME_PAGE)) return starterOutcomePage(root, ray!, id, new URL(req.url).hostname);
         return openRepositoryPreview(root, ray!, id, file);
       }
       if (!id) {
@@ -60,7 +70,10 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
           const repository = projectCodeRepository(root, ray!, project.id);
           const artifacts = listArtifacts(root, ray!, project.id);
-          const previews = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : [])) : [];
+          const files = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : [])) : [];
+          // Every project has a summary page: its own, else the board's starter (versioned by what it shows).
+          const previews = files.some(file => file.name === OUTCOME_PAGE) ? files
+            : [{ name:OUTCOME_PAGE, version:starterVersion(root, ray!, project.id, new URL(req.url).hostname) }, ...files];
           const settings = projectPreviewSettings(root, ray!, project.id), previewUrl = projectPreviewUrl(root, ray!, project.id);
           return {
             ...project, agent: chats.find(chat => chat.projectId === project.id), legacy: !DELIVERY_ID.test(project.id),
@@ -69,14 +82,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
             previewKey:selectProjectPreview(project, artifacts, previews, settings.port, previewUrl)?.key,
             lastChecks: lastTurnChecks(root, ray!, project.id),
             watchers: watchers.map(({ id, title, paused, createdAt }) => ({ id, title, paused, createdAt })),
-            tasks: tasks.get(project.id)!.map(task => {
-              const failure = task.failures.at(-1);
-              return { ...task, queue: queue.get(task.id),
-                reactions: failure ? Object.fromEntries(watchers.flatMap(chat => {
-                  const reaction = taskReaction(root, ray!, chat.id, failure.id);
-                  return reaction ? [[chat.id, reaction]] : [];
-                })) : {} };
-            }),
+            tasks: tasks.get(project.id)!.map(task => ({ ...task, queue: queue.get(task.id) })),
             artifacts,
           };
         }) });
@@ -147,11 +153,17 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         if (!script || script.length > 24_000) throw new DeliveryError("Enter a check script of up to 24,000 characters.");
         const cwd = projectCodeRepository(root, ray!, id) || path.join(root, ray!);
         return Response.json(await withTaskCheck(root, ray!, id, artifact, async task =>
-          saveBoardTask(root, ray!, applyBoardVerdict({ ...task, script, verdict: undefined, error: undefined }, await runBoardValidation(script, cwd)))));
+          saveBoardTask(root, ray!, applyBoardVerdict({ ...task, script, reason: undefined, question: undefined, verdict: undefined, error: undefined }, await runBoardValidation(script, cwd)))));
+      }
+      // The owner's answer to the check writer's question: kept with the task, and the check is written again.
+      if (input && Object.hasOwn(input, "detail")) {
+        await withTaskCheck(root, ray!, id, artifact, async task => saveBoardTask(root, ray!, addTaskDetail(task, input.detail)));
+        writeBoardCheck(root, ray!, id, artifact);
+        return Response.json({ ...boardTask(root, ray!, id, artifact), checking: true }, { status: 202 });
       }
       if (input?.regenerate === true) {
         await withTaskCheck(root, ray!, id, artifact, async task =>
-          saveBoardTask(root, ray!, { ...task, script: undefined, reason: undefined, verdict: undefined, error: undefined }));
+          saveBoardTask(root, ray!, { ...task, script: undefined, reason: undefined, question: undefined, verdict: undefined, error: undefined }));
         writeBoardCheck(root, ray!, id, artifact);
         return Response.json({ ...boardTask(root, ray!, id, artifact), checking: true }, { status: 202 });
       }

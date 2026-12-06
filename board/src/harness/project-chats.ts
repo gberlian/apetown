@@ -390,7 +390,7 @@ export async function projectChatView(root: string, ray: string, id: string) {
   const turns = getTurns(dir);
   const head = headFromFiles(checkout) ?? await git(checkout, ["rev-parse", "--verify", "HEAD"]).catch(() => null);
   return {
-    ...chat, watch:projectChatWatch(chat), provider:readConfig(root, ray)?.provider, checkout, head, busy:busy(turns.at(-1)),
+    ...chat, watch:projectChatWatch(chat), provider:readConfig(root, ray)?.provider, checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length,
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
     turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source }) => {
       const trace = read<ChatTrace>(traceFile(dir, id));

@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { addBoardTask, boardTask, taskColumn, type BoardTask } from "./board-tasks.ts";
-import { boardQueue, prepareBoardTask, startBoardValidator, writeBoardCheck } from "./board-validator.ts";
+import { boardQueue, NeedsDetail, oneLineQuestion, prepareBoardTask, startBoardValidator, withExplanation, writeBoardCheck } from "./board-validator.ts";
 import { createDeliveryProject } from "./delivery-projects.ts";
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
 import { createNewProject } from "./new-project.ts";
@@ -104,3 +104,39 @@ test("the background validator writes checks for different workspaces in paralle
     expect(peak).toBe(2);
   } finally { stop?.(); rmSync(root, { recursive: true, force: true }); }
 }, 30_000);
+
+test("a refusal becomes one short question; an added detail is kept and the check is written again", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-validator-")));
+  try {
+    const ray = "detail-test", project = await workspace(root, ray);
+    const task = addBoardTask(root, ray, project.id, { id: randomUUID(), text: "Docs updated after each kit change" });
+    const long = "The task is too vague to check. It does not say which kit or which docs are meant. What is the kit and where do its docs live? Without that a check would be a guess.";
+    const refused = await prepareBoardTask(root, ray, project.id, task.id, async () => { throw new NeedsDetail(oneLineQuestion(long)); });
+    expect(refused.question).toBe("What is the kit and where do its docs live?");
+    expect(taskColumn(refused)).toBe("Inbox");
+    const url = "http://localhost/api/rays/" + ray + "/projects/" + project.id + "/tasks/" + task.id;
+    const answered = await handleDeliveryProjects(new Request(url, { method: "POST", body: JSON.stringify({ detail: "The kit is the board; its docs are docs/*.md." }) }), root, [ray], true);
+    expect(answered.status).toBe(202);
+    const saved = boardTask(root, ray, project.id, task.id);
+    expect([saved.details, saved.question, saved.error]).toEqual(["The kit is the board; its docs are docs/*.md.", undefined, undefined]);
+    expect(saved.text).toBe("Docs updated after each kit change");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("an explanation returned apart from the script becomes the script's leading comment", () => {
+  expect(withExplanation('console.log("PASS: ok")', "Checks ok.\nAssumes the page.")).toBe('// Checks ok.\n// Assumes the page.\nconsole.log("PASS: ok")');
+  expect(withExplanation("// Own comment\nconsole.log(1)", "ignored")).toBe("// Own comment\nconsole.log(1)");
+});
+
+test("every check run is kept with its exit code and duration", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-validator-")));
+  try {
+    const ray = "runs-test", project = await workspace(root, ray);
+    const task = addBoardTask(root, ray, project.id, { id: randomUUID(), text: "Print ok" });
+    const done = await prepareBoardTask(root, ray, project.id, task.id, async () => passing);
+    expect(done.runs).toHaveLength(1);
+    expect(done.runs![0]!.exit).toBe(0);
+    expect(typeof done.runs![0]!.ms).toBe("number");
+    expect(done.script!.startsWith("// Checks nothing real")).toBe(true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

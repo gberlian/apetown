@@ -16,8 +16,8 @@ export const DELIVERY_BOARD_CSS = `
 .workspace-rename { padding:4px 10px; }
 .workspace-rename :is(.inline-value,.inline-input) { width:100%; }
 .inline-brief { min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
-:is(#workspace-brief,.delivery-project,#pick-menu) .inline-value { color:inherit; font:inherit; text-align:start; white-space:inherit; overflow-wrap:anywhere; width:fit-content; max-width:100%; padding:0; border:0; background:none; display:block; cursor:text; }
-:is(#workspace-brief,.delivery-project,#pick-menu) .inline-value:hover { background:var(--row); text-decoration:underline; text-decoration-style:dotted; text-underline-offset:3px; }
+:is(#workspace-brief,.delivery-project,#pick-menu,.task-detail) .inline-value { color:inherit; font:inherit; text-align:start; white-space:inherit; overflow-wrap:anywhere; width:fit-content; max-width:100%; padding:0; border:0; background:none; display:block; cursor:text; }
+:is(#workspace-brief,.delivery-project,#pick-menu,.task-detail) .inline-value:hover { background:var(--row); text-decoration:underline; text-decoration-style:dotted; text-underline-offset:3px; }
 :is(#workspace-brief,.delivery-project) .inline-value[data-empty] { color:var(--mute); font-weight:400; }
 .inline-input { display:block; width:100%; min-width:0; color:inherit; font:inherit; background:var(--ink); border:1px solid var(--rule); border-radius:4px; padding:4px 6px; }
 .inline-brief output { display:block; font-size:14px; }
@@ -44,6 +44,9 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-nav-actions { display:flex; flex:none; align-items:center; gap:6px; margin-inline-start:auto; }
 .delivery-nav-actions button { min-height:32px; white-space:nowrap; }
 .project-sidebar-heading { flex:none; min-width:0; }
+#sidebar-agent-state { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mute); font-size:13px; font-variant-numeric:tabular-nums; }
+.turn-fold { margin:4px 0 6px; color:var(--mute); font-size:13px; }
+#sidebar-agent-state .working { color:var(--busy); } #sidebar-agent-state .stopped { color:var(--hot); }
 .project-sidebar-heading strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--board-control-size); }
 .delivery-layout .chat > header:not(.project-sidebar-heading) { display:none; }
 .project-detail-tabs { flex:none; gap:3px; padding:0 6px; border-bottom:1px solid var(--rule); }
@@ -92,8 +95,6 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-preview .preview-document > :last-child { margin-bottom:0; }
 .delivery-preview > img { display:block; max-width:100%; max-height:380px; margin:0 auto; object-fit:contain; }
 .delivery-preview > p { margin:0 0 12px; color:var(--mute); }
-.task-reactions button { font:inherit; padding:6px 8px; border:1px solid var(--rule); border-radius:6px; background:var(--card); color:var(--text); cursor:pointer; }
-.task-reactions button:hover { border-color:var(--mute); background:var(--hover); }
 .project-work .task-inbox { margin:0; min-width:0; }
 .task-lanes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
 @container (min-width:730px) {
@@ -133,10 +134,25 @@ export const DELIVERY_BOARD_CSS = `
 .task-add-error { margin:.35rem 0 0; }
 .task-detail h2 { line-height:1.25; white-space:pre-wrap; overflow-wrap:anywhere; }
 .task-detail .task-detail-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0 18px; }
-.task-reactions { display:grid; gap:6px; }
-.task-reactions p { margin:0; color:var(--mute); }
-.task-reactions button { display:flex; justify-content:space-between; gap:12px; text-align:left; }
-.task-reactions button small { color:var(--mute); }
+.pcard.task-detail h2 .inline-value { font:inherit; color:inherit; padding:0; border:0; border-radius:0; background:none; min-height:0; text-align:start; }
+.pcard.task-detail h2 .inline-input { font:inherit; }
+.task-details { margin:4px 0 0; color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; }
+.task-needs-detail { margin:12px 0 0; }
+.task-needs-detail p { margin:0 0 8px; }
+.task-needs-detail textarea { display:block; width:100%; box-sizing:border-box; font:inherit; color:inherit; background:var(--ink); border:1px solid var(--rule); border-radius:6px; padding:6px 8px; }
+.task-needs-detail .task-detail-actions { margin:8px 0 0; }
+.check-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:start; margin-top:8px; }
+.check-grid.editing { grid-template-columns:minmax(0,1fr); }
+.check-grid .task-heading { margin:16px 0 6px; min-height:30px; }
+.check-grid .check-run { margin:16px 0 6px; min-height:30px; align-items:center; }
+.check-grid :is(.task-heading h3,.check-run h3) { margin:0; }
+.check-grid pre.check-log { max-height:min(56dvh,440px); }
+@media (max-width:760px) { .check-grid { grid-template-columns:minmax(0,1fr); gap:0; } }
+.check-runs { display:grid; border-top:1px solid var(--rule); }
+.check-run-row { display:grid; grid-template-columns:minmax(0,7em) minmax(0,1fr) auto; gap:12px; align-items:baseline; text-align:left; font:inherit; color:var(--text); background:none; border:0; border-bottom:1px solid var(--rule); border-radius:0; padding:7px 4px; cursor:pointer; }
+.check-run-row:hover, .check-run-row[aria-pressed=true] { background:var(--row); }
+.check-run-row .pass { color:var(--pass); } .check-run-row .fail { color:var(--hot); }
+.check-run-row time { color:var(--mute); font-size:.9em; font-variant-numeric:tabular-nums; }
 .task-edit { display:grid; gap:8px; margin-top:14px; }
 .task-edit textarea { width:100%; resize:vertical; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:6px; padding:8px; font:inherit; }
 .task-edit .task-detail-actions { margin:0; }
@@ -145,6 +161,11 @@ export const DELIVERY_BOARD_CSS = `
 .task-detail-actions a { text-underline-offset:3px; }
 .task-detail h3 { margin:16px 0 6px; font-size:15px; }
 .task-detail pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow:auto; padding:10px; }
+.check-run { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+.check-run-meta { color:var(--mute); font-size:.85em; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.check-run-meta .fail { color:var(--hot); }
+pre.check-log { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace; font-size:13px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4;
+  max-height:min(50dvh,360px); overflow:auto; overscroll-behavior:contain; margin:6px 0 12px; padding:10px 12px; border:1px solid var(--rule); border-radius:6px; background:var(--ink); }
 .task-detail .delivery-error:not(:empty) { display:block; }
 .task-result { display:flex; gap:8px 12px; flex-wrap:wrap; align-items:baseline; margin:10px 0 0; color:var(--mute); }
 .task-result .passing { color:var(--pass); }
@@ -390,7 +411,7 @@ function previewOptions(project) {
   const live = named ? [{ key:"live", title:named.host, name:"index.html", href:named.href, named:true }]
     : project.previewPort ? [{ key:"live", title:"Live site", name:"index.html",
       href:"http://" + location.hostname + ":" + project.previewPort + "/", microphone:project.previewMicrophone }] : [];
-  const outcome = repository.filter(file => file.key === OUTCOME_KEY).map(file => ({ ...file, title:"Outcome" }));
+  const outcome = repository.filter(file => file.key === OUTCOME_KEY).map(file => ({ ...file, title:"Summary" }));
   return [...outcome, ...live, ...artifacts, ...repository.filter(file => file.key !== OUTCOME_KEY && !sources.has(file.name))];
 }
 // The outcome shows the project's own outcome page first (.apetown/index.html), else its live site, else its files.
@@ -405,6 +426,8 @@ function projectPreview(project) {
   return options.find(preview => preview.key === project.previewKey) || options[0];
 }
 function previewTabs(project, preview) {
+  // Owner 7 Dec: the summary page is the outcome and links the files itself; no second tab.
+  if (preview?.key === OUTCOME_KEY) return "";
   const options = project ? previewOptions(project) : [];
   if (!options.some(item => item.key === "live") || !options.some(item => item.key !== "live")) return "";
   const tab = (key, label) => '<button type="button" class="preview-tab" data-preview-tab="' + key + '" aria-pressed="' +
@@ -417,13 +440,16 @@ function previewHtml(preview, project) {
   const website = /\\.html$/i.test(preview.name), image = /\\.(png|jpe?g|gif|webp)$/i.test(preview.name);
   const microphone = preview.key === "live" && preview.microphone && new URL(preview.href).origin !== location.origin;
   return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + (microphone ? ' microphone' : '') + '">' +
-    '<div class="delivery-artifact-caption">' + previewTabs(project, preview) + '<span>' + (preview.key === "live" ? label : preview.key === OUTCOME_KEY ? "Outcome" : esc(preview.name)) + '</span>' +
+    '<div class="delivery-artifact-caption">' + previewTabs(project, preview) + '<span>' + (preview.key === "live" ? label : preview.key === OUTCOME_KEY ? "Summary" : esc(preview.name)) + '</span>' +
     (website ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open site ↗</a>' :
       image ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open image ↗</a>' :
       '') + '</div>' +
     (website ? '<div class="delivery-site"><iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms' +
       // An address the owner named runs as itself (its own origin, its own data requests).
-      (microphone ? ' allow-same-origin" allow="microphone"' : preview.named ? ' allow-same-origin allow-popups"' : '"') + '></iframe></div>' :
+      (microphone ? ' allow-same-origin" allow="microphone"' : preview.named ? ' allow-same-origin allow-popups"' :
+        // The summary page runs no scripts (its own policy), so it is framed as the board's origin: a site that allows
+        // only the board as its parent still loads in it. Its file links open in a new tab.
+        preview.key === OUTCOME_KEY ? ' allow-same-origin allow-popups allow-popups-to-escape-sandbox"' : '"') + '></iframe></div>' :
       image ? '<img alt="' + label + '" src="' + href + '">' :
       '<div class="preview-document board-document" data-document-preview data-document-src="' + href + '" tabindex="0" aria-label="' + label + '">Loading preview…</div>') + '</section>';
 }
@@ -450,14 +476,12 @@ function taskHtml(task) {
   const output = task.verdict?.output?.trim().split(String.fromCharCode(10)).find(line => line.trim());
   const writing = task.checking || writingChecks.has(task.id);
   const info = writing ? (task.verdict ? "Running validation…" : "Writing check…") :
-    task.error || (output ? output.replace(/^(PASS|FAIL):\\s*/i, "") : task.queue?.note || "Waiting for a check");
-  const active = Object.values(task.reactions || {}).filter(state => state === "Working").length;
+    task.question ? "Needs detail" : task.error ? "Check failed to write" : (output ? output.replace(/^(PASS|FAIL):\\s*/i, "") : task.queue?.note || "Waiting for a check");
   // Unchecked: one quiet button writes the check now, out of order (Retry after a failed draft).
-  const action = P?.editEnabled && !task.verdict && !writing ? '<button type="button" class="quiet" data-write-check="' + esc(task.id) +
+  const action = P?.editEnabled && !task.verdict && !writing && !task.question ? '<button type="button" class="quiet" data-write-check="' + esc(task.id) +
     '" data-task-project="' + esc(task.project) + '">' + (task.error ? "Retry" : "Write check") + '</button>' : "";
   return '<div role="button" tabindex="0" class="board-task-card" data-task-id="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '">' +
-    '<span class="task-card-title">' + esc(task.text) + '</span>' + (info ? '<small' + (task.error && !writing ? ' class="bad"' : '') + '>' + esc(info) + '</small>' : '') +
-    (active ? '<small>' + active + (active === 1 ? " agent working" : " agents working") + '</small>' : '') + action + '</div>';
+    '<span class="task-card-title">' + esc(task.text) + '</span>' + (info ? '<small>' + esc(info) + '</small>' : '') + action + '</div>';
 }
 const writingChecks = new Set();
 async function writeCheck(button) {
@@ -543,17 +567,8 @@ function projectTasksHtml(project) {
       '"><textarea rows="1" name="text" maxlength="4000" required aria-label="New requirement" placeholder="Describe a requirement…">' +
       esc(taskDrafts.get(project.id)?.text || "") + '</textarea><button type="submit">Add</button></form>' : "") +
     '<p class="delivery-error task-add-error" role="alert">' + esc(error || "") + '</p>' +
-    '<div class="task-items">' + inbox.join("") + '</div></section><div class="task-lanes">' + turnFailuresHtml(project) +
+    '<div class="task-items">' + inbox.join("") + '</div></section><div class="task-lanes">' +
     lane("Failing", failing) + lane("Passing", passing) + '</div>';
-}
-// The board runs every check after each turn and starts no turn itself (owner 6 Dec): what failed is shown here.
-function turnFailuresHtml(project) {
-  const last = project.lastChecks, failed = (last?.results || []).filter(result => !result.pass);
-  if (!failed.length) return "";
-  return '<section class="task-lane failing turn-failures" aria-label="Checks after the last turn"><div class="task-heading"><h3>' +
-    failed.length + ' of ' + last.results.length + ' checks failed after the last turn</h3><span class="task-count">' + esc(plainTime(last.at)) +
-    '</span></div><div class="task-items">' + failed.map(result => '<div class="board-task-card"><span class="task-card-title">' +
-    esc(result.name.replace(/^(Card|Result): /, "")) + '</span><small class="bad">' + esc(result.line || "No output") + '</small></div>').join("") + '</div></section>';
 }
 function renderProjectNav(projects, project) {
   const info = P ? briefField("Vision", "vision", P.vision) + briefField("Purpose", "purpose", P.purpose) : "";
@@ -693,9 +708,9 @@ function briefField(label, field, value) {
   return '<div class="brief-field"><span class="brief-field-label">' + label + '</span>' +
     inlineBrief("Edit " + label.toLowerCase(), field, value, value || "Add " + label.toLowerCase()) + '</div>';
 }
-function inlineBrief(label, field, value, caption = value, editable = P?.editEnabled) {
+function inlineBrief(label, field, value, caption = value, editable = P?.editEnabled, attrs = "") {
   if (!editable) return esc(value);
-  return '<span class="inline-brief"><button type="button" data-brief-field="' + field + '" data-value="' + esc(value) +
+  return '<span class="inline-brief"><button type="button"' + attrs + ' data-brief-field="' + field + '" data-value="' + esc(value) +
     '" class="inline-value" aria-label="' + esc(label) + '"' + (value ? "" : " data-empty") + '>' + esc(caption) +
     '</button><output class="bad" role="status"></output></span>';
 }
@@ -704,15 +719,19 @@ function editInlineBrief(event) {
   if (!button || TASK_BOARD) return;
   const field = button.dataset.briefField;
   const parent = button.closest(".inline-brief");
-  const workspace = workspaceBrief.contains(button) || pickMenu.contains(button);
-  const project = workspace ? null : deliveryData?.projects.find(item => item.id === selectedProject);
+  // A task's title in its window edits in place with this same control (owner 7 Dec: no separate Edit task button).
+  const taskId = button.dataset.briefTask, taskProject = button.dataset.briefProject, session = panelCard;
+  const workspace = !taskId && (workspaceBrief.contains(button) || pickMenu.contains(button));
+  const project = workspace ? null : deliveryData?.projects.find(item => item.id === (taskId ? taskProject : selectedProject));
   if (!workspace && !project) return;
+  if (taskId && session) session.editing = true;
   const original = button.dataset.value;
-  const input = document.createElement(field === "title" ? "input" : "textarea");
+  const input = document.createElement(field === "title" && !taskId ? "input" : "textarea");
   input.className = "inline-input";
   input.setAttribute("aria-label", button.getAttribute("aria-label"));
-  input.maxLength = field === "title" ? 160 : field === "expectations" && !project.legacy ? 8000 : 4000;
-  if (field !== "title") input.rows = Math.min(6, Math.max(2, original.split(String.fromCharCode(10)).length));
+  input.maxLength = taskId ? 4000 : field === "title" ? 160 : field === "expectations" && !project.legacy ? 8000 : 4000;
+  if (taskId) input.rows = Math.min(6, Math.max(1, Math.ceil(original.length / 60)));
+  else if (field !== "title") input.rows = Math.min(6, Math.max(2, original.split(String.fromCharCode(10)).length));
   input.value = original;
   button.replaceWith(input);
   input.focus();
@@ -720,9 +739,38 @@ function editInlineBrief(event) {
   let cancelled = false;
   input.onkeydown = e => {
     if (e.isComposing) return;
-    if (e.key === "Escape") { e.preventDefault(); cancelled = true; input.blur(); }
+    // Escape cancels the edit only; the window around it stays open.
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelled = true; input.blur(); }
     if (e.key === "Enter" && (field === "title" || !e.shiftKey)) { e.preventDefault(); input.blur(); }
   };
+  if (taskId) {
+    input.onblur = async () => {
+      const value = input.value.trim(), output = parent.querySelector("output");
+      if (cancelled || !value || value === original) {
+        input.replaceWith(button);
+        if (session) session.editing = false;
+        return;
+      }
+      input.disabled = true;
+      output.textContent = "";
+      try {
+        const next = await projectAction(deliveryUrl + "/" + taskProject + "/tasks/" + taskId, { text:value });
+        const tasks = deliveryData?.projects.find(item => item.id === taskProject)?.tasks;
+        const index = tasks ? tasks.findIndex(item => item.id === taskId) : -1;
+        if (index >= 0) tasks[index] = { ...tasks[index], ...next };
+        if (session) session.editing = false;
+        if (panelCard === session) inspectBoardTask(index >= 0 ? tasks[index] : next, true);
+        deliverySignature = "";
+        renderDeliveryBoard();
+        void loadDeliveryBoard();
+      } catch (error) {
+        output.textContent = error.message;
+        input.disabled = false;
+        input.focus();
+      }
+    };
+    return;
+  }
   input.onblur = async () => {
     const value = input.value.trim();
     const output = parent.querySelector("output");
@@ -763,6 +811,7 @@ function editInlineBrief(event) {
 workspaceBrief.addEventListener("click", editInlineBrief);
 pickMenu.addEventListener("click", editInlineBrief);
 rpm.addEventListener("click", editInlineBrief);
+pbody.addEventListener("click", editInlineBrief);
 rpm.addEventListener("submit", async e => {
   const form = e.target.closest("form[data-add-task]");
   if (!form || TASK_BOARD) return;
@@ -798,55 +847,111 @@ function refreshBoardTaskPanel() {
   const task = deliveryData?.projects.find(project => project.id === panelCard.project)?.tasks.find(item => item.id === panelCard.boardTask);
   if (task && JSON.stringify(task) !== panelCard.signature) inspectBoardTask(task, true);
 }
-function boardTaskReactions(task, watchers, primary) {
-  const failure = task.failures.at(-1);
-  if (!failure) return "";
-  const heading = '<h3>Agent activity</h3>';
-  const eligible = watchers.filter(agent => agent.createdAt <= failure.at || task.verdict?.exit === 1 && agent.id === primary);
-  if (!eligible.length) {
-    return heading + '<div class="task-reactions"><p>No agents were watching when this check failed.</p></div>';
-  }
-  return heading + '<div class="task-reactions">' + eligible.map(agent => {
-    const state = task.reactions?.[agent.id];
-    return '<button type="button" data-open-board-agent="' + esc(agent.id) + '"' +
-      (state ? ' data-board-agent-turn="' + esc(failure.id) + '"' : '') + '><span>' + esc(agent.title) +
-      '</span><small>' + (state || (agent.paused ? "Paused" : "Waiting to receive task")) + '</small></button>';
-  }).join("") + '</div>';
+// A check's output as printed: ANSI colour codes stripped, line breaks kept, exit code and duration on top, scrolling
+// on its own when long (owner 7 Dec).
+const ESC = String.fromCharCode(27), CR = String.fromCharCode(13), LF = String.fromCharCode(10);
+const BEL = String.fromCharCode(7);
+const ANSI_CODES = new RegExp(ESC + "[[][0-?]*[ -/]*[@-~]|" + ESC + "\\\\][^" + BEL + ESC + "]*(?:" + BEL + "|" + ESC + "\\\\\\\\)?|" + ESC + "[@-Z^_]", "g");
+function plainCheckOutput(text) {
+  // Findings an older check joined with " | " on one line read one per line.
+  return String(text || "").replace(ANSI_CODES, "").split(CR + LF).join(LF).split(CR).join(LF).trimEnd()
+    .split(LF).map(line => line.split(" | ").join(LF + "  ")).join(LF);
+}
+function checkDuration(ms) {
+  if (!Number.isFinite(ms)) return "";
+  return ms < 1000 ? Math.round(ms) + " ms" : ms < 60000 ? (ms / 1000).toFixed(1) + " s" : Math.floor(ms / 60000) + " min " + Math.round(ms % 60000 / 1000) + " s";
+}
+function checkOutputHtml(output, exit, ms, heading = "Check output", key = "task-output") {
+  const meta = [Number.isInteger(exit) ? '<span' + (exit === 0 ? "" : ' class="fail"') + '>Exit ' + exit + '</span>' : "", esc(checkDuration(ms))].filter(Boolean).join(" · ");
+  const text = plainCheckOutput(output);
+  return '<div class="check-run"><h3>' + esc(heading) + '</h3>' + (meta ? '<span class="check-run-meta">' + meta + '</span>' : "") + '</div>' +
+    '<pre class="check-log" tabindex="0" data-scroll-key="' + esc(key) + '" aria-label="' + esc(heading) + '">' + esc(text || "No output") + '</pre>';
+}
+function taskRuns(task) {
+  if (task.runs?.length) return task.runs;
+  // Tasks checked before runs were kept: their recorded failures and the latest verdict.
+  const runs = (task.failures || []).map(failure => ({ at:failure.at, exit:1, output:failure.output }));
+  const verdict = task.verdict;
+  if (verdict && !runs.some(run => run.at === verdict.at)) runs.push({ at:verdict.at, exit:verdict.exit, ms:verdict.ms, output:verdict.output });
+  return runs.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+const runWord = exit => exit === 0 ? "Passed" : exit === 1 ? "Failed" : "Could not run";
+function runRowsHtml(runs, selected) {
+  return runs.map((run, index) => ({ run, index })).reverse().map(({ run, index }) =>
+    '<button type="button" class="check-run-row" data-run-index="' + index + '" aria-pressed="' + (index === selected) + '"><span class="' +
+    (run.exit === 0 ? "pass" : "fail") + '">' + runWord(run.exit) + '</span><span class="mute">' + esc(checkDuration(run.ms)) + '</span><time datetime="' +
+    esc(run.at) + '">' + esc(plainTime(run.at)) + '</time></button>').join("");
 }
 function inspectBoardTask(task, reopen = false) {
   if (!reopen) beginPanel({ boardTask: task.id, project: task.project });
+  panel.classList.toggle("wide", true);
   const session = panelCard;
   session.signature = JSON.stringify(task);
   const verdict = task.verdict;
   const project = deliveryData?.projects.find(item => item.id === task.project);
   const agent = verdict?.agent && parallelChats.find(chat => chat.id === verdict.agent);
-  const status = verdict ? (verdict.exit === 0 ? "Passing" : "Failing") : task.checking ? "Preparing validation" : task.error ? "Check needs attention" : "Inbox";
-  const result = '<div class="task-result"><strong class="' + status.toLowerCase() + '">' + status + '</strong>' +
+  const runs = taskRuns(task);
+  if (!Number.isInteger(session.run) || session.run >= runs.length || session.runCount !== runs.length) session.run = runs.length - 1;
+  session.runCount = runs.length;
+  const status = verdict ? (verdict.exit === 0 ? "Passing" : "Failing") : task.checking ? "Writing check" : task.question ? "Needs detail to write a check" : task.error ? "Check could not be written" : "Inbox";
+  const result = '<div class="task-result"><strong class="' + (verdict ? status.toLowerCase() : task.error && !task.question ? "failing" : "") + '">' + status + '</strong>' +
     (verdict ? '<span>' + esc(agent?.title ? agent.title + "’s checkout" : verdict.agent ? "Agent checkout" : "Workspace checkout") +
       '</span><time datetime="' + esc(verdict.at) + '">' + esc(plainTime(verdict.at)) + '</time>' : "") + '</div>';
-  const rerun = P?.editEnabled && (verdict || task.error) ? '<button type="button" data-rerun-board-task' +
-    (task.checking ? " disabled" : "") + '>' + (task.checking ? "Checking…" : verdict ? "Run validation" : "Retry validation") + '</button>' : "";
-  const revise = P?.editEnabled && !verdict && task.error && !task.checking ? '<button type="button" data-edit-board-task>Edit task</button>' : "";
+  const rerun = P?.editEnabled && (verdict || task.error && !task.question) ? '<button type="button" data-rerun-board-task' +
+    (task.checking ? " disabled" : "") + '>' + (task.checking ? "Checking…" : verdict ? "Run check" : "Retry") + '</button>' : "";
   const commit = verdict?.agent && verdict.commit ? '<a data-verification-commit href="/board/diff?' +
     esc(new URLSearchParams({ ray: RAY, hash: verdict.commit, ...(project?.repository ? { project: task.project } : {}) }).toString()) + '">Review commit <code>' +
     esc(verdict.commit.slice(0, 8)) + '</code></a>' : "";
-  const requirement = task.requirementCommit ? '<a data-verification-commit href="/board/diff?' +
-    esc(new URLSearchParams({ ray:RAY, project:task.project, hash:task.requirementCommit }).toString()) + '">Requirement commit</a>' : "";
+  // The check writer could not guess what to measure: its one question and a box for the answer, never a wall of text.
+  const needsDetail = task.question && !task.checking ? '<section class="task-needs-detail"><p>' + esc(task.question) + '</p>' +
+    (P?.editEnabled ? '<form data-task-detail><textarea name="detail" rows="2" maxlength="2000" required aria-label="Add detail" placeholder="Add detail"></textarea>' +
+      '<div class="task-detail-actions"><button type="submit">Add detail</button></div></form>' : "") + '</section>' : "";
+  const scriptActions = P?.editEnabled && !task.checking ? '<span class="task-detail-actions">' +
+    (task.script ? '<button type="button" class="quiet" data-edit-check>Edit</button>' : '') +
+    (task.question ? '' : '<button type="button" class="quiet" data-regenerate-check>' + (task.script ? "Regenerate" : "Write check") + '</button>') + '</span>' : '';
+  const run = runs[session.run];
+  const scriptColumn = task.script || scriptActions ? '<div class="check-col"><div class="task-heading"><h3>Check</h3>' + scriptActions + '</div>' +
+    (task.script ? '<pre class="check-log" tabindex="0" data-scroll-key="task-script" aria-label="Check script">' + esc(task.script) + '</pre>' : "") + '</div>' : "";
+  const outputColumn = run ? '<div class="check-col" data-run-output>' + checkOutputHtml(run.output, run.exit, run.ms,
+    session.run === runs.length - 1 ? "Latest output" : "Output of " + plainTime(run.at)) + '</div>' : "";
   replaceScrollContent(pbody, '<div class="pcard task-detail">' +
-    (project ? '<p class="mute">' + esc(project.title) + '</p>' : "") + '<h2>' + esc(task.text) + '</h2>' +
-    result + (rerun || commit || revise || requirement ? '<div class="task-detail-actions">' + revise + rerun + commit + requirement + '</div>' : "") +
-    '<output class="delivery-error" role="status">' + esc(task.error || "") + '</output>' +
-    (verdict ? '<h3>Check output</h3><pre class="scroll-pane" data-scroll-key="task-output">' + esc(verdict.output) + '</pre>' :
-      task.error || task.checking ? '' : '<p class="mute">' + esc(task.queue?.note || "Waiting for a check") + '</p>') +
-    boardTaskReactions(task, project?.watchers || [], project?.agent?.id) +
-    (task.reason ? '<p>' + esc(task.reason) + '</p>' : "") +
-    (task.script || P?.editEnabled ? '<div class="task-heading"><h3>Check script</h3>' + (P?.editEnabled && !task.checking ? '<span class="task-detail-actions">' +
-      (task.script ? '<button type="button" class="quiet" data-edit-check>Edit</button>' : '') +
-      '<button type="button" class="quiet" data-regenerate-check>' + (task.script ? "Regenerate" : "Write check") + '</button></span>' : '') + '</div>' +
-      (task.script ? '<pre class="scroll-pane" data-scroll-key="task-script">' + esc(task.script) + '</pre>' : "") : "") + '</div>');
+    (project ? '<p class="mute">' + esc(project.title) + '</p>' : "") + '<h2>' + inlineBrief("Edit task", "title", task.text, task.text, P?.editEnabled && !task.checking,
+      ' data-brief-task="' + esc(task.id) + '" data-brief-project="' + esc(task.project) + '"') + '</h2>' +
+    (task.details ? '<p class="task-details">' + esc(task.details) + '</p>' : "") +
+    result + (rerun || commit ? '<div class="task-detail-actions">' + rerun + commit + '</div>' : "") +
+    '<output class="delivery-error" role="status">' + esc(task.question ? "" : task.error || "") + '</output>' + needsDetail +
+    (!verdict && !task.error && !task.checking ? '<p class="mute">' + esc(task.queue?.note || "Waiting for a check") + '</p>' : "") +
+    (scriptColumn || outputColumn ? '<div class="check-grid">' + scriptColumn + outputColumn + '</div>' : "") +
+    (runs.length > 1 ? '<h3>Runs</h3><div class="check-runs">' + runRowsHtml(runs, session.run) + '</div>' : "") + '</div>');
+  for (const row of pbody.querySelectorAll("[data-run-index]")) row.addEventListener("click", () => {
+    session.run = Number(row.dataset.runIndex);
+    const chosen = runs[session.run], column = pbody.querySelector("[data-run-output]");
+    if (column) column.innerHTML = checkOutputHtml(chosen.output, chosen.exit, chosen.ms,
+      session.run === runs.length - 1 ? "Latest output" : "Output of " + plainTime(chosen.at));
+    for (const other of pbody.querySelectorAll("[data-run-index]")) other.setAttribute("aria-pressed", String(other === row));
+  });
+  pbody.querySelector("[data-task-detail]")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const form = e.currentTarget, detail = form.elements.detail.value.trim();
+    if (!detail) return;
+    for (const control of form.elements) control.disabled = true;
+    form.querySelector("[type=submit]").textContent = "Writing check…";
+    try {
+      const next = await projectAction(deliveryUrl + "/" + task.project + "/tasks/" + task.id, { detail });
+      writingChecks.add(task.id);
+      setTimeout(() => writingChecks.delete(task.id), 6000);
+      if (panelCard === session) inspectBoardTask(next, true);
+      void loadDeliveryBoard();
+    } catch (error) {
+      if (panelCard === session) pbody.querySelector("output").textContent = error.message;
+      for (const control of form.elements) control.disabled = false;
+      form.querySelector("[type=submit]").textContent = "Add detail";
+    }
+  });
   pbody.querySelector("[data-edit-check]")?.addEventListener("click", () => {
     session.editing = true;
     const pre = pbody.querySelector('[data-scroll-key="task-script"]');
+    pre.closest(".check-grid")?.classList.add("editing");
     const form = document.createElement("form");
     form.className = "task-edit";
     form.innerHTML = '<textarea name="script" rows="16" maxlength="24000" required aria-label="Check script" spellcheck="false" class="check-editor"></textarea>' +
@@ -895,36 +1000,6 @@ function inspectBoardTask(task, reopen = false) {
     e.preventDefault();
     openCommitDiff(e.currentTarget);
   });
-  pbody.querySelector("[data-edit-board-task]")?.addEventListener("click", () => {
-    session.editing = true;
-    const actions = pbody.querySelector(".task-detail-actions");
-    const form = document.createElement("form");
-    form.className = "task-edit";
-    form.innerHTML = '<label for="board-task-edit">Task description</label><textarea id="board-task-edit" name="text" rows="4" maxlength="4000" required></textarea>' +
-      '<div class="task-detail-actions"><button type="submit">Save and prepare check</button><button type="button" data-cancel>Cancel</button></div>';
-    actions.replaceWith(form);
-    form.elements.text.value = task.text;
-    form.elements.text.focus();
-    form.querySelector("[data-cancel]").onclick = () => { session.editing = false; inspectBoardTask(task, true); };
-    form.onsubmit = async e => {
-      e.preventDefault();
-      const text = form.elements.text.value;
-      for (const control of form.elements) control.disabled = true;
-      try {
-        const next = await projectAction(deliveryUrl + "/" + task.project + "/tasks/" + task.id, { text });
-        session.editing = false;
-        if (panelCard === session) inspectBoardTask(next, true);
-        void loadDeliveryBoard();
-      } catch (error) {
-        if (panelCard === session) pbody.querySelector("output").textContent = error.message;
-        for (const control of form.elements) control.disabled = false;
-      }
-    };
-  });
-  for (const agent of pbody.querySelectorAll("[data-open-board-agent]")) agent.onclick = () => {
-    closePanel();
-    openBoardAgent(agent.dataset.openBoardAgent, agent.dataset.boardAgentTurn);
-  };
   const button = pbody.querySelector("[data-rerun-board-task]");
   if (button) button.onclick = async () => {
     session.checking = true;
@@ -936,7 +1011,7 @@ function inspectBoardTask(task, reopen = false) {
       void loadDeliveryBoard();
     } catch (error) {
       button.disabled = false;
-      button.textContent = "Retry validation";
+      button.textContent = task.verdict ? "Run check" : "Retry";
       if (panelCard === session) pbody.querySelector("output").textContent = error.message;
     } finally { session.checking = false; }
   };

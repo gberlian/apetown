@@ -671,8 +671,8 @@ export function projectPage(ray: string, decisionToken = "", place = "", taskBoa
 <div class="project-nav-row"><nav class="project-nav" id="places" aria-label="Workspace pages">${places}</nav></div>
 <div class="main-pane"><div class="rpm" id="rpm"></div><main class="shared" id="shared" hidden><div class="shared-list" id="shared-list"></div></main>
 <main class="workspace-library" id="workspace-library" hidden></main>
-<section id="settings" class="settings-page" hidden><form id="floor-form"><h2>Settings</h2><h3>Provider</h3><div class="set-list" id="settings-provider"></div><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>Fold old chat turns past <input type="number" name="foldTokens" min="2000" max="400000" step="1000" aria-describedby="fold-unit"> <span id="fold-unit">tokens</span></label><label>Chat turns kept in full <input type="number" name="keepTurns" min="1" max="100"></label><label>Agent steps per turn <input type="number" name="maxSteps" min="1" max="500"></label><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label></div><output></output></form></section></div></div>
-<section class="chat${taskBoard ? "" : " parallel-active"}"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header class="project-sidebar-heading" id="project-sidebar-heading" hidden><strong id="sidebar-project-title"></strong></header><nav class="project-detail-tabs" id="project-detail-tabs" aria-label="Project sidebar" hidden><button type="button" data-project-detail="chat" aria-pressed="true">Chat</button><button type="button" data-project-detail="decisions" aria-pressed="false">Decisions<small id="project-decision-count" hidden></small></button><button type="button" data-project-detail="documents" aria-pressed="false">Documents</button><button type="button" data-project-detail="code" aria-pressed="false">Repo</button><button type="button" data-project-detail="skills" aria-pressed="false">Skills</button></nav><header><span class="chat-title">${taskBoard ? "Planner" : "Project agent"}</span><select id="workspace-chats" aria-label="Workspace chat" hidden><option value="">Planner</option></select><button type="button" id="new-chat" hidden>${taskBoard ? "New chat" : "New agent"}</button><button type="button" class="chat-usage" id="chat-usage" hidden>Context</button><button type="button" class="chat-usage" id="parallel-context" hidden>Context</button><button type="button" class="chat-usage" id="reset-project-chat" hidden>Reset chat</button><span id="agent-status" class="agent-status" hidden></span><button type="button" id="agent-menu-trigger" class="agent-menu-trigger" aria-label="Agent options" title="Agent options" popovertarget="agent-menu" hidden>···</button><div id="agent-menu" popover><div id="agent-menu-actions"></div></div></header><nav class="agent-tabs" id="agent-tabs" aria-label="Agent chats" hidden></nav><div id="no-project-agent" class="delivery-agent-empty" hidden><p></p><a href="/board/connect" id="project-connect" hidden>Connect AI</a></div><div class="planner-brief"><button class="brief-line" id="dq-wait" type="button" hidden><span class="brief-label">Needs you</span><span data-decision-title></span></button><div class="brief-line" id="chat-now" aria-live="polite"></div><button type="button" class="wake-pause" id="wake-pause" hidden></button></div><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div id="parallel-meta" hidden></div><div class="chat-log" id="parallel-log" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><form class="chat-compose" id="chat-compose"${taskBoard ? "" : " hidden"}><textarea id="chat-text" aria-label="Message the planner" rows="3" maxlength="16000" required placeholder="Message the planner"></textarea><div class="compose-bar"><label id="planner-model" class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><label id="parallel-model-label" class="chip-select" hidden><select id="parallel-model" aria-label="Chat model"><option value="default">Workspace default</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form><section class="project-details" id="project-details" aria-label="Project details" hidden></section></section></div>
+<section id="settings" class="settings-page" hidden><form id="floor-form"><h2>Settings</h2><h3>Provider</h3><div class="set-list" id="settings-provider"></div><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>Fold old chat turns past <input type="number" name="foldTokens" min="2000" max="400000" step="1000" aria-describedby="fold-unit"> <span id="fold-unit">tokens</span></label><label>Fold during a turn at <input type="number" name="foldPercent" min="50" max="99" aria-describedby="fold-percent-unit"> <span id="fold-percent-unit">% of the model's window</span></label><label>Chat turns kept in full <input type="number" name="keepTurns" min="1" max="100"></label><label>Agent steps per turn <input type="number" name="maxSteps" min="1" max="500"></label><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label></div><output></output></form></section></div></div>
+<section class="chat${taskBoard ? "" : " parallel-active"}"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header class="project-sidebar-heading" id="project-sidebar-heading" hidden><strong id="sidebar-project-title"></strong><small id="sidebar-agent-state" hidden></small></header><nav class="project-detail-tabs" id="project-detail-tabs" aria-label="Project sidebar" hidden><button type="button" data-project-detail="chat" aria-pressed="true">Chat</button><button type="button" data-project-detail="decisions" aria-pressed="false">Decisions<small id="project-decision-count" hidden></small></button><button type="button" data-project-detail="documents" aria-pressed="false">Documents</button><button type="button" data-project-detail="code" aria-pressed="false">Repo</button><button type="button" data-project-detail="skills" aria-pressed="false">Skills</button></nav><header><span class="chat-title">${taskBoard ? "Planner" : "Project agent"}</span><select id="workspace-chats" aria-label="Workspace chat" hidden><option value="">Planner</option></select><button type="button" id="new-chat" hidden>${taskBoard ? "New chat" : "New agent"}</button><button type="button" class="chat-usage" id="chat-usage" hidden>Context</button><button type="button" class="chat-usage" id="parallel-context" hidden>Context</button><button type="button" class="chat-usage" id="reset-project-chat" hidden>Reset chat</button><span id="agent-status" class="agent-status" hidden></span><button type="button" id="agent-menu-trigger" class="agent-menu-trigger" aria-label="Agent options" title="Agent options" popovertarget="agent-menu" hidden>···</button><div id="agent-menu" popover><div id="agent-menu-actions"></div></div></header><nav class="agent-tabs" id="agent-tabs" aria-label="Agent chats" hidden></nav><div id="no-project-agent" class="delivery-agent-empty" hidden><p></p><a href="/board/connect" id="project-connect" hidden>Connect AI</a></div><div class="planner-brief"><button class="brief-line" id="dq-wait" type="button" hidden><span class="brief-label">Needs you</span><span data-decision-title></span></button><div class="brief-line" id="chat-now" aria-live="polite"></div><button type="button" class="wake-pause" id="wake-pause" hidden></button></div><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div id="parallel-meta" hidden></div><div class="chat-log" id="parallel-log" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><form class="chat-compose" id="chat-compose"${taskBoard ? "" : " hidden"}><textarea id="chat-text" aria-label="Message the planner" rows="3" maxlength="16000" required placeholder="Message the planner"></textarea><div class="compose-bar"><label id="planner-model" class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><label id="parallel-model-label" class="chip-select" hidden><select id="parallel-model" aria-label="Chat model"><option value="default">Workspace default</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form><section class="project-details" id="project-details" aria-label="Project details" hidden></section></section></div>
 ${DELIVERY_DIALOG}
 <dialog id="app-settings-dialog" aria-label="App settings"><button type="button" data-close aria-label="Close" title="Close">×</button></dialog>
 <dialog id="new-chat-dialog" aria-labelledby="new-chat-title"><form>
@@ -1023,7 +1023,7 @@ function loadSettings() {
   row("fleet", false); row("raysRoot", false); row("codeRoot", false);
   get("/api/board/projects").then(d => { floorForm.elements.fleet.value = d.fleetLimit ?? ""; row("fleet", d.fleetLimit != null); }).catch(() => {});
   // Chat context limits are this workspace's own (owner 6 Dec): tokens, estimated at 4 characters each.
-  get("/api/rays/" + encodeURIComponent(RAY) + "/settings").then(w => { floorForm.elements.foldTokens.value = w.foldTokens; floorForm.elements.keepTurns.value = w.keepTurns; floorForm.elements.maxSteps.value = w.maxSteps; }).catch(() => {});
+  get("/api/rays/" + encodeURIComponent(RAY) + "/settings").then(w => { floorForm.elements.foldTokens.value = w.foldTokens; floorForm.elements.keepTurns.value = w.keepTurns; floorForm.elements.maxSteps.value = w.maxSteps; floorForm.elements.foldPercent.value = w.foldPercent; }).catch(() => {});
   get("/api/board/folders").then(f => { if (!f?.raysRoot) return; floorForm.elements.raysRoot.value = f.raysRoot; floorForm.elements.codeRoot.value = f.codeRoot; row("raysRoot", true); row("codeRoot", true); }).catch(() => {});
   for (const el of floorForm.elements) if (el.name) el.disabled = !P?.editEnabled;
   loadDefaults(); if (!PROVIDERS) checkProviders();
@@ -1037,7 +1037,7 @@ floorForm.addEventListener("change", async (e) => {
   if (!input.reportValidity()) return;
   input.disabled = true; output.textContent = "Saving…";
   try {
-    if (input.name === "foldTokens" || input.name === "keepTurns" || input.name === "maxSteps") await post("/api/rays/" + encodeURIComponent(RAY) + "/settings", { [input.name]: Number(input.value) });
+    if (["foldTokens", "keepTurns", "maxSteps", "foldPercent"].includes(input.name)) await post("/api/rays/" + encodeURIComponent(RAY) + "/settings", { [input.name]: Number(input.value) });
     else if (input.name === "floor") { const floor = Number(input.value); await post(API + "/floor", { floor }); P.floor = floor; }
     else if (input.name === "fleet") await post("/api/board/fleet/jobs", { limit: Number(input.value) });
     else if (input.name === "raysRoot" || input.name === "codeRoot") await post("/api/board/folders", { [input.name]: input.value.trim() });
@@ -1547,7 +1547,7 @@ document.addEventListener("click", (e) => { if (e.target.closest && e.target.clo
 async function harnessContext() {
   const session = { usage: "harness-context" };
   beginPanel(session);
-  pbody.innerHTML = '<article class="pcard planner-context"><h2>What the planner can see</h2><p class="mute">Loading…</p></article>';
+  pbody.innerHTML = '<article class="pcard planner-context"><h2>What the agent can see</h2><p class="mute">Loading…</p></article>';
   showPanel();
   let d;
   try {
@@ -1557,7 +1557,7 @@ async function harnessContext() {
   } catch {}
   if (panelCard !== session) return;
   const box = pbody.querySelector(".planner-context");
-  if (!d) { box.querySelector("p").textContent = "Planner context is unavailable. Reopen it to retry."; return; }
+  if (!d) { box.querySelector("p").textContent = "The agent's context is unavailable. Reopen it to retry."; return; }
   const sources = [
     ["This board", "The project goal, cards, acceptance criteria, and recorded evidence.", "GOALS.md"],
     ["Your input", "New messages and decisions awaiting an answer.", "Next message"],
@@ -1565,11 +1565,11 @@ async function harnessContext() {
     ["Project notes", "The project README, the latest resume note, and the status saved from earlier turns.", "README.md"],
   ].filter(([, , title]) => d.sections.some(section => section.title === title));
   const usage = Number.isSafeInteger(lastUsage?.todayTokens)
-    ? '<p>' + fmtN(lastUsage.todayTokens) + ' tokens across planner turns today (UTC), including cached input.</p>' : "";
+    ? '<p>' + fmtN(lastUsage.todayTokens) + ' tokens across agent turns today (UTC), including cached input.</p>' : "";
   const automation = P?.editEnabled && activity?.state === "idle"
     ? '<button type="button" data-context-automation>' + (activity.paused ? "Resume automatic work" : "Pause automatic work") + '</button><output data-automation-status aria-live="polite"></output>'
     : "";
-  box.innerHTML = '<h2>What the planner can see</h2><p class="mute">A snapshot for its next turn. Open Details on a reply to inspect that past turn.</p>' +
+  box.innerHTML = '<h2>What the agent can see</h2><p class="mute">A snapshot for its next turn. Open Details on a reply to inspect that past turn.</p>' +
     '<dl class="context-summary">' + sources.map(([title, explanation]) =>
       '<div><dt>' + esc(title) + '</dt><dd>' + esc(explanation) + '</dd></div>').join("") + '</dl>' +
     '<section class="context-technical"><h3>Prompt details and usage</h3>' + usage +
@@ -1905,7 +1905,7 @@ function drawNow() {
     detail = linked ? plannerCardLink(linked) : '<a data-worker-chat="' + esc(a.taskId) + '" data-worker-title="' + esc(a.title) +
       '" href="/board/p/' + encodeURIComponent(RAY) + '?worker=' + encodeURIComponent(a.taskId) + '">' + esc(a.title) + '</a>';
   } else if (a?.state === "running" || a?.state === "thinking" || a?.state === "looking") {
-    label = "Planner";
+    label = "Agent";
     detail = "Working";
   } else {
     const work = firstOpenCard();
@@ -1913,7 +1913,7 @@ function drawNow() {
       label = "Open work";
       detail = plannerCardLink(work, work.card.acceptance && !linkedTask(work.card) ? " · Needs verification" : "");
     } else if (a?.paused) {
-      label = "Planner";
+      label = "Agent";
       detail = "Paused";
     }
   }
@@ -2128,7 +2128,7 @@ async function loadModel(post) {
     if (!options.some(([id]) => id === selected)) options.push([selected, selected]);
     modelSel.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
     modelSel.disabled = options.length === 1;
-    modelSel.title = options.length === 1 ? "Only one model is available for this provider" : "Planner model for the next turn";
+    modelSel.title = options.length === 1 ? "Only one model is available for this provider" : "Model for the next turn";
     modelSel.value = selected;
   } catch { modelLoaded = false; setTimeout(ensureModel, 15000); }
 }

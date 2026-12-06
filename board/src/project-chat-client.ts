@@ -210,6 +210,7 @@ function selectWorkspaceChat(id) {
   composerState().text = chatText.value;
   activeChat = id;
   activeChatData = null;
+  drawAgentState(null);
   if (!TASK_BOARD) { agentMenu.hidePopover(); agentMenuActions.replaceChildren(); }
   chatSignature = "";
   parallelRequest++;
@@ -279,6 +280,7 @@ async function loadParallelChat() {
       parallelModel.value = data.model || "default";
     }
     paintComposer();
+    drawAgentState(data);
     const signature = JSON.stringify([data, data.watch?.projects.map(id => deliveryData?.projects.find(project => project.id === id)?.title)]);
     if (signature !== chatSignature) {
       chatSignature = signature;
@@ -291,6 +293,35 @@ async function loadParallelChat() {
       parallelLog.innerHTML = '<p class="mute" role="status">' + esc(error.message) + '</p>';
     }
   }
+}
+// The project agent's state belongs to the project, so it sits in the chat header, never on task cards (owner 7 Dec):
+// idle, working on turn N, or stopped with the reason; then the last finished turn's time, duration and cost.
+const agentStateEl = document.getElementById("sidebar-agent-state");
+function agentClock(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const time = d.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
+  if (d.toDateString() === new Date().toDateString()) return time;
+  const day = d.toLocaleDateString([], { day:"numeric", month:"short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year:"numeric" }) });
+  return d.getFullYear() === new Date().getFullYear() ? day + " " + time : day;
+}
+function agentStateHtml(data) {
+  const turns = data?.turns || [];
+  const last = turns.at(-1), finished = [...turns].reverse().find(turn => turn.answer !== undefined || turn.error);
+  const reason = text => String(text).split(String.fromCharCode(10))[0].slice(0, 90);
+  const state = data.busy ? '<span class="working">Working on turn ' + esc(data.turnCount || turns.length) + '</span>'
+    : data.paused ? '<span class="stopped">Stopped: paused</span>'
+    : last?.error ? '<span class="stopped" title="' + esc(last.error) + '">Stopped: ' + esc(reason(last.error)) + '</span>'
+    : "Idle";
+  const facts = finished ? [agentClock(finished.endedAt || finished.at), Number.isFinite(finished.ms) ? checkDuration(finished.ms) : "",
+    [].concat(finished.usd ?? []).length ? "$" + [].concat(finished.usd).map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : ""].filter(Boolean) : [];
+  return state + (facts.length ? ' · last turn ' + esc(facts.join(" · ")) : "");
+}
+function drawAgentState(data) {
+  if (!agentStateEl) return;
+  const html = TASK_BOARD || !data ? "" : agentStateHtml(data);
+  if (agentStateEl.innerHTML !== html) agentStateEl.innerHTML = html;
+  agentStateEl.hidden = !html;
 }
 function drawParallelChat(data) {
   const nearBottom = parallelLog.scrollHeight - parallelLog.scrollTop - parallelLog.clientHeight < 60;
@@ -350,7 +381,8 @@ function drawParallelChat(data) {
     return '<div class="ex" id="turn-' + esc(turn.id) + '" data-agent-turn="' + esc(turn.id) + '">' + (start ? "" :
       '<div class="turn ' + (turn.source ? "board-event" : "owner") + '"><div class="msg" data-scroll-key="message:owner:' + esc(turn.id) + '">' + incoming + '</div></div>') +
       '<div class="turn session">' + meta + tools +
-      (turn.answer ? '<div class="msg" data-scroll-key="message:reply:' + esc(turn.id) + '">' + chatMd(turn.answer) + '</div>' : "") +
+      foldLines(turn) +
+      (turn.answer ? '<div class="msg" data-scroll-key="message:reply:' + esc(turn.id) + '">' + linkAskedDecisions(chatMd(turn.answer), turn) + '</div>' : "") +
       (turn.error ? '<p class="bad" role="status">' + esc(plainStop(turn.error)) + '</p>' +
         (turn === data.turns.at(-1) && !data.busy && P?.editEnabled ? '<button type="button" class="quiet" data-continue-turn>Continue</button><output class="mute" aria-live="polite"></output>' : "") : "") + '</div></div>';
   }).join("") || '<p class="mute">' + (data.card ? "Tell the chat how you’d like it to work on this card." : "Send a message to start this chat.") + '</p>'));
@@ -358,6 +390,35 @@ function drawParallelChat(data) {
   if (linked && linkedTurnShown !== location.hash) { linkedTurnShown = location.hash; linked.scrollIntoView({ block:"start" }); }
   else if (nearBottom) parallelLog.scrollTop = parallelLog.scrollHeight;
 }
+// Owner 7 Dec: a decision the agent asked in this turn and names in its reply opens when clicked. The ask_decision
+// result says: Asked "<title>" (<id>).
+function linkAskedDecisions(html, turn) {
+  const ends = new Map((turn.events || []).filter(e => e.kind === "end").map(e => [e.id, e]));
+  for (const start of (turn.events || []).filter(e => e.kind === "start" && e.name === "ask_decision")) {
+    const out = String(ends.get(start.id)?.output || "");
+    if (!out.startsWith('Asked "')) continue;
+    const close = out.indexOf('" (', 7), end = out.indexOf(")", close + 3);
+    if (close < 0 || end < 0) continue;
+    const title = out.slice(7, close), id = out.slice(close + 3, end);
+    if (!title || !id || html.includes('data-decision="' + esc(id) + '"')) continue;
+    const link = '<a class="dec" data-decision="' + esc(id) + '" href="?decision=' + encodeURIComponent(id) + '">' + esc(title) + '</a>';
+    // Only the first mention outside a tag; the rest stays plain text.
+    const at = html.indexOf(esc(title));
+    if (at >= 0 && html.lastIndexOf("<", at) <= html.lastIndexOf(">", at)) html = html.slice(0, at) + link + html.slice(at + esc(title).length);
+  }
+  return html;
+}
+// Owner 7 Dec: a fold in the middle of a turn shows as a line in that turn, in plain words.
+function foldLines(turn) {
+  return (turn.events || []).filter(e => e.kind === "start" && e.name === "context_fold" && e.title)
+    .map(e => '<p class="turn-fold">' + esc(e.title) + '</p>').join("");
+}
+parallelLog.addEventListener("click", event => {
+  const link = event.target.closest("a[data-decision]");
+  if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  openDecision(RAY, link.dataset.decision);
+});
 // A copied reference is a link to the message (#turn-<id>); opening it scrolls the chat to that message once.
 let linkedTurnShown = "";
 // Owner 6 Dec: a reply that stopped early says plainly what happened (older turns kept the agent's own wording) and

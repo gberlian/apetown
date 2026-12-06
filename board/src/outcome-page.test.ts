@@ -29,3 +29,29 @@ test("the outcome page comes first, then the live site, then README", () => {
     rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("a project without its own summary page gets the board's starter: title, result, requirements, live site, files", async () => {
+  const { createDeliveryProject } = await import("./delivery-projects.ts");
+  const { addBoardTask } = await import("./board-tasks.ts");
+  const { handleDeliveryProjects } = await import("./delivery-project-routes.ts");
+  const { createNewProject } = await import("./new-project.ts");
+  const { randomUUID } = await import("node:crypto");
+  const { realpathSync } = await import("node:fs");
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "outcome-")));
+  try {
+    const ray = "starter";
+    await createNewProject(root, { name: ray, mission: "Build a page", provider: "codex" }, { testConnection: async () => ({ ok: true, model: "test", detail: "" }) });
+    const project = createDeliveryProject(root, ray, { id: randomUUID(), title: "Clock page", expectations: "Shows the time" });
+    addBoardTask(root, ray, project.id, { id: randomUUID(), text: "Digits are large" });
+    const list = await (await handleDeliveryProjects(new Request("http://127.0.0.1/api/rays/" + ray + "/projects"), root, [ray], false))!.json();
+    const row = list.projects.find((p: { id: string }) => p.id === project.id);
+    assert.equal(row.previews[0].name, OUTCOME_PAGE);
+    assert.equal(row.previewKey, "repo:" + OUTCOME_PAGE);
+    const page = (await handleDeliveryProjects(new Request("http://127.0.0.1/api/rays/" + ray + "/projects/" + project.id + "/preview/.apetown/index.html"), root, [ray], false))!;
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("content-security-policy")!, /script-src 'none'/);
+    const html = await page.text();
+    for (const text of ["<h1>Clock page</h1>", "Shows the time", "Digits are large", "Waiting for a check"]) assert.ok(html.includes(text), text);
+    assert.ok(!/<script/i.test(html));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
