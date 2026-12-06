@@ -45,6 +45,8 @@ export function oneLine(description: string): string {
 }
 
 let folderCache: { dir: string; at: number; list: SkillInfo[] } | null = null;
+/** After a skill is installed, archived or deleted. */
+export function clearSkillCache() { folderCache = null; }
 export function folderSkills(dir = skillsDir()): SkillInfo[] {
   if (folderCache && folderCache.dir === dir && Date.now() - folderCache.at < 60_000) return folderCache.list;
   let list: SkillInfo[] = [];

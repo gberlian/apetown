@@ -1,13 +1,21 @@
 import path from "node:path";
 import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, projectPreviewUrl, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
 import { ChatError, enableDeliveryAgent, getProjectChat, listProjectChats, pauseDeliveryAgent, projectAgentCheckout, queueProjectChat, recordProbe, taskReaction } from "./harness/project-chats.ts";
-import { addDeliverySkill, deliverySkills, enabledSkills, readDeliverySkill, skillRead } from "./harness/skills.ts";
+import { archiveSkill, deleteSkill, deliverySkills, installProjectSkill, projectSkillRows, readDeliverySkill, readInstalledSkill, setProjectSkill } from "./harness/skills.ts";
 import { ask, DecisionError } from "./decisions.ts";
 import { repoRowAsync } from "./repos-tab.ts";
 import { readConfig } from "./harness/provider.ts";
 import { addBoardTask, applyBoardVerdict, boardTask, boardTasks, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
 import { boardQueue, writeBoardCheck } from "./board-validator.ts";
 import { lastTurnChecks } from "./turn-checks.ts";
+
+/** The skills a project's agent had before per-project switches existed: its own chat's selection (else its watchers'). */
+export function skillSeed(root: string, ray: string, project: string): string[] {
+  const chats = listProjectChats(root, ray);
+  const primary = chats.find(chat => chat.projectId === project);
+  const selected = primary ? [primary] : chats.filter(chat => chat.watchedProjects.includes(project));
+  return [...new Set(selected.flatMap(chat => getProjectChat(root, ray, chat.id).watch?.skills ?? []))];
+}
 
 export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|pause|artifacts|tasks|preview|code|skills|decisions)(?:\/(.+))?)?$/;
 
@@ -26,18 +34,12 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       }
       if (id && action === "skills") {
         getBoardProject(root, ray!, id);
-        const local = deliverySkills(root, ray!, id);
-        const chats = listProjectChats(root, ray!);
-        const primary = chats.find(chat => chat.projectId === id);
-        const selected = primary ? [primary] : chats.filter(chat => chat.watchedProjects.includes(id));
-        const names = new Set(selected.flatMap(chat => getProjectChat(root, ray!, chat.id).watch?.skills ?? []));
-        const workspace = path.join(root, ray!);
-        const configured = enabledSkills(workspace).filter(skill => names.has(skill.name) && !local.some(item => item.name === skill.name));
-        if (!artifact) return Response.json({ skills: [...local, ...configured].map(({ name, description }) => ({ name, description })) });
+        // Every installed skill with this project's switch (owner 6 Dec), then the project's own local skills.
+        if (!artifact) return Response.json({ skills: projectSkillRows(root, ray!, id, skillSeed(root, ray!, id)) });
         const name = decodeURIComponent(artifact);
-        return Response.json({ text: configured.some(item => item.name === name)
-          ? skillRead(workspace, name)
-          : readDeliverySkill(root, ray!, id, name) });
+        return Response.json({ text: deliverySkills(root, ray!, id).some(item => item.name === name)
+          ? readDeliverySkill(root, ray!, id, name)
+          : readInstalledSkill(name) });
       }
       if (id && action === "preview" && artifact) {
         let file: string;
@@ -99,7 +101,13 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       getBoardProject(root, ray!, id);
       const body = await req.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
-      if (action === "skills") return Response.json(addDeliverySkill(root, ray!, id, body), { status:201 });
+      if (action === "skills") {
+        const seed = skillSeed(root, ray!, id), name = typeof body.name === "string" ? body.name : "";
+        if (typeof body.on === "boolean") { setProjectSkill(root, ray!, id, name, body.on, seed); return Response.json({ name, on: body.on }); }
+        if (body.archive === true) return Response.json(archiveSkill(root, ray!, id, name));
+        if (body.delete === true) return Response.json(deleteSkill(root, ray!, id, name));
+        return Response.json(installProjectSkill(root, ray!, id, body, seed), { status:201 });
+      }
       const { title, question, choices } = body;
       if (typeof title !== "string" || typeof question !== "string" || typeof choices !== "string") throw new DeliveryError("Enter a title, question, and choices.");
       const options = choices.split(/\r?\n/).map(label => label.trim()).filter(Boolean).map((label, index) => ({ key:"choice-" + (index + 1), label }));

@@ -158,6 +158,19 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-artifacts :is(a,button):hover, .delivery-artifacts :is(a,button):focus-visible { background:var(--hover); }
 .project-records p, .delivery-empty, .delivery-agent-empty { color:var(--mute); }
 .project-records p { margin:0; }
+.skill-rows { display:flex; flex-direction:column; }
+.skill-row { padding:8px 0; }
+.skill-row .t { background:none; border:0; padding:0; color:var(--text); font:inherit; text-align:start; cursor:pointer; }
+.skill-row .t:hover { text-decoration:underline; text-underline-offset:3px; }
+.row-menu { position:relative; flex:none; }
+.row-menu summary { list-style:none; cursor:pointer; padding:0 8px; border:1px solid var(--rule); border-radius:5px; color:var(--soft); line-height:20px; }
+.row-menu summary::-webkit-details-marker { display:none; }
+.row-menu > div { position:absolute; right:0; top:calc(100% + 4px); z-index:5; display:grid; gap:2px; min-width:150px; padding:4px; background:var(--card); border:1px solid var(--rule); border-radius:6px; box-shadow:0 8px 24px var(--shadow); }
+.row-menu > div button { background:none; border:0; padding:6px 8px; border-radius:4px; color:var(--text); font:inherit; text-align:start; cursor:pointer; }
+.row-menu > div button:hover { background:var(--hover); }
+.row-menu > div button[data-confirm] { color:var(--fail); }
+.row-menu output:empty { display:none; }
+.row-menu output { color:var(--fail); font-size:12px; padding:2px 8px; }
 .project-details .records-heading { margin:14px 0 2px; font-size:13px; font-weight:600; color:var(--soft); }
 .project-records .decision-row { display:flex; justify-content:space-between; align-items:baseline; gap:12px; width:100%; padding:10px 4px; text-align:left; cursor:pointer; border:0; border-bottom:1px solid var(--rule); font:inherit; background:transparent; color:var(--text); }
 .project-records .decision-row:hover { background:var(--hover); }

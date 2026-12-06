@@ -6,7 +6,7 @@ import { DecisionService, type InboxItem } from "./decisions.ts";
 import { boardTasks } from "./board-tasks.ts";
 import { docsList } from "./docs-list.ts";
 import { safeUnder } from "./docs-page.ts";
-import { deliverySkills, enabledSkills, skillRead } from "./harness/skills.ts";
+import { enabledSkills, projectSkillRows, projectSkillsOn, readInstalledSkill } from "./harness/skills.ts";
 import { atomicWrite } from "./harness/tasks.ts";
 import { checkoutPath, getProjectChat, listProjectChats, projectChatWatch, queueProjectChat, type ProjectChat } from "./harness/project-chats.ts";
 import { projectNames } from "./projects.ts";
@@ -71,14 +71,17 @@ export function watchedContext(root: string, ray: string, watch: AgentWatch) {
     "## Project " + project.title + " (" + project.id + ")",
     ...(project.purpose ? ["Purpose: " + project.purpose] : []),
     ...project.expectations,
-    ...deliverySkills(root, ray, project.id).map(skill => "- Skill: " + skill.name + " — " + skill.description),
+    // Skills switched on for the project (Skills tab); skill_read opens one.
+    ...projectSkillRows(root, ray, project.id, watch.skills).filter(skill => skill.on).map(skill => "- Skill: " + skill.name + " — " + skill.description.slice(0, 300)),
     ...boardTasks(root, ray, project.id).slice(-24).map(task => "- " + (task.verdict?.exit === 0 ? "Passing" : task.verdict?.exit === 1 ? "Failing" : "Inbox") + " " + task.id + " " + task.text.slice(0, 700)),
     ...listArtifacts(root, ray, project.id).filter(note => note.kind === "note").slice(-6)
       .map(note => "Note: " + note.title + "\n" + note.text.slice(0, 1000)),
   ].join("\n"));
   const docs = watch.documents.map(doc => "## Document " + doc + "\n" + readWatchedDocument(root, ray, doc).slice(0, 3600));
-  const skills = watch.skills.map(name => {
-    try { return "## Skill " + name + "\n" + skillRead(workspace, name).slice(0, 5000); }
+  // A skill the agent's context names is included in full only while it is switched on for one of its projects.
+  const on = new Set(watch.projects.flatMap(project => projectSkillsOn(root, ray, project, watch.skills)));
+  const skills = watch.skills.filter(name => on.has(name)).map(name => {
+    try { return "## Skill " + name + "\n" + readInstalledSkill(name).slice(0, 5000); }
     catch { return "## Skill " + name + "\nUnavailable."; }
   });
   return [board, ...selected, ...docs, ...skills].filter(Boolean).join("\n\n");

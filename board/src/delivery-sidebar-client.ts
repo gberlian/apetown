@@ -182,9 +182,18 @@ function projectCodeHtml(project, repo) {
       '<p class="mute">No commits yet.</p>');
 }
 function projectSkillsHtml(skills) {
-  return projectDetailAction("skill", "Add skill") + (skills?.length ? '<ul class="detail-list">' + skills.map(skill =>
-    '<li class="detail-row"><button type="button" data-project-skill="' + esc(skill.name) + '" title="' + esc(skill.description) + '">' +
-    esc(skill.name) + '</button></li>').join("") + '</ul>' : (P?.editEnabled ? "" : '<p class="mute">No project skills yet.</p>'));
+  // Every installed skill, switched off unless switched on for this project (owner 6 Dec). One switch and one ⋯ menu
+  // (Archive, Delete) per row; the row itself opens the skill. Flipping a switch changes only that switch.
+  const edit = !!P?.editEnabled;
+  return (edit ? projectDetailAction("skill", "Add skill") : "") + '<div class="skill-rows">' + (skills || []).map(skill =>
+    '<div class="lrow sk skill-row" data-skill-row="' + esc(skill.name) + '"><button type="button" class="t" data-project-skill="' + esc(skill.name) + '">' +
+    esc(skill.name) + '<small>' + esc(skill.description) + '</small></button>' +
+    '<input type="checkbox" data-skill-switch="' + esc(skill.name) + '"' + (skill.on ? " checked" : "") + (edit && !skill.local ? "" : " disabled") +
+    ' aria-label="' + esc(skill.name) + ' for this project">' +
+    (edit ? '<details class="row-menu"><summary aria-label="Actions for ' + esc(skill.name) + '">⋯</summary><div>' +
+      '<button type="button" data-skill-archive="' + esc(skill.name) + '">Archive</button>' +
+      '<button type="button" data-skill-delete="' + esc(skill.name) + '">Delete</button><output></output></div></details>' : "") +
+    '</div>').join("") + '</div><p class="bad" id="project-skills-error" role="status"></p>';
 }
 function renderProjectDetails() {
   if (TASK_BOARD) return;
@@ -261,6 +270,7 @@ projectDetails.onclick = e => {
   const project = deliveryData?.projects.find(item => item.id === selectedProject);
   if (!target || !project) return;
   const { projectDecision, projectCreate, projectDocument, openArtifact, projectSkill } = target.dataset;
+  if (target.dataset.skillArchive || target.dataset.skillDelete) { void skillAction(project, target); return; }
   if (projectDecision) void openDecision(RAY, projectDecision);
   else if (projectCreate) openProjectRecordForm(project.id, projectCreate);
   else if (projectDocument) {
@@ -271,6 +281,43 @@ projectDetails.onclick = e => {
   else if (projectSkill) void openProjectText(projectSkill, deliveryUrl + "/" + project.id + "/skills/" + encodeURIComponent(projectSkill), async response => (await response.json()).text);
   else if (target.hasAttribute("data-project-commit")) { e.preventDefault(); openCommitDiff(target); }
 };
+// Skills tab: the cached list is updated with each change and marked as rendered, so nothing redraws or moves.
+function updateSkillCache(project, change) {
+  const key = project + ":skills", data = detailCache.get(key);
+  if (!data?.skills) return;
+  data.skills = change(data.skills);
+  if (projectDetail === "skills" && selectedProject === project) projectDetails.rendered = projectSkillsHtml(data.skills);
+}
+projectDetails.addEventListener("change", async e => {
+  const input = e.target.closest?.("[data-skill-switch]");
+  const project = deliveryData?.projects.find(item => item.id === selectedProject);
+  if (!input || !project) return;
+  const name = input.dataset.skillSwitch, on = input.checked, error = document.getElementById("project-skills-error");
+  input.disabled = true;
+  if (error) error.textContent = "";
+  try {
+    await projectAction(deliveryUrl + "/" + project.id + "/skills", { name, on });
+    updateSkillCache(project.id, list => list.map(skill => skill.name === name ? { ...skill, on } : skill));
+  } catch (failure) {
+    input.checked = !on;
+    if (error) error.textContent = failure.message;
+  } finally { input.disabled = false; }
+});
+async function skillAction(project, button) {
+  const name = button.dataset.skillArchive || button.dataset.skillDelete, remove = !!button.dataset.skillDelete;
+  const output = button.parentElement.querySelector("output");
+  // Delete asks once, in the menu.
+  if (remove && !button.dataset.confirm) { button.dataset.confirm = "1"; button.textContent = "Delete " + name + "?"; return; }
+  button.disabled = true;
+  try {
+    await projectAction(deliveryUrl + "/" + project.id + "/skills", remove ? { name, delete:true } : { name, archive:true });
+    projectDetails.querySelector('[data-skill-row="' + CSS.escape(name) + '"]')?.remove();
+    updateSkillCache(project.id, list => list.filter(skill => skill.name !== name));
+  } catch (failure) {
+    button.disabled = false;
+    if (output) output.textContent = failure.message;
+  }
+}
 const projectRecordForms = {
   note: { title:"Add note", action:"artifacts", fields:[["title","Title",160],["text","Note",16000,5]] },
   decision: { title:"New decision", action:"decisions",

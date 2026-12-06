@@ -12,7 +12,7 @@ import { ensurePort } from "../project-port.ts";
 import { waitUp } from "./service-tools.ts";
 import { atomicWrite } from "./tasks.ts";
 import { readWatchedDocument } from "../agent-watch.ts";
-import { deliverySkills, readDeliverySkill, skillRead } from "./skills.ts";
+import { deliverySkills, projectSkillsOn, readDeliverySkill, readInstalledSkill } from "./skills.ts";
 import { applyBoardVerdict, boardTask, runBoardValidation, saveBoardTask, withTaskCheck } from "../board-tasks.ts";
 import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
@@ -88,8 +88,13 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         if (project && watch.projects.includes(project) && deliverySkills(root, ray, project).some(item => item.name === skill)) {
           return { content: readDeliverySkill(root, ray, project, skill) };
         }
-        if (!watch.skills.includes(skill)) return { content: "This skill is outside your selected context.", isError: true };
-        return { content: skillRead(path.join(root, ray), skill, undefined, call.args.file ? String(call.args.file) : undefined) };
+        // Only skills switched on for the agent's project (Skills tab, owner 6 Dec); a watcher of several projects sees
+        // the skills switched on for any of them.
+        const projects = project ? [project] : watch.projects;
+        if (!projects.some(item => projectSkillsOn(root, ray, item, watch.skills).includes(skill))) {
+          return { content: "Skill " + skill + " is switched off for this project (Skills tab).", isError: true };
+        }
+        return { content: readInstalledSkill(skill, call.args.file ? String(call.args.file) : undefined) };
       }
       if (call.name === "task_info" || call.name === "task_check") {
         const taskId = String(call.args.task ?? "");
