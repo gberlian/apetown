@@ -52,7 +52,17 @@ if (TASK_BOARD) {
   document.getElementById("workspace-services").hidden = true;
 }
 else {
-  sidebarProjectHeading.append(agentStatus, contextButton, agentMenuTrigger, agentMenu);
+  sidebarProjectHeading.append(agentStatus, agentMenuTrigger, agentMenu);
+  // Owner 7 Dec: the agent's state and Context (with its size) sit in a small bar right above the message box, and
+  // stay when another tab is open.
+  const agentBar = document.createElement("div");
+  agentBar.id = "agent-bar";
+  agentBar.className = "agent-bar";
+  const stateEl = document.createElement("small");
+  stateEl.id = "sidebar-agent-state";
+  stateEl.hidden = true;
+  agentBar.append(stateEl, contextButton);
+  compose.before(agentBar);
   agentMenu.append(resetProjectChat);
   agentMenuTrigger.onclick = () => {
     const anchor = agentMenuTrigger.getBoundingClientRect();
@@ -296,7 +306,8 @@ async function loadParallelChat() {
 }
 // The project agent's state belongs to the project, so it sits in the chat header, never on task cards (owner 7 Dec):
 // idle, working on turn N, or stopped with the reason; then the last finished turn's time, duration and cost.
-const agentStateEl = document.getElementById("sidebar-agent-state");
+const agentStateEl = () => document.getElementById("sidebar-agent-state");
+const kTokens = n => n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
 function agentClock(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return "";
@@ -318,10 +329,13 @@ function agentStateHtml(data) {
   return state + (facts.length ? ' · last turn ' + esc(facts.join(" · ")) : "");
 }
 function drawAgentState(data) {
-  if (!agentStateEl) return;
+  const el = agentStateEl();
+  if (!el) return;
   const html = TASK_BOARD || !data ? "" : agentStateHtml(data);
-  if (agentStateEl.innerHTML !== html) agentStateEl.innerHTML = html;
-  agentStateEl.hidden = !html;
+  if (el.innerHTML !== html) el.innerHTML = html;
+  el.hidden = !html;
+  const label = !TASK_BOARD && Number.isFinite(data?.contextTokens) ? "Context · " + kTokens(data.contextTokens) : "Context";
+  if (contextButton.textContent !== label) contextButton.textContent = label;
 }
 function drawParallelChat(data) {
   const nearBottom = parallelLog.scrollHeight - parallelLog.scrollTop - parallelLog.clientHeight < 60;
@@ -438,6 +452,8 @@ parallelLog.addEventListener("click", async event => {
   catch (error) { button.disabled = false; button.textContent = "Continue"; if (out) out.textContent = error.message; }
 });
 function agentEventHtml(turn) {
+  // Owner 7 Dec: a turn cut off by a board restart is continued by itself when the board is back.
+  if (turn.source === "restart") return '<div class="agent-event"><small>Resumed after a board restart</small></div>';
   if (turn.source === "task") {
     const lines = turn.text.split(String.fromCharCode(10));
     const project = lines[1]?.startsWith("Project ID ") ? lines[1].slice(11) : "";

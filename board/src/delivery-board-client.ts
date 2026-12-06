@@ -23,8 +23,9 @@ export const DELIVERY_BOARD_CSS = `
 .inline-brief output { display:block; font-size:14px; }
 .inline-brief output:empty { display:none; }
 .delivery-nav-actions [data-new-delivery] { width:34px; padding:0; font-size:21px; line-height:1; }
-.delivery-layout .chat.has-project-details #parallel-context { display:none !important; }
-.delivery-layout .project-sidebar-heading #parallel-context { margin-inline-start:auto; font-size:14px; }
+.agent-bar { display:flex; align-items:center; gap:10px; min-width:0; padding:4px 14px 0; }
+.agent-bar #parallel-context { margin-inline-start:auto; flex:none; font-size:13px; }
+.delivery-layout .chat.has-project-details .agent-bar { order:99; padding:6px 14px; border-top:1px solid var(--rule); }
 .delivery-artifact-caption { padding:8px 12px; border-bottom:1px solid var(--rule); font-size:14px; color:var(--mute); overflow-wrap:anywhere; display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .delivery-artifact-caption :is(a,button) { flex:none; }
 .delivery-preview [data-document-preview] { cursor:pointer; }
@@ -45,6 +46,9 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-nav-actions button { min-height:32px; white-space:nowrap; }
 .project-sidebar-heading { flex:none; min-width:0; }
 #sidebar-agent-state { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mute); font-size:13px; font-variant-numeric:tabular-nums; }
+/* Owner 7 Dec: commit messages are plain text everywhere; hovering shows the full hash. */
+:is(a[data-project-commit],a[data-verification-commit],a[data-commit]) { text-decoration:none !important; color:inherit; }
+:is(a[data-project-commit],a[data-verification-commit],a[data-commit]):hover { color:var(--text); background:var(--row); }
 .turn-fold { margin:4px 0 6px; color:var(--mute); font-size:13px; }
 #sidebar-agent-state .working { color:var(--busy); } #sidebar-agent-state .stopped { color:var(--hot); }
 .project-sidebar-heading strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--board-control-size); }
@@ -134,7 +138,7 @@ export const DELIVERY_BOARD_CSS = `
 .task-add-error { margin:.35rem 0 0; }
 .task-detail h2 { line-height:1.25; white-space:pre-wrap; overflow-wrap:anywhere; }
 .task-detail .task-detail-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0 18px; }
-aside.panel .pcard.task-detail h2 .inline-value { font:inherit; color:inherit; padding:0; border:0; border-radius:0; background:none; min-height:0; text-align:start; }
+aside.panel .pcard.task-detail h2 .inline-value { font:inherit; color:inherit; height:auto; padding:0; border:0 !important; border-radius:0; background:none !important; min-height:0; text-align:start; }
 .pcard.task-detail h2 .inline-input { font:inherit; }
 .task-details { margin:4px 0 0; color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; }
 .task-needs-detail { margin:12px 0 0; }
@@ -220,7 +224,7 @@ dialog#delivery-dialog { width:min(480px, calc(100vw - 32px)); padding:0; }
 .agent-tabs button[aria-pressed=true] { border-color:var(--rule); background:var(--card); color:var(--text); font-weight:600; }
 .agent-tab-indicator { color:var(--done); margin-right:5px; }
 .agent-tab-paused { color:var(--mute); }
-.agent-event { border:1px solid var(--rule); border-left:2px solid var(--busy); border-radius:6px; background:var(--ink); padding:8px 10px; color:var(--soft); }
+.agent-event { border:1px solid var(--rule); border-radius:6px; background:var(--ink); padding:8px 10px; color:var(--soft); }
 .agent-event small { display:block; color:var(--mute); }
 .agent-event button { display:block; padding:2px 0; border:0; background:none; color:var(--text); font:inherit; text-align:left; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
 .agent-event p { margin:4px 0 0; overflow-wrap:anywhere; }
@@ -900,7 +904,7 @@ function inspectBoardTask(task, reopen = false) {
   const rerun = P?.editEnabled && (verdict || task.error && !task.question) ? '<button type="button" data-rerun-board-task' +
     (task.checking ? " disabled" : "") + '>' + (task.checking ? "Checking…" : verdict ? "Run check" : "Retry") + '</button>' : "";
   const commit = verdict?.agent && verdict.commit ? '<a data-verification-commit href="/board/diff?' +
-    esc(new URLSearchParams({ ray: RAY, hash: verdict.commit, ...(project?.repository ? { project: task.project } : {}) }).toString()) + '">Review commit <code>' +
+    esc(new URLSearchParams({ ray: RAY, hash: verdict.commit, ...(project?.repository ? { project: task.project } : {}) }).toString()) + '" title="' + esc(verdict.commit) + '">Review commit <code>' +
     esc(verdict.commit.slice(0, 8)) + '</code></a>' : "";
   // The check writer could not guess what to measure: its one question and a box for the answer, never a wall of text.
   const needsDetail = task.question && !task.checking ? '<section class="task-needs-detail"><p>' + esc(task.question) + '</p>' +

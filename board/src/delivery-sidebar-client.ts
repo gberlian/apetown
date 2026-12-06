@@ -252,7 +252,7 @@ function projectCodeHtml(project, repo) {
   return facts +
     (repo.error ? '<p class="bad">' + esc(repo.error) + '</p>' : "") +
     (repo.commits.length ? '<ul class="detail-list">' + repo.commits.map(commit =>
-      '<li class="detail-row"><a data-project-commit href="/board/diff?' +
+      '<li class="detail-row"><a data-project-commit title="' + esc(commit.hash) + '" href="/board/diff?' +
       esc(new URLSearchParams({ ray:RAY, project:project.id, hash:commit.hash }).toString()) +
       '">' + esc(commit.subject) + '</a><small title="' + esc(commit.hash) + '">' + esc(shortDate(commit.at)) + '</small></li>').join("") + '</ul>' :
       '<p class="mute">No commits yet.</p>');
