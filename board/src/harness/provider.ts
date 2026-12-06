@@ -7,7 +7,7 @@ import type { ReplyLanguage } from "./reply-language.ts";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-export type HarnessConfig = { provider: "claude" | "codex"; auth: "relay" | "oauth" | "apikey"; model: string; wakeMinutes?: number; replyLanguage?: ReplyLanguage; workflow?: "delivery" };
+export type HarnessConfig = { provider: "claude" | "codex"; auth: "relay" | "oauth" | "apikey"; model: string; wakeMinutes?: number; wakePrecheck?: "on" | "shadow" | "off"; replyLanguage?: ReplyLanguage; workflow?: "delivery" };
 export type Connection = { ok: boolean; model: string; detail: string };
 
 export const RELAY = process.env.HARNESS_RELAY_URL || "";
