@@ -830,7 +830,7 @@ function inspectBoardTask(task, reopen = false) {
     button.disabled = true;
     button.textContent = "Checking…";
     try {
-      const next = await projectAction(deliveryUrl + "/" + task.project + "/tasks/" + task.id, {});
+      const next = await projectAction(deliveryUrl + "/" + task.project + "/tasks/" + task.id, task.verdict ? {} : { prepare:true });
       if (panelCard === session) inspectBoardTask(next, true);
       void loadDeliveryBoard();
     } catch (error) {
