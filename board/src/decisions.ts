@@ -6,6 +6,7 @@ import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFi
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseRpm, linkStepDecision } from "./rpm.ts";
+import { boardProjects } from "./delivery-projects.ts";
 import { projectNames, validName } from "./projects.ts";
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -463,6 +464,8 @@ export function ask(rayDir: string, title: string, question: string, options: De
   const folder = real(rayDir);
   if (!statSync(folder).isDirectory()) issue("rayDir must be a directory");
   const dir = decisionDir(folder, "pending", true);
+  // Every decision belongs to a project (owner 6 Dec): one asked for no project goes to the workspace's first project.
+  if (project === undefined) { try { project = boardProjects(path.dirname(folder), path.basename(folder))[0]?.id; } catch {} }
   const id = fixedId ?? `d-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "")}-${randomBytes(5).toString("hex")}`;
   const decision = validateDecision({ id, title, ...(questions ? {questions} : {question, options, allowNote}), createdAt: new Date().toISOString(),
     ...(deadline ? { deadline } : {}), project });
