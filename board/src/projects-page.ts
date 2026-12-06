@@ -2029,7 +2029,7 @@ function turnTraceHtml(t) {
         capture?.responseOmitted ? "Capture exceeded the size limit or could not be serialized." : "Output was not captured.") + '</div></section>';
   }).join("");
   return '<div class="pcard trace"><h2>Turn details</h2><p class="trace-meta">' +
-    esc([t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms)].filter(Boolean).join(" · ")) + '</p>' +
+    esc([t.model, t.harness === "lean" ? "Lean harness" : "", new Date(t.at).toLocaleTimeString(), spanMs(t.ms)].filter(Boolean).join(" · ")) + '</p>' +
     (native && steps ? '<p class="trace-meta">Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.</p>' : '') +
     (stats.length ? '<dl>' + stats.map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' : '') +
     (native && t.auth === "oauth" && stats.length ? '<p class="mute">ChatGPT sign-in · Actual plan charges are unavailable. The estimate uses published standard and long-context API rates.</p>' : '') +

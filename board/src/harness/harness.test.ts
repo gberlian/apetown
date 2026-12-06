@@ -35,6 +35,7 @@ test("tools stay inside the project and its repos", async () => {
   assert.equal((await call("edit_file", { path: "notes/a.txt", old: "missing", new: "x" })).isError, true);
   assert.ok(((await call("edit_file", { path: "notes/a.txt", old: "hello", new: "bye" })).content).includes("edited"));
   assert.ok(((await call("read_file", { path: "notes/a.txt" })).content).includes("bye"));
+  assert.match((await call("run", { command:"sleep 1", timeout_ms:100 })).content, /exit 124/);
 });
 
 test("commands the harness runs do not inherit its jsx-ai settings", async () => {

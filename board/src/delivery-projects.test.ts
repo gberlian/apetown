@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDeliveryProject, deliveryContext, deliveryProjectFolder, listArtifacts, openArtifact, publishArtifact, readDeliveryPreviews } from "./delivery-projects.ts";
 import { createNewProject } from "./new-project.ts";
-import { checkoutPath, createProjectChat, projectChatContext, resetDeliveryChat } from "./harness/project-chats.ts";
+import { checkoutPath, createProjectChat, projectChatContext, readChatMemory, resetDeliveryChat, setProjectChatHarness, writeChatMemory } from "./harness/project-chats.ts";
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
 import { applyEdit } from "./projects-api.ts";
 import { parseRpm } from "./rpm.ts";
@@ -83,6 +83,18 @@ test("manual projects keep their expectations and delivered snapshots when the p
       method:"POST", body:JSON.stringify({ previewSource:"live" }),
     }), root, [ray], true);
     expect((await projectChatContext(root, ray, id)).system).toContain("Current preview: Live service on port 47758");
+
+    expect(setProjectChatHarness(root, ray, id, true)).toEqual({ harness:"lean" });
+    writeChatMemory(root, ray, id, "The guide uses the main entrance.");
+    const lean = await projectChatContext(root, ray, id);
+    expect(lean.toolList.map(tool => tool.name)).toContain("checkpoint");
+    expect(lean.toolList.map(tool => tool.name)).not.toContain("read_file");
+    expect(lean.raw.messages[0]?.content).toContain("The guide uses the main entrance.");
+    expect(lean.raw.tools.find(tool => tool.name === "run")?.parameters.properties?.timeout_ms?.type).toBe("number");
+    expect(lean.raw.tools.some(tool => tool.name === "task_check")).toBe(true);
+    resetDeliveryChat(root, ray, id);
+    expect(readChatMemory(root, ray, id)).toBe("");
+    expect(setProjectChatHarness(root, ray, id, false)).toEqual({ harness:"standard" });
 
     const response = await handleDeliveryProjects(new Request("http://localhost/api/rays/demo/projects", {
       method: "POST", body: JSON.stringify({ ...brief, id: randomUUID() }),

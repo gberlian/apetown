@@ -25,7 +25,7 @@ export function inspectTurn(root: string, ray: string, t: TurnRecord) {
   return turnDetails(t, captures);
 }
 
-export function turnDetails(t: Omit<TurnRecord, "usage" | "ms" | "reason"> & { usage?: TurnRecord["usage"]; ms?: number }, captures: RuntimeCapture[]) {
+export function modelUsage(t: Pick<TurnRecord, "provider" | "model"> & { usage?: TurnRecord["usage"] }) {
   const u = t.usage;
   const cached = u?.cacheReadTokens ?? 0, written = u?.cacheWriteTokens ?? 0;
   const fresh = t.provider === "codex" ? Math.max(0, (u?.inputTokens ?? 0) - cached - written) : u?.inputTokens ?? 0;
@@ -39,8 +39,14 @@ export function turnDetails(t: Omit<TurnRecord, "usage" | "ms" | "reason"> & { u
       (fresh * 8 + cached * .8 + written * 10 + output * 30) / 1e6]
     : standard.priceKnown ? [standard.price] : null;
   return {
-    at: t.at, ms: t.ms, provider: t.provider, model: t.model, auth: t.auth,
     input: u ? { fresh, cached, written, total: fresh + cached + written } : null, output: u ? output : null, reasoning: u?.thinkingTokens, estimate,
+  };
+}
+
+export function turnDetails(t: Omit<TurnRecord, "usage" | "ms" | "reason"> & { usage?: TurnRecord["usage"]; ms?: number }, captures: RuntimeCapture[]) {
+  return {
+    at: t.at, ms: t.ms, provider: t.provider, model: t.model, auth: t.auth,
+    ...modelUsage(t),
     inputMessage: t.message, reply: t.answer, error: t.error,
     modelResponseBoundaries: t.provider === "claude",
     steps: (t.steps ?? []).map((step, i) => ({ ...step, capture: captures[i] ?? null })),

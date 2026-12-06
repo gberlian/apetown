@@ -292,7 +292,9 @@ function drawParallelChat(data) {
   const automatic = watched ? '<button type="button" data-watch-pause>' + (data.paused ? "Resume automatic work" : "Pause automatic work") + '</button>' :
     data.projectId && deliveryData?.connected ? '<button type="button" data-enable-project-agent>Enable automatic work</button>' : "";
   if (!TASK_BOARD) {
-    const actions = (P?.editEnabled ? automatic : "") + review;
+    const harness = P?.editEnabled && watch ? '<button type="button" data-chat-harness' + (data.busy ? ' disabled' : '') + '>' +
+      (data.harness === "lean" ? "Use standard harness" : "Use Lean harness") + '</button>' : "";
+    const actions = (P?.editEnabled ? automatic : "") + harness + review;
     if (agentMenuActions.innerHTML !== actions) agentMenuActions.innerHTML = actions;
   }
   const metadata = brief + (watch?.role && watch.role.toLowerCase() !== data.title.toLowerCase() ? '<strong>' + esc(watch.role) + '</strong>' : "") +
@@ -436,12 +438,13 @@ contextButton.onclick = () => {
     const history = data.history.map(m => (m.role === "user" ? "You" : "Chat") + ": " + m.content).join(String.fromCharCode(10,10));
     const tools = data.toolList.map(tool => tool.name + " · " + tool.description).join(String.fromCharCode(10));
     const raw = JSON.stringify(data.raw, null, 2);
-    pbody.innerHTML = '<div class="pcard trace"><h2>Chat context</h2><p class="trace-meta">' + esc(data.model) + '</p>' +
+    pbody.innerHTML = '<div class="pcard trace"><h2>Chat context</h2><p class="trace-meta">' + esc(data.model + (data.harness === "lean" ? " · Lean harness" : "")) + '</p>' +
       '<div class="watch-switcher" role="group" aria-label="Context display">' +
       '<button type="button" data-context-mode="overview" aria-pressed="true">Overview</button>' +
       '<button type="button" data-context-mode="raw" aria-pressed="false">Raw context</button></div>' +
       '<div data-context-view="overview">' +
       tracePayload("Instructions", data.system) + tracePayload("Tools (" + data.toolList.length + ")", tools) +
+      (data.memory ? tracePayload("Working memory", data.memory) : "") +
       tracePayload("Conversation (" + data.history.length + " messages)", history || null, "The chat is empty.") + '</div>' +
       '<div data-context-view="raw" hidden><p class="trace-meta">Current context assembled for the chat. Open a message timestamp to see that turn’s recorded requests.</p>' +
       tracePayload("JSON", raw) + '<button class="trace-copy" type="button" data-copy-context>Copy JSON</button></div>' +
@@ -616,6 +619,14 @@ async function sendFirstProjectMessage(project, text, state) {
   void loadDeliveryBoard();
 }
 function projectAgentAction(e) {
+  const harness = e.target.closest("[data-chat-harness]");
+  if (harness && activeChatData) {
+    harness.disabled = true;
+    void projectAction(thisChatUrl(activeChat) + "/harness", { lean:activeChatData.harness !== "lean" })
+      .then(() => { agentMenu.hidePopover(); return loadParallelChat(); })
+      .catch(error => { harness.disabled = false; harness.textContent = error.message; });
+    return;
+  }
   const enable = e.target.closest("[data-enable-project-agent]");
   if (enable) {
     const project = deliveryData?.projects.find(item => item.id === activeChatData?.projectId);

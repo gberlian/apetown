@@ -14,11 +14,12 @@ export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Card = { project: string; result: string; title: string; acceptance?: string };
 export type ProjectChat = {
   id: string; title: string; createdAt: string; branch: string; base: string; card?: Card; model?: string;
-  projectId?: string; paused?: boolean; started?: boolean; watch?: AgentWatch;
+  projectId?: string; paused?: boolean; started?: boolean; watch?: AgentWatch; harness?: "lean";
 };
 type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; endedAt?: string; source?: "task" | "document" | "decision"; project?: string };
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
   ms?: number; usage?: TurnRecord["usage"];
+  harness?: ProjectChat["harness"];
   toolExecution?: "inside-codex-turn" | "after-runtime-response";
   steps: { index: number; ms?: number; responseText?: string; capture: RuntimeCapture }[];
 };
@@ -54,6 +55,7 @@ export const checkoutPath = (root: string, ray: string, id: string) => path.join
 const turnFile = (dir: string, id: string) => path.join(dir, "turns", id + ".json");
 const eventFile = (dir: string, id: string) => path.join(dir, "turns", id + ".jsonl");
 const traceFile = (dir: string, id: string) => path.join(dir, "turns", id + ".trace.json");
+const memoryFile = (root: string, ray: string, id: string) => path.join(directory(root, ray, id), "working-memory.json");
 function read<T>(file: string): T | undefined {
   try { return JSON.parse(readFileSync(file, "utf8")); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -160,6 +162,27 @@ export function updateProjectChatModel(root: string, ray: string, id: string, mo
   return { model };
 }
 
+export function setProjectChatHarness(root: string, ray: string, id: string, lean: boolean) {
+  const chat = getProjectChat(root, ray, id);
+  if (!projectChatWatch(chat)) throw new ChatError("Lean harness is available on project and watching chats.");
+  const dir = directory(root, ray, id);
+  if (getTurns(dir).some(busy)) throw new ChatError("Wait for the current reply before changing the harness.", 409);
+  chat.harness = lean ? "lean" : undefined;
+  save(path.join(dir, "chat.json"), chat);
+  return { harness:chat.harness ?? "standard" };
+}
+
+export function readChatMemory(root: string, ray: string, id: string) {
+  return read<{ text: string }>(memoryFile(root, ray, id))?.text ?? "";
+}
+
+export function writeChatMemory(root: string, ray: string, id: string, value: unknown) {
+  if (typeof value !== "string" || value.length > 12000 || value.includes("\0")) throw new ChatError("Write up to 12,000 characters of memory.");
+  const text = value.trim();
+  save(memoryFile(root, ray, id), { text });
+  return text;
+}
+
 const enabling = new Map<string, Promise<ProjectChat>>();
 export function enableDeliveryAgent(root: string, ray: string, project: DeliveryProject, attach = false) {
   const dir = directory(root, ray, project.id);
@@ -210,6 +233,7 @@ export function resetDeliveryChat(root: string, ray: string, id: string) {
   const turns = path.join(dir, "turns");
   if (entries(turns).length) renameSync(turns, path.join(dir, "history-" + randomUUID()));
   mkdirSync(turns, { recursive: true });
+  rmSync(memoryFile(root, ray, id), { force:true });
   return { ok: true };
 }
 export function pauseWatcher(root: string, ray: string, id: string, paused: boolean) {
@@ -301,8 +325,9 @@ export async function projectChatContext(root: string, ray: string, id: string) 
   const { system, toolList, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, project);
   const turns = getTurns(directory(root, ray, id));
   const history = turnHistory(turns);
-  const raw = { model:cfg.model, ...extract(projectChatRequest(system, tools, history)) };
-  return { model:cfg.model, system, toolList, history, raw, busy:busy(turns.at(-1)) };
+  const memory = chat.harness === "lean" ? readChatMemory(root, ray, id) : "";
+  const raw = { model:cfg.model, ...extract(projectChatRequest(system, tools, history, memory)) };
+  return { model:cfg.model, harness:chat.harness, system, toolList, history, memory, raw, busy:busy(turns.at(-1)) };
 }
 
 export function projectChatTurnDetails(root: string, ray: string, id: string, turnId: string) {
@@ -329,7 +354,7 @@ export function projectChatTurnDetails(root: string, ray: string, id: string, tu
   const details = turnDetails({ at: turn.at, model: trace?.model ?? turn.model ?? "", provider: trace?.provider ?? "", auth: trace?.auth,
     ms: trace?.ms, usage: trace?.usage, message: turn.text, answer: turn.answer ?? "", error: turn.error,
     steps: recorded.map(step => ({ ...step, ms: step.ms ?? 0 })) }, recorded.map(step => step.capture));
-  return { ...details, toolExecution:trace?.toolExecution, busy:busy(turn) };
+  return { ...details, harness:trace?.harness, toolExecution:trace?.toolExecution, busy:busy(turn) };
 }
 
 /** scripts/verify-chat.ts sends a probe through the real page ("verify-chat probe <time> <6 hex>"). It travels the
