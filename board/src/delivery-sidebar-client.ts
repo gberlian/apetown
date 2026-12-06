@@ -59,6 +59,12 @@ async function inspectArtifact(id) {
 function projectDecisions(project) {
   return (P?.decisionInbox || []).filter(item => (item.decision?.project || item.card?.result) === project.id);
 }
+// Questions asked for the whole workspace (or for a project that is gone) show at the top of every project's Decisions
+// (owner 6 Dec: 53 waited in the coordinator workspace and no project showed them).
+function workspaceDecisions() {
+  const ids = new Set((deliveryData?.projects || []).map(item => item.id));
+  return (P?.decisionInbox || []).filter(item => !ids.has(item.decision?.project || item.card?.result));
+}
 function projectDecisionsHtml(project) {
   const choice = item => {
     if (decisionOpen(item)) return "Needs your answer";
@@ -69,12 +75,15 @@ function projectDecisionsHtml(project) {
       return question.options?.find(option => option.key === value?.key)?.label || value?.note;
     }).filter(Boolean).join(" · ") : answer?.note) || "Answered";
   };
-  const rows = projectDecisions(project).sort((a,b) => Number(decisionOpen(b)) - Number(decisionOpen(a))).map(item =>
+  const rowsOf = list => list.sort((a,b) => Number(decisionOpen(b)) - Number(decisionOpen(a))).map(item =>
     '<button type="button" class="decision-row" data-project-decision="' + esc(item.id) + '">' +
     '<span class="decision-title">' + esc(item.decision?.title || "Unavailable decision") + '</span><span class="decision-choice"' +
     (decisionOpen(item) ? ' data-pending' : '') + '>' + esc(choice(item)) + '</span></button>').join("");
+  const workspace = rowsOf(workspaceDecisions()), rows = rowsOf(projectDecisions(project));
   return projectDetailAction("decision", "New decision") +
-    (rows ? '<div class="project-records">' + rows + '</div>' : (P?.editEnabled ? "" : '<p class="mute">No decisions yet.</p>'));
+    (workspace ? '<h3 class="records-heading">Workspace</h3><div class="project-records">' + workspace + '</div>' : "") +
+    (rows ? (workspace ? '<h3 class="records-heading">' + esc(project.title) + '</h3>' : "") + '<div class="project-records">' + rows + '</div>' :
+      (P?.editEnabled || workspace ? "" : '<p class="mute">No decisions yet.</p>'));
 }
 function projectDocuments(project) {
   const documents = previewOptions(project).filter(file => /\\.(md|txt|csv)$/i.test(file.name) && !file.repeat);
@@ -185,7 +194,7 @@ function renderProjectDetails() {
   document.getElementById("sidebar-project-title").textContent = project?.title || "";
   if (project) detailTabs.setAttribute("aria-label", project.title + " sidebar");
   const count = document.getElementById("project-decision-count");
-  const pending = project ? projectDecisions(project).filter(decisionOpen).length : 0;
+  const pending = project ? projectDecisions(project).concat(workspaceDecisions()).filter(decisionOpen).length : 0;
   count.textContent = pending || "";
   count.hidden = !pending;
   for (const button of detailTabs.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.projectDetail === projectDetail));

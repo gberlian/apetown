@@ -2494,9 +2494,12 @@ function renderLibrary() {
   if (showDocs && DOCS.error) return update('<p class="err">' + esc(DOCS.error) + '</p>');
   const results = P.results || [];
   const groups = !showDocs && !TASK_BOARD
-    ? [...(deliveryData?.projects || results), { id: "workspace", title: "Workspace decisions" }]
+    ? [{ id: "workspace", title: "Workspace decisions" }, ...(deliveryData?.projects || results)]
     : results.length ? results : [{ id: "workspace", title: "" }];
   const primary = groups[0].id;
+  // Workspace questions, and questions of a project that is gone, sit in the first group (owner 6 Dec).
+  const groupIds = new Set(groups.map(g => String(g.id)));
+  const ownerOf = (x) => { const id = String(x.decision?.project || decisionOwners.get(x.id) || (TASK_BOARD ? primary : "workspace")); return groupIds.has(id) ? id : TASK_BOARD ? String(primary) : "workspace"; };
   const docOwners = new Map(), decisionOwners = new Map();
   for (const result of results) for (const card of result.cards) {
     for (const proof of card.proofLinks || []) {
@@ -2511,7 +2514,7 @@ function renderLibrary() {
   const content = groups.map(({ id, title }) => {
     const rows = showDocs
       ? docsRows(docs.filter(x => (docOwners.get(x.path) ?? primary) === id))
-      : decisionRows(String(id), decisions.filter(x => (x.decision?.project || decisionOwners.get(x.id) || (TASK_BOARD ? primary : "workspace")) === id),
+      : decisionRows(String(id), decisions.filter(x => ownerOf(x) === String(id)),
         id === (TASK_BOARD ? primary : "workspace") ? records : []);
     if (!rows) return "";
     return '<section class="library-group">' + (title ? '<h2>' + esc(title) + '</h2>' : '') +

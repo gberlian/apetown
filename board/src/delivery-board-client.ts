@@ -158,6 +158,7 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-artifacts :is(a,button):hover, .delivery-artifacts :is(a,button):focus-visible { background:var(--hover); }
 .project-records p, .delivery-empty, .delivery-agent-empty { color:var(--mute); }
 .project-records p { margin:0; }
+.project-details .records-heading { margin:14px 0 2px; font-size:13px; font-weight:600; color:var(--soft); }
 .project-records .decision-row { display:flex; justify-content:space-between; align-items:baseline; gap:12px; width:100%; padding:10px 4px; text-align:left; cursor:pointer; border:0; border-bottom:1px solid var(--rule); font:inherit; background:transparent; color:var(--text); }
 .project-records .decision-row:hover { background:var(--hover); }
 .project-records .decision-choice[data-pending] { color:var(--busy); }
