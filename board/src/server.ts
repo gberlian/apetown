@@ -34,6 +34,8 @@ import { catalog, handleRolesApi } from './harness/roles-api.ts';
 import { handleServicesApi } from './services-api.ts';
 import { activeServices, startServiceManager } from './services.ts';
 import { handleDocsList } from './docs-list.ts';
+import { handleDocSources } from './doc-embeds.ts';
+import { readSettings, DEFAULTS } from './settings.ts';
 import { startJobScanStore } from './jobs-cache-store.ts';
 const markdownModule = readFileSync(new URL(import.meta.resolve("markdown-it/browser")));
 const s=settings();
@@ -134,6 +136,8 @@ const server=createServer(async(req,res)=>{
       r=(await handleServicesApi(await request(req),s.root,activeServices(),owner))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/docs$/.test(p)) {
       r=handleDocsList(await request(req),s.root)??new Response('not found',{status:404});
+    } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source)$/.test(p)) {
+      r=(await handleDocSources(await request(req),{rays:s.root,code:readSettings()?.codeRoot??DEFAULTS.codeRoot},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))))??new Response('not found',{status:404});
     } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services|docs|decisions|settings)$/.test(p)||p==='/api/board/projects'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
       const q=await request(req);
       // Board and project data answer at once from the last built answer (kept on disk) and are rebuilt in the background.

@@ -1,0 +1,62 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { handleDocSources, readSource, resolveEmbed, saveSource, sourceRef } from "./doc-embeds.ts";
+
+// Owner 6 Dec: an embed in a board document shows the live text of its source (a heading's section, a phrase's
+// paragraph, a line range) and opens the source; Markdown documents can be edited and saved.
+function fixture() {
+  const base = mkdtempSync(path.join(tmpdir(), "doc-embeds-")), rays = path.join(base, "rays"), code = path.join(base, "code");
+  mkdirSync(path.join(rays, "ws", "docs"), { recursive: true });
+  mkdirSync(path.join(rays, "ws", ".board"), { recursive: true });
+  mkdirSync(path.join(code, "repo", "src"), { recursive: true });
+  writeFileSync(path.join(rays, "ws", "docs", "decision.md"), "# The decision\n\n## Why\n\nBecause tokens are billed.\n\n## Next\n\nShip it. Ask only for money.\n");
+  writeFileSync(path.join(rays, "ws", "docs", "note.md"), "# Note\n\n![[decision.md#Why]]\n");
+  writeFileSync(path.join(code, "repo", "src", "a.ts"), "line 1\nline 2\nline 3\nline 4\n");
+  writeFileSync(path.join(rays, "ws", ".board", "secret.md"), "no");
+  return { base, roots: { rays, code } };
+}
+
+test("embeds resolve a heading, a phrase and a line range to the source's current text", () => {
+  const { base, roots } = fixture();
+  try {
+    const from = "rays:ws/docs/note.md";
+    const heading = resolveEmbed(roots, "ws", from, "decision.md#Why") as any;
+    assert.equal(heading.source, "rays:ws/docs/decision.md");
+    assert.match(heading.text, /Because tokens are billed/);
+    assert.doesNotMatch(heading.text, /Ship it/);
+    assert.equal(heading.title, "The decision");
+    assert.equal(heading.kind, "md");
+    assert.match((resolveEmbed(roots, "ws", from, 'decision#"Ask only for money"') as any).text, /Ship it/);
+    const lines = resolveEmbed(roots, "ws", from, "../../../code/repo/src/a.ts#L2-L3") as any;
+    assert.deepEqual([lines.source, lines.text, lines.label, lines.kind, lines.start], ["code:repo/src/a.ts", "line 2\nline 3", "L2-L3", "code", 2]);
+    // Live: a changed source shows its new text at once.
+    writeFileSync(path.join(roots.rays, "ws", "docs", "decision.md"), "# The decision\n\n## Why\n\nBecause tokens cost money.\n");
+    assert.match((resolveEmbed(roots, "ws", from, "decision.md#Why") as any).text, /cost money/);
+    assert.match((resolveEmbed(roots, "ws", from, "missing.md#Why") as any).error, /not found/);
+    assert.match((resolveEmbed(roots, "ws", from, "decision.md#Nowhere") as any).error, /Nowhere|heading/i);
+    // Dot folders stay closed.
+    assert.match((resolveEmbed(roots, "ws", from, "../.board/secret.md") as any).error, /not found/);
+    assert.equal(sourceRef(roots, path.join(roots.code, "repo", "src", "a.ts")), "code:repo/src/a.ts");
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test("a document opens as text and saves back to its file; only Markdown and text are editable", async () => {
+  const { base, roots } = fixture();
+  try {
+    assert.equal(readSource(roots, "ws", "rays:ws/docs/decision.md").title, "The decision");
+    saveSource(roots, "ws", "rays:ws/docs/note.md", "# Note\n\nEdited.\n");
+    assert.equal(readFileSync(path.join(roots.rays, "ws", "docs", "note.md"), "utf8"), "# Note\n\nEdited.\n");
+    assert.throws(() => saveSource(roots, "ws", "code:repo/src/a.ts", "x"), /Markdown/);
+    assert.throws(() => readSource(roots, "ws", "rays:ws/.board/secret.md"), /outside/);
+    assert.throws(() => readSource(roots, "ws", "rays:../etc/passwd"), /outside|not found/);
+    const post = (trusted: boolean) => handleDocSources(new Request("http://localhost/api/rays/ws/source", {
+      method: "POST", body: JSON.stringify({ ref: "rays:ws/docs/note.md", text: "# Note\n\nAgain.\n" }) }), roots, ["ws"], trusted);
+    assert.equal((await post(false))!.status, 403);
+    assert.equal((await (await post(true))!.json()).text, "# Note\n\nAgain.\n");
+    const embed = await handleDocSources(new Request("http://localhost/api/rays/ws/embed?" + new URLSearchParams({ from: "rays:ws/docs/note.md", ref: "decision.md#Why" })), roots, ["ws"], false);
+    assert.match((await embed!.json()).text, /Because tokens/);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});

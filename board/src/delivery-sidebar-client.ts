@@ -164,10 +164,89 @@ async function openSidebarDocument(doc) {
   try {
     const { text, parts } = await readSidebarDocument(doc);
     if (panelCard !== session) return;
+    const project = deliveryData?.projects.find(item => item.id === selectedProject);
+    // The document's source reference: embeds resolve relative to it, and Edit saves to it.
+    const ref = parts ? (parts.length === 1 && parts[0].rel ? "rays:" + parts[0].rel : "")
+      : doc.key.startsWith("note:") ? "" : project?.repository && doc.name ? "repo:" + project.id + "/" + doc.name : "";
     if (parts) {
       area.replaceChildren();
       await renderBoardDocument(area, parts, RAY);
-    } else await renderProjectMarkdown(area, text);
+    } else await renderProjectMarkdown(area, text, ref || "rays:" + RAY + "/note.md");
+    if (ref && /\\.(md|markdown|txt)$/i.test(ref)) addDocumentEdit(session, ref, () => openSidebarDocument(doc));
+  } catch (error) { if (panelCard === session) area.textContent = error.message; }
+}
+// Documents have an Edit and Save mode (owner 6 Dec): Edit swaps the reader for the document's own text, Save writes it
+// back to its file and shows the document again.
+function addDocumentEdit(session, ref, reopen) {
+  if (!P?.editEnabled || panelCard !== session) return;
+  const card = pbody.querySelector(".pcard");
+  const actions = document.createElement("div");
+  actions.className = "task-detail-actions document-actions";
+  actions.innerHTML = '<button type="button" class="quiet" data-edit-document>Edit</button>';
+  card.append(actions);
+  actions.querySelector("button").onclick = async () => {
+    const area = card.querySelector(".board-document");
+    try {
+      const response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/source?" + new URLSearchParams({ ref }), { cache:"no-store" });
+      const source = await response.json();
+      if (!response.ok) throw Error(source.error || "Could not open the document for editing.");
+      if (panelCard !== session) return;
+      session.editing = true;
+      const form = document.createElement("form");
+      form.className = "task-edit document-edit";
+      form.innerHTML = '<textarea name="text" rows="24" spellcheck="true" aria-label="Document text" class="check-editor"></textarea>' +
+        '<div class="task-detail-actions"><button type="submit">Save</button><button type="button" class="quiet" data-cancel>Cancel</button></div><output class="bad" role="status"></output>';
+      form.elements.text.value = source.text;
+      area.replaceWith(form);
+      actions.remove();
+      form.elements.text.focus();
+      form.querySelector("[data-cancel]").onclick = () => { session.editing = false; reopen(); };
+      form.onsubmit = async e => {
+        e.preventDefault();
+        for (const control of form.elements) control.disabled = true;
+        try {
+          await projectAction("/api/rays/" + encodeURIComponent(RAY) + "/source", { ref, text:form.elements.text.value });
+          session.editing = false;
+          documentPreviews.clear();
+          if (panelCard === session) reopen();
+        } catch (error) {
+          form.querySelector("output").textContent = error.message;
+          for (const control of form.elements) control.disabled = false;
+        }
+      };
+    } catch (error) { card.querySelector(".board-document").prepend(Object.assign(document.createElement("p"), { className:"bad", textContent:error.message })); }
+  };
+}
+// A click on an embed opens its source in the same reader, at the quoted lines.
+async function openSourceInPanel(source, start) {
+  const session = { source };
+  beginPanel(session);
+  panel.classList.add("wide");
+  pbody.innerHTML = '<div class="pcard"><h2>' + esc(source.replace(/^\\w+:/, "").split("/").at(-1)) + '</h2><div class="board-document">Loading…</div></div>';
+  showPanel();
+  const area = pbody.querySelector(".board-document");
+  try {
+    const response = await fetch("/api/rays/" + encodeURIComponent(RAY) + "/source?" + new URLSearchParams({ ref:source }), { cache:"no-store" });
+    const doc = await response.json();
+    if (!response.ok) throw Error(doc.error || "Could not open the source.");
+    if (panelCard !== session) return;
+    pbody.querySelector("h2").textContent = doc.title;
+    if (/\\.(md|markdown)$/i.test(source)) await renderProjectMarkdown(area, doc.text, source);
+    else {
+      const pre = document.createElement("pre");
+      pre.className = "source-lines";
+      doc.text.split(String.fromCharCode(10)).forEach((line, i) => {
+        const row = document.createElement("span");
+        row.dataset.line = i + 1;
+        row.textContent = line + String.fromCharCode(10);
+        pre.append(row);
+      });
+      area.replaceChildren(pre);
+    }
+    const line = Number(start);
+    const target = line > 1 && area.querySelector('[data-line="' + line + '"]');
+    if (target) { target.classList.add("hit"); target.scrollIntoView({ block:"center" }); }
+    if (/\\.(md|markdown|txt)$/i.test(source)) addDocumentEdit(session, source, () => openSourceInPanel(source, start));
   } catch (error) { if (panelCard === session) area.textContent = error.message; }
 }
 function projectCodeHtml(project, repo) {

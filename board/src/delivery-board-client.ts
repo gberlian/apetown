@@ -408,11 +408,14 @@ function previewHtml(preview, project) {
       image ? '<img alt="' + label + '" src="' + href + '">' :
       '<div class="preview-document board-document" data-document-preview data-document-src="' + href + '" tabindex="0" aria-label="' + label + '">Loading preview…</div>') + '</section>';
 }
-async function renderProjectMarkdown(element, text) {
+async function renderProjectMarkdown(element, text, from) {
   try {
     const { default: MarkdownIt } = await import("/board/vendor/markdown-it.js");
+    const md = new MarkdownIt({ html:false, linkify:true });
     // Raw HTML stays off; a line that is only an HTML tag (a README's centred logo) is dropped instead of shown as text.
-    element.innerHTML = new MarkdownIt({ html:false, linkify:true }).render(text.replace(/^[ \\t]*<\\/?[a-z][^>]*>[ \\t]*$/gim, ""));
+    element.innerHTML = md.render(text.replace(/^[ \\t]*<\\/?[a-z][^>]*>[ \\t]*$/gim, ""));
+    // Embeds show their source's live text; from names the document they are relative to.
+    if (from) await renderEmbeds(element, from, RAY, md);
   } catch { element.textContent = text; }
 }
 async function loadPreviewDocument(preview = rpm.querySelector("[data-document-preview]")) {
