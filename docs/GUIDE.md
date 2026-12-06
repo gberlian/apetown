@@ -215,6 +215,10 @@ A Result is one measurable sentence; its Check is a command that measures it. Th
 
 Exactly one card is marked `[~]` while work remains, so another agent or the next session knows what is being worked on. A blocked question goes to the decision inbox with the options and what the owner needs to see. Work on another useful unblocked card if one exists; leave an honest waiting state if nothing remains. The original question sat answered for over an hour because the session had not read the answer. The replay reads it before finishing. It cannot silently select a destination or leave a requested publication half done. Once the three musts have proof and the five checks pass, stop adding refinements. Tick the completed work, archive the Result and get the next Result from the owner. The current board counts done cards; the archive preserves the completed outcome after you replace its plan.
 
+### Working in a project
+
+The pages in [guide/](guide/README.md) describe the board's project features one by one: [the context file and the agent's notes](guide/context-file.md), [folding old turns](guide/folding.md), [checks after a turn](guide/checks-after-a-turn.md), [skills](guide/skills.md), [documents and embeds](guide/documents.md), [decisions](guide/decisions.md), [projects and repositories](guide/projects-and-repositories.md) and [the project summary page](guide/summary-page.md).
+
 ## 6. When it goes wrong
 
 These are the original recorded milestones on 26 November 2026, in the owner's local time. The precise times are historical, not durations to expect on your computer.

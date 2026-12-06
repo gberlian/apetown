@@ -1,0 +1,26 @@
+# Decisions
+
+A decision is a question only you can answer, asked on the board instead of guessed. Every decision belongs to one project.
+
+## What a decision holds
+
+- A title and the question, with its context.
+- One to nine options. Each option can carry a short detail and up to twelve pictures.
+- Room for a note, unless the question turns it off.
+- Optionally several questions in one decision, some of them with a free-text answer, and a deadline.
+
+Each decision is a JSON file in the workspace's `decisions` folder: `pending` while it waits, `answered` once you answer. Your answer is written into the same folder.
+
+## Who asks
+
+The project's agent asks with its `ask_decision` tool, for the project it is working on, and names the decision by its title in the chat. You can also add a decision yourself from the project's **Decisions** tab, to record a choice you made elsewhere so the agent sees it.
+
+## Answering
+
+Open the project's **Decisions** tab; the number beside the tab counts open questions. Pick an option and add a note if the reason matters. **Dismiss** records that none of the options apply; the agent then drops the question or asks a better one.
+
+When you answer, the project's agent gets a turn of its own (reactions are on by default) that names the decision, and it reads your answer with `decision_answer_read`. The answer stays in the files, so a later turn or a fresh chat can read it too.
+
+## Changing your mind
+
+An answer is kept as it was given. To change course, tell the agent in chat or add a new decision; the old answer stays in the history.
