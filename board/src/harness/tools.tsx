@@ -205,10 +205,11 @@ export function HarnessTools() {
         <param name="name" type="string" required>Skill name</param>
         <param name="file" type="string">A file of the skill, as listed (default SKILL.md)</param>
       </tool>
-      <tool name="run" description="Run a shell command (bash) in the project folder or one of its repos, e.g. a goal's check, tests, git status/add/commit, grep. Timeout 120 s; returns exit code and the output tail.">
+      <tool name="run" description="Run bash from the selected checkout or an allowed directory. Returns the exit code and output tail.">
         <param name="description" type="string" required>{DESCRIBE}</param>
         <param name="command" type="string" required>The command line</param>
         <param name="cwd" type="string">Working folder (default: the project folder)</param>
+        <param name="timeout_ms" type="number">Command timeout in milliseconds. Defaults to 120000, with a maximum of 600000 and the enclosing turn deadline.</param>
       </tool>
     </>
   );

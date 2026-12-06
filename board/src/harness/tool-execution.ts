@@ -43,11 +43,11 @@ export class Confined {
   }
 }
 
-async function runCommand(command: string, cwd: string, signal?: AbortSignal): Promise<ToolOutput> {
+async function runCommand(command: string, cwd: string, timeout: number, signal?: AbortSignal): Promise<ToolOutput> {
   const gitBash = "C:/Program Files/Git/bin/bash.exe";
   const shell = process.platform === "win32" && existsSync(gitBash) ? gitBash : "bash";
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_")));
-  const { status, stdout, stderr, error } = await spawnAsync(shell, ["-lc", command], { cwd, env, timeout: 120_000, max: OUT_MAX * 4, signal });
+  const { status, stdout, stderr, error } = await spawnAsync(shell, ["-lc", command], { cwd, env, timeout, max: OUT_MAX * 4, signal });
   const code = error?.message.endsWith(" timed out") ? 124 : status ?? 1;
   const detail = tail(stdout + stderr);
   return { content: [`exit ${code}`, detail, error?.message].filter(Boolean).join("\n"), ...(code !== 0 ? { isError: true } : {}) };
@@ -157,7 +157,11 @@ ${pre.output.slice(-2000)}`, isError: true };
       }
       case "run": {
         const cwd = c.resolve(String(a.cwd ?? c.roots[0]));
-        return runCommand(String(a.command ?? ""), cwd, signal);
+        const timeout = a.timeout_ms ?? 120_000;
+        if (typeof timeout !== "number" || !Number.isInteger(timeout) || timeout < 1 || timeout > 600_000) {
+          return { content:"timeout_ms must be an integer from 1 to 600000.", isError:true };
+        }
+        return runCommand(String(a.command ?? ""), cwd, timeout, signal);
       }
       default: return { content: `unknown tool ${call.name}`, isError: true };
     }

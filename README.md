@@ -68,6 +68,12 @@ Open a new terminal for the `apetown` command. `arpe` is also available as an al
 
 Resetting a chat clears its conversation. Its watch choices, project cards, and saved evidence stay available.
 
+For a project chat, open **Agent options → Use Lean harness** to try shorter
+instructions and a shell-focused tool set. Lean agents can save working notes
+and replace earlier tool output with short completion records in model context.
+Turn details keep the full record. The model receives a usage meter between steps.
+Select **Use standard harness** to switch back. [Freehand research](https://arxiv.org/abs/2612.02442)
+
 ## Local files and commands
 
 `~/rays` is the default workspace root. Workspace vision and purpose live in `GOALS.md`. Projects, task validators, and their evidence live under `.board/projects/`. The project branches, conversations, and turn traces are under the workspace's local Git and chat state. Open **Review changes** in a chat to inspect a committed change.

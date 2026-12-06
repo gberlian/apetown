@@ -2,10 +2,10 @@
 import path from "node:path";
 import { extract, runAgent, type CanonicalToolCall } from "jsx-ai";
 import { readConfig } from "./provider.ts";
-import { checkoutPath, getProjectChat, integrateProjectCommit, prepareProjectCheckout, projectChatActiveProject, projectChatWatch, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
-import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, WATCH_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
+import { checkoutPath, getProjectChat, integrateProjectCommit, prepareProjectCheckout, projectChatActiveProject, projectChatWatch, readChatMemory, runProjectChatTurn, writeChatMemory, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
+import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, LEAN_TOOLS, WATCH_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
-import { capturePayload, type RuntimeCapture } from "./turn-trace.ts";
+import { capturePayload, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
 import { DELIVERY_ID, deliveryProjectFolder, projectCodeRepository, publishArtifact } from "../delivery-projects.ts";
 import { ensurePort } from "../project-port.ts";
 import { waitUp } from "./service-tools.ts";
@@ -52,7 +52,8 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
   const board = new Confined(root, ray, undefined, [path.join(root, ray)]);
   return async (call: CanonicalToolCall) => {
     const watch = chat && projectChatWatch(chat);
-    if (!(watch ? WATCH_TOOLS : projectId ? DELIVERY_TOOLS : CHAT_TOOLS).has(call.name)) return { content: "Tool unavailable in this chat.", isError: true };
+    const allowed = watch ? chat?.harness === "lean" ? LEAN_TOOLS : WATCH_TOOLS : projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
+    if (!allowed.has(call.name)) return { content: "Tool unavailable in this chat.", isError: true };
     if (call.name === "ask_decision" || call.name === "decision_answer_read") {
       const active = projectId || activeProject;
       if (!active) return { content: "Select a project checkout first.", isError: true };
@@ -145,16 +146,29 @@ if (import.meta.main) {
     const cfg = { ...saved, model: model || saved.model };
     const chat = getProjectChat(root, ray, id);
     const watch = projectChatWatch(chat);
+    const lean = !!watch && chat.harness === "lean";
     const selected = projectChatActiveProject(chat, project);
     const checkout = selected ? await prepareProjectCheckout(root, ray, chat, selected) : checkoutPath(root, ray, id);
     const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, selected);
     const options = projectChatOptions(cfg, checkout);
     const insideCodexTurn = cfg.provider === "codex" && !watch;
-    const trace: ChatTrace = { model: options.model || cfg.model, provider: cfg.provider, auth: cfg.auth, steps: [],
+    const trace: ChatTrace = { model: options.model || cfg.model, provider: cfg.provider, auth: cfg.auth, harness:lean ? "lean" : undefined, steps: [],
       toolExecution:insideCodexTurn ? "inside-codex-turn" : "after-runtime-response" };
     const started = Date.now();
     const signal = AbortSignal.timeout(20 * 60_000);
     const execute = projectChatTools(root, ray, checkout, signal, chat.projectId, chat, selected);
+    let memory = lean ? readChatMemory(root, ray, id) : "";
+    let stepBoundary = history.length, compactThrough = history.length, previousPromptBytes = 0;
+    const executeWithMemory = async (call: CanonicalToolCall) => {
+      if (!lean || call.name !== "checkpoint") return execute(call);
+      const saved = writeChatMemory(root, ray, id, call.args.memory);
+      // The boundary comes from the start of the current model step, before its assistant/tool batch.
+      if (call.args.compact_prior_results === true) {
+        compactThrough = stepBoundary;
+        memory = saved;
+      }
+      return { content:"Working memory saved." };
+    };
     const toolStarts = new Map<string, number>();
     const runTool = async (call: CanonicalToolCall, step: number) => {
       const args = JSON.stringify(call.args ?? {});
@@ -163,25 +177,48 @@ if (import.meta.main) {
       record({ kind: "start", id: call.id, step, at: new Date().toISOString(), name: call.name,
         title: typeof description === "string" ? description.slice(0, 120) : undefined,
         input: args.length > 8000 ? args.slice(0, 8000) + "…" : call.args });
-      const result = await execute(call).catch(error => ({ content: (error as Error).message, isError: true }));
+      const result = await executeWithMemory(call).catch(error => ({ content: (error as Error).message, isError: true }));
       record({ kind:"end", id:call.id, at:new Date().toISOString(), durationMs:performance.now()-start,
         output:String(result.content).slice(0, 8000), failed:!!result.isError });
       return result;
     };
     const runScheduled = scheduleTools(runTool);
+    const meteredSteps = new Set<number>();
     try {
       const result = await runAgent({
         history,
         signal,
         buildPrompt: (messages, { step }) => {
-          const prompt = projectChatRequest(system, tools, messages);
+          stepBoundary = messages.length;
+          const input = lean && compactThrough > history.length ? messages.map((message, index) =>
+            index >= history.length && index < compactThrough && message.role === "tool"
+              ? { ...message, attachments:undefined, content:message.isError
+                ? "Tool returned an error. Its original output is saved in the turn trace."
+                : "Tool completed successfully. Its original output is saved in the turn trace." }
+              : message,
+          ) : messages;
+          const prompt = projectChatRequest(system, tools, input, memory);
           const capture = (trace.steps[step] ??= { index: step, capture: {} }).capture;
-          try { capturePayload(capture, "request", extract(prompt)); } catch { capture.requestOmitted = true; }
+          try {
+            const extracted = extract(prompt);
+            if (lean) previousPromptBytes = Buffer.byteLength(JSON.stringify(extracted));
+            capturePayload(capture, "request", extracted);
+          } catch { capture.requestOmitted = true; }
           return prompt;
         },
         executeTool: async (call, context) => {
+          // Keep the meter in the canonical tool result so an ordinary Codex step can continue its thread.
+          const includeMeter = lean && !meteredSteps.has(context.step);
+          if (includeMeter) meteredSteps.add(context.step);
           const result = await (watch ? runScheduled(call, context.step) : execute(call));
-          return cfg.provider === "codex" ? result : { content: result.content, isError: result.isError };
+          const output = cfg.provider === "codex" ? result : { content:result.content, isError:result.isError };
+          if (includeMeter) {
+            const usage = modelUsage({ model:trace.model, provider:trace.provider, usage:context.usage });
+            const cost = usage.estimate?.map(value => "$" + value.toFixed(4)).join("–") ?? "unavailable";
+            const meter = `[Runtime meter] Step ${context.step + 1} of 24 · prompt ${previousPromptBytes} bytes · cumulative ${usage.input?.total ?? 0} input / ${usage.output ?? 0} output tokens · API estimate ${cost} · elapsed ${Math.floor((Date.now() - started) / 1000)} s.`;
+            return { ...output, content:output.content + "\n\n" + meter };
+          }
+          return output;
         },
         onEvent: event => {
           const { step } = event.context;
