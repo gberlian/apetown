@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getBoardProject, projectCodeRepository, projectRepository, type DeliveryProject } from "../delivery-projects.ts";
@@ -354,11 +354,41 @@ function readEvents(dir: string, id: string): ChatEvent[] {
     });
   } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
 }
+const stampOf = (file: string) => { try { const s = statSync(file); return s.mtimeMs + ":" + s.size; } catch { return "-"; } };
+
+/** The checkout's HEAD commit read from its git files, without starting git (12-20 ms a call on Windows); null when
+ * the layout is not one this understands (the caller then asks git). */
+export function headFromFiles(checkout: string): string | null {
+  try {
+    let gitDir = path.join(checkout, ".git");
+    if (statSync(gitDir).isFile()) gitDir = path.resolve(checkout, /^gitdir:\s*(.+)$/m.exec(readFileSync(gitDir, "utf8"))![1]!.trim());
+    const head = readFileSync(path.join(gitDir, "HEAD"), "utf8").trim();
+    if (/^[0-9a-f]{40,64}$/.test(head)) return head;
+    const ref = /^ref:\s*(\S+)$/.exec(head)?.[1];
+    if (!ref) return null;
+    const common = existsSync(path.join(gitDir, "commondir")) ? path.resolve(gitDir, readFileSync(path.join(gitDir, "commondir"), "utf8").trim()) : gitDir;
+    for (const d of [gitDir, common]) { try { const sha = readFileSync(path.join(d, ref), "utf8").trim(); if (/^[0-9a-f]{40,64}$/.test(sha)) return sha; } catch {} }
+    const packed = readFileSync(path.join(common, "packed-refs"), "utf8").split(/\r?\n/).find(line => line.endsWith(" " + ref));
+    return packed?.split(" ")[0] ?? null;
+  } catch { return null; }
+}
+
+/** 6 Dec idle CPU: what the chat view is built from, as file stamps, so an open page polling every 2 s is answered
+ * "unchanged" without reading traces or starting git. A running turn's process being alive is part of it. */
+export function projectChatRevision(root: string, ray: string, id: string): string {
+  const dir = directory(root, ray, id), turns = path.join(dir, "turns");
+  const parts = [stampOf(path.join(dir, "chat.json")), stampOf(path.join(root, ray, ".board", "harness.json")),
+    headFromFiles(checkoutPath(root, ray, id)) ?? "t" + Math.floor(Date.now() / 15_000)];
+  for (const file of entries(turns).sort()) parts.push(file + "@" + stampOf(path.join(turns, file)));
+  for (const turn of getTurns(dir)) if (turn.answer === undefined) parts.push(turn.id + (busy(turn) ? ":busy" : ":ended"));
+  return parts.join("|");
+}
+
 export async function projectChatView(root: string, ray: string, id: string) {
   const chat = getProjectChat(root, ray, id);
   const dir = directory(root, ray, id), checkout = checkoutPath(root, ray, id);
   const turns = getTurns(dir);
-  const head = await git(checkout, ["rev-parse", "--verify", "HEAD"]).catch(() => null);
+  const head = headFromFiles(checkout) ?? await git(checkout, ["rev-parse", "--verify", "HEAD"]).catch(() => null);
   return {
     ...chat, watch:projectChatWatch(chat), provider:readConfig(root, ray)?.provider, checkout, head, busy:busy(turns.at(-1)),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.

@@ -6,13 +6,17 @@ import { Companies, ownerRequest, tailnetOwner } from './companies.ts';
 import { StatsCache } from './stats.ts';
 import { sendNote } from './ray-note.ts';
 import { sessionUsage } from './session-usage.ts';
-import { chatFor } from './chat-export.ts';
+import { chatFor, chatRevision } from './chat-export.ts';
 import { DecisionService, authorizeDecisionPost, handleDecisionsApi, MAX_JSON_BYTES } from './decisions.ts';
 import { CheckService, handleChecksApi } from './checks.ts';
 import { handleProjects } from './projects-api.ts';
 import { loadConfig } from './config.ts';
 import { notificationScript } from './decision-notifications.ts';
 import { settings, loopback, installDir, home } from './config.ts';
+import { noteRequest, requestStats, resetRequestStats } from './request-stats.ts';
+import { answerByRevision, clearAnswers, keepAnswer, keptAnswer } from './conditional.ts';
+// Answers the open pages poll every 2-5 s: one build serves every tab for this long, and an unchanged one is a 304.
+const POLLED:[RegExp,number][]=[[/^\/api\/rays\/[a-z0-9-]+\/(?:projects|chats)$/,1500],[/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/,1500],[/^\/api\/board\/shared\/workers$/,4000]];
 import { renderDiffPage, renderRangeDiff, serveBlob } from './diff-page.ts';
 import { clearFolderMemo, listProjects, projectNames } from './projects.ts';
 import { projectsPage, projectPage } from './projects-page.ts';
@@ -30,12 +34,12 @@ import { RouteCache } from './route-cache.ts';
 import { handleSharedApi } from './shared-api.ts';
 import { handleSkillsApi } from './project-skills.ts';
 import { handleWorkspaceSettings } from './workspace-settings.ts';
+import { handleDocSources } from './doc-embeds.ts';
+import { readSettings, DEFAULTS } from './settings.ts';
 import { catalog, handleRolesApi } from './harness/roles-api.ts';
 import { handleServicesApi } from './services-api.ts';
 import { activeServices, startServiceManager } from './services.ts';
 import { handleDocsList } from './docs-list.ts';
-import { handleDocSources } from './doc-embeds.ts';
-import { readSettings, DEFAULTS } from './settings.ts';
 import { startJobScanStore } from './jobs-cache-store.ts';
 const markdownModule = readFileSync(new URL(import.meta.resolve("markdown-it/browser")));
 const s=settings();
@@ -82,11 +86,17 @@ const server=createServer(async(req,res)=>{
     if (!tailnet&&![`${loopback}:${s.port}`,`${[127,0,0,1].join(".")}:${s.port}`,`[::1]:${s.port}`].includes(host || '')) {res.writeHead(403).end();return;}
     const selfOrigin=tailnet?`https://${host}`:`http://${host}`;
     const u=new URL(req.url || '/',`http://${host}`); const p=u.pathname;
-    if(req.method!=='GET'&&req.method!=='HEAD'){clearFolderMemo();if(!/\/(?:chat|model|wake|page-token)$/.test(p))routeCache.invalidate();}
+    const began=performance.now();let sent=0;res.once('finish',()=>noteRequest(req.method||'GET',p,performance.now()-began,res.statusCode,sent));
+    if(req.method!=='GET'&&req.method!=='HEAD'){clearFolderMemo();clearAnswers();if(!/\/(?:chat|model|wake|page-token)$/.test(p))routeCache.invalidate();}
     // The board listens on loopback only (Host checked above); a write must also come from a page it served.
     const owner=()=>req.method==='GET'||req.method==='HEAD'||req.headers.origin===selfOrigin;
     let r:Response; let harness:Response|null=null;
-    if (p==='/health' && req.method==='GET') r=Response.json({ok:true,owned:req.headers.authorization===`Bearer ${s.token}`});
+    const polled=req.method==='GET'?POLLED.find(([re])=>re.test(p))?.[1]:undefined, pollKey=(tailnet?'t':'l')+p+u.search;
+    const asking={headers:{get:(k:string)=>{const v=req.headers[k.toLowerCase()];return v===undefined?null:String(v);}}};
+    const hit=polled?keptAnswer(asking,pollKey,polled):null;
+    if (hit) r=hit;
+    else if (p==='/health' && req.method==='GET') r=Response.json({ok:true,owned:req.headers.authorization===`Bearer ${s.token}`});
+    else if (p==='/api/board/request-stats' && req.method==='GET' && !tailnet) { r=Response.json(requestStats()); if(u.searchParams.has('reset'))resetRequestStats(); }
     else if (p==='/api/board/page-token' && req.method==='POST') {
       const site=req.headers['sec-fetch-site'];
       r=req.headers.origin===selfOrigin && (!site || site==='same-origin')
@@ -119,13 +129,15 @@ const server=createServer(async(req,res)=>{
     } else if(/^\/api\/rays\/[^/]+\/chat$/.test(p)) {
       const ray=p.split('/')[3]!;
       if(!projectNames(s.root).includes(ray))r=new Response('not found',{status:404});
-      else if(req.method==='GET')r=Response.json(chatFor(s,ray,u.searchParams.has("before")?Math.max(0,Math.floor(Number(u.searchParams.get("before")))||0):null,Number(u.searchParams.get("limit")||100)));
+      else if(req.method==='GET')r=await answerByRevision(asking,'cc:'+ray+u.search,chatRevision(s,ray),()=>chatFor(s,ray,u.searchParams.has("before")?Math.max(0,Math.floor(Number(u.searchParams.get("before")))||0):null,Number(u.searchParams.get("limit")||100)));
       else if(req.method==='POST'&&req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))){try{const q=await request(req);const {text}=await q.json();if(typeof text!=='string')throw Error();r=Response.json(sendNote(s.root,ray,'board','chat',text),{status:202});}catch{r=Response.json({error:'Invalid message'},{status:400});}}
       else r=new Response('forbidden',{status:403});
     } else if(/^\/api\/rays\/[^/]+\/usage$/.test(p)) {
       r=Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},p.split('/')[3]!):null);
     } else if(p.startsWith('/api/board/shared/')) {
       r=(await handleSharedApi(await request(req),config))??new Response('not found',{status:404});
+    } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source)$/.test(p)) {
+      r=(await handleDocSources(await request(req),{rays:s.root,code:readSettings()?.codeRoot??DEFAULTS.codeRoot},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/settings$/.test(p)) {
       r=(await handleWorkspaceSettings(await request(req),s.root,projectNames(s.root),owner))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/skills$/.test(p)||p==='/api/board/defaults') {
@@ -136,8 +148,6 @@ const server=createServer(async(req,res)=>{
       r=(await handleServicesApi(await request(req),s.root,activeServices(),owner))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/docs$/.test(p)) {
       r=handleDocsList(await request(req),s.root)??new Response('not found',{status:404});
-    } else if(/^\/api\/rays\/[\w.-]+\/(?:embed|source)$/.test(p)) {
-      r=(await handleDocSources(await request(req),{rays:s.root,code:readSettings()?.codeRoot??DEFAULTS.codeRoot},projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))))??new Response('not found',{status:404});
     } else if((p==='/api/projects/test-connection'||p==='/api/projects/create'||p==='/api/projects/providers'||p==='/board/connect'||/^\/board\/(?:skills|workers|code|services|docs|decisions|settings)$/.test(p)||p==='/api/board/projects'||p.startsWith('/api/board/project/')||p.startsWith('/board/p/'))&&!/\/chat$|\/usage$/.test(p)) {
       const q=await request(req);
       // Board and project data answer at once from the last built answer (kept on disk) and are rebuilt in the background.
@@ -151,7 +161,7 @@ const server=createServer(async(req,res)=>{
       if(req.headers.origin!==selfOrigin||!decisions.hasToken(String(req.headers['x-decision-token']||'')))r=Response.json({error:'Forbidden'},{status:403});
       else try{const q=await request(req);const {text}=await q.json();if(typeof text!=='string')throw Error();r=Response.json(sendNote(s.root,p.split('/')[4]!,'board','chat',text),{status:202});}catch{r=Response.json({error:'Invalid message'},{status:400});}
     } else if(/^\/api\/board\/project\/[a-z][a-z0-9-]{0,63}\/chat$/.test(p)&&req.method==='GET'){
-      const ray=p.split('/')[4]!;r=projectNames(s.root).includes(ray)?Response.json(chatFor(s,ray,u.searchParams.has("before")?Math.max(0,Math.floor(Number(u.searchParams.get("before")))||0):null,Number(u.searchParams.get("limit")||100))):new Response('not found',{status:404});
+      const ray=p.split('/')[4]!;r=projectNames(s.root).includes(ray)?await answerByRevision(asking,'cc:'+ray+u.search,chatRevision(s,ray),()=>chatFor(s,ray,u.searchParams.has("before")?Math.max(0,Math.floor(Number(u.searchParams.get("before")))||0):null,Number(u.searchParams.get("limit")||100))):new Response('not found',{status:404});
     }
     else if(p==='/api/decisions/answer' && req.method==='POST') {
       r=(await handleDecisionsApi(await request(req),u,decisions,loopback,req.socket.remoteAddress))!;
@@ -166,9 +176,10 @@ const server=createServer(async(req,res)=>{
     else if(p==='/board/doc') r=renderDoc(s.root,u.searchParams.get('path')||'');
     else if(p==='/board/doc-asset') r=serveDocAsset(s.root,u.searchParams.get('path')||'');
     else r=new Response('not found',{status:404});
+    if(polled&&!hit)r=await keepAnswer(asking,pollKey,r);
     // Every board page carries the board's theme (colours, fonts, size, the Apetown layout) and the English/Russian switch.
     if((p==='/'||p==='/board'||p.startsWith('/board/'))&&p!=='/board/doc-asset'&&r.headers.get('content-type')?.includes('text/html')){const headers=new Headers(r.headers);headers.delete('content-length');r=new Response(injectLocale(injectTheme(await r.text(),readThemes(config.dataDir),true,p==='/board/diff'&&u.searchParams.get('embed')==='1'),config.features?.settingsLanguage),{status:r.status,headers});}
-    res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});res.end(Buffer.from(await r.arrayBuffer()));
+    res.writeHead(r.status,{...Object.fromEntries(r.headers),'cache-control':'no-store','x-content-type-options':'nosniff'});const out=Buffer.from(await r.arrayBuffer());sent=out.length;res.end(out);
   } catch(e){console.error(e);if(!res.headersSent)res.writeHead((e as {status?:number})?.status===413?413:500);res.end((e as {status?:number})?.status===413?'Request too large':'board error');}
 });
 server.on('error',e=>{console.error(e);process.exitCode=1;});

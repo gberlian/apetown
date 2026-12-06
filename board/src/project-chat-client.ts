@@ -1,5 +1,18 @@
 /** Workspace chat controls share the planner's composer and tool inspector. */
 export const PROJECT_CHAT_CLIENT = `
+// 6 Dec idle CPU: a poll sends back the ETag of the answer it holds; 304 means unchanged (no body to send or parse),
+// and the held answer is given again with changed: false.
+async function pollJson(url, init = {}) {
+  const held = (pollJson.held ??= new Map()), last = held.get(url);
+  const headers = new Headers(init.headers || {});
+  if (last) headers.set("if-none-match", last.tag);
+  const response = await fetch(url, { cache: "no-store", ...init, headers });
+  if (response.status === 304 && last) return { ok: true, status: 200, data: last.data, changed: false };
+  if (response.status === 304) { held.delete(url); return pollJson(url, init); }
+  const data = await response.json().catch(() => null), tag = response.headers.get("etag");
+  if (response.ok && tag) held.set(url, { tag, data }); else held.delete(url);
+  return { ok: response.ok, status: response.status, data, changed: true };
+}
 const chatListUrl = "/api/rays/" + encodeURIComponent(RAY) + "/chats";
 const chatPicker = document.getElementById("workspace-chats");
 const agentTabs = document.getElementById("agent-tabs");
@@ -170,9 +183,9 @@ function paintComposer() {
 }
 async function loadParallelChats() {
   try {
-    const response = await fetch(chatListUrl, { cache: "no-store" });
+    const response = await pollJson(chatListUrl);
     if (!response.ok) return;
-    const data = await response.json();
+    const data = response.data;
     const activeCards = chats => JSON.stringify(chats.filter(chat => chat.running && chat.card).map(chat => chat.id).sort());
     const before = activeCards(parallelChats);
     parallelChats = (data.chats || []).filter(chat => TASK_BOARD ? !chat.projectId && !chat.watching : !!chat.projectId || chat.watching);
@@ -242,9 +255,9 @@ async function loadParallelChat() {
   if (!id) return;
   const request = ++parallelRequest;
   try {
-    const response = await fetch(thisChatUrl(id), { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    const response = await pollJson(thisChatUrl(id), { signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw Error("Could not load this chat.");
-    const data = await response.json();
+    const data = response.data;
     if (request !== parallelRequest) return;
     const completed = activeChatData?.busy && !data.busy;
     activeChatData = data;

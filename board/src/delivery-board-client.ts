@@ -600,9 +600,9 @@ function loadDeliveryBoard() {
 }
 async function fetchDeliveryBoard() {
   try {
-    const response = await fetch(deliveryUrl, { cache:"no-store" });
+    const response = await pollJson(deliveryUrl);
     if (!response.ok) throw Error("Could not load projects.");
-    deliveryData = await response.json();
+    deliveryData = response.data;
     deliveryError = "";
     if (!deliveryData.projects.some(project => project.id === selectedProject)) selectBoardProject(deliveryData.projects[0]?.id || "");
     else syncProjectChat();

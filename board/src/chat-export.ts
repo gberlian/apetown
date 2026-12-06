@@ -50,6 +50,14 @@ export function exportTurns(ray: string, turns: ChatTurn[], dir: string, sinceMs
   return out;
 }
 
+/** 6 Dec idle CPU: the newest session transcript's stamp, so a page polling the chat every 2 s is answered
+ * "unchanged" without reading the transcript again. */
+export function chatRevision(s:Settings,ray:string){
+  const root=s.claudeProjectsDir||path.join(home(),'.claude','projects');
+  const dir=safeUnder(root,path.resolve(s.root,ray).replace(/[:\\/]/g,'-'));if(!dir)return 'none';
+  try{return readdirSync(dir,{withFileTypes:true}).filter(e=>e.isFile()&&e.name.endsWith('.jsonl')).map(e=>{const st=statSync(path.join(dir,e.name));return e.name+'@'+st.mtimeMs+':'+st.size;}).sort().join('|')||'none';}catch{return 'none';}
+}
+
 export function chatFor(s:Settings,ray:string,before:number|null=null,limit=100){
   const root=s.claudeProjectsDir||path.join(home(),'.claude','projects');
   const key=path.resolve(s.root,ray).replace(/[:\\/]/g,'-');const dir=safeUnder(root,key);
