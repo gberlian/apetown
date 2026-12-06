@@ -161,14 +161,16 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .ex .ev span.bad { color:var(--fail, #e5484d); }
 .scroll-pane { box-sizing:border-box; min-width:0; max-height:min(34dvh, 240px); overflow:auto; }
 .scroll-pane:focus-visible { outline:2px solid var(--done); outline-offset:1px; }
-.ex .msg { max-height:min(35dvh, 265px); overflow:auto; overflow-wrap:anywhere; }
+/* Owner 7 Dec: the newest exchange shows in full; older messages fold to a few lines and open on click. */
+.ex .msg { overflow-wrap:anywhere; }
+.ex:not(:last-child) .msg:not(.open) { max-height:4.4em; overflow:hidden; cursor:pointer; -webkit-mask-image:linear-gradient(#000 55%, transparent); mask-image:linear-gradient(#000 55%, transparent); }
 .ex .msg pre { margin:4px 0; }
 .ctx-rows details { border-top:1px solid var(--rule); } .ctx-rows summary { display:flex; align-items:center; gap:8px; padding:7px 0; cursor:pointer; list-style:none; }
 .ctx-rows summary::-webkit-details-marker { display:none; } .ctx-rows .sw { width:10px; height:10px; border-radius:2px; flex:none; }
 .ctx-rows .n { margin-left:auto; color:var(--mute); font-variant-numeric:tabular-nums; } .ctx-rows pre { max-height:50vh; overflow:auto; margin:0 0 10px; }
 .ex .msg a.dec { color:var(--done); }
 .turn { padding:6px 0; border-bottom:1px solid var(--rule); } .turn .tm { color:var(--dim); font-size:calc(11px * var(--font-scale)); margin-right:6px; white-space:nowrap; } .turn > .msg > :first-child { margin-top:0; }
-.turn.owner .msg { color:var(--busy); } .turn .msg p { margin:3px 0; } .turn pre { white-space:pre-wrap; font-size:calc(12px * var(--font-scale)); color:var(--soft); }
+.turn.owner .msg { color:var(--busy); } .turn .msg :is(p,ul,ol,pre) { margin:0 0 .7em; } .turn .msg :is(ul,ol) { padding-left:1.4em; } .turn .msg li { margin:.2em 0; } .turn .msg > :last-child { margin-bottom:0; } .turn pre { white-space:pre-wrap; font-size:calc(12px * var(--font-scale)); color:var(--soft); }
 .trace h2 { margin:0 36px 6px 0; }
 .trace .trace-meta { color:var(--mute); margin:0 0 14px; }
 .trace dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:8px; margin:12px 0; }
@@ -176,6 +178,7 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .trace dt { color:var(--mute); font-size:12px; }
 .trace dd { margin:2px 0 0; }
 .trace-step, .trace-tool, .trace-payload { border-top:1px solid var(--rule); padding:8px 0; }
+.trace [hidden] { display:none !important; } .trace-switch { display:inline-flex; gap:8px; margin:4px 0 8px; color:var(--soft); } .trace-said { margin:6px 0 2px; } .trace-said :is(p,ul,ol,pre) { margin:0 0 .7em; } .trace-said :is(ul,ol) { padding-left:1.4em; } .trace-said > :last-child { margin-bottom:0; }
 .trace :is(h3,h4,h5), .content-group > h3 { margin:4px 0 6px; color:var(--soft); font-size:14px; overflow-wrap:anywhere; }
 .trace .trace-tool { padding:8px 10px; }
 .trace .trace-tools { border:1px solid var(--rule); border-radius:6px; }
@@ -1731,6 +1734,7 @@ document.addEventListener("click", async e => {
 // Owner 27 Nov 16:40: at most two sentences show; the rest opens in the modal, "Read +N words" on the same line.
 function plainTime(iso) { if (!iso) return "unknown"; const d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
 let chatTurns = [];
+const openMessages = new Set();
 function replaceScrollContent(root, html) {
   const positions = new Map([...root.querySelectorAll("[data-scroll-key]")].map(pane =>
     [pane.dataset.scrollKey, [pane.scrollTop, pane.scrollLeft]]));
@@ -1738,8 +1742,16 @@ function replaceScrollContent(root, html) {
   for (const pane of root.querySelectorAll("[data-scroll-key]")) {
     const pos = positions.get(pane.dataset.scrollKey);
     if (pos) { pane.scrollTop = pos[0]; pane.scrollLeft = pos[1]; }
+    if (openMessages.has(pane.dataset.scrollKey)) pane.classList.add("open");
   }
 }
+// A folded older message opens on click and stays open across refreshes.
+document.addEventListener("click", e => {
+  const msg = e.target.closest?.(".ex:not(:last-child) .msg:not(.open)");
+  if (!msg || e.target.closest("a,button")) return;
+  msg.classList.add("open");
+  if (msg.dataset.scrollKey) openMessages.add(msg.dataset.scrollKey);
+});
 function exchangesHtml() {
   const groups = []; let group = null;
   for (const t of chatTurns) {
@@ -1947,10 +1959,10 @@ function primeChat() { try { const c = JSON.parse(sessionStorage.getItem("chat-"
 async function loadChat() {
   if (chatLoading || loadingOlder) return; chatLoading = true;
   try {
-    const r = await fetch(chatUrl(null), { cache: "no-store" });
+    const r = await pollJson(chatUrl(null));
     if (!r.ok) { drawUsage(null); return; }
-    const page = await r.json();
-    try { sessionStorage.setItem("chat-" + RAY, JSON.stringify(page)); } catch {}
+    const page = r.data;
+    if (r.changed) try { sessionStorage.setItem("chat-" + RAY, JSON.stringify(page)); } catch {}
     activity = page.activity || null; drawNow();
     // Usage can change on a stream snapshot or at midnight without a new visible turn.
     drawUsage(page.usage);
@@ -2014,7 +2026,7 @@ function turnTraceHtml(t) {
     const calls = count + (count === 1 ? " tool call" : " tool calls");
     const caption = native ? "Codex App Server turn " + (i + 1) + " · " + calls +
       (count && t.toolExecution === "after-runtime-response" ? " after the turn" : count && t.toolExecution === "inside-codex-turn" ? " during the turn" : "") :
-      (t.modelResponseBoundaries ? "Model response " + (i + 1) : "Recorded activity") + " · " + calls;
+      (t.modelResponseBoundaries ? "Step " + (i + 1) : "Recorded activity") + " · " + calls;
     const tools = (step.tools || []).map(tool => {
       const timing = [tool.startedMs === 0 ? "At start" : tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "", spanMs(tool.ms)].filter(Boolean).join(" · ");
       return '<div class="trace-tool"><h4><code>' + esc(tool.name) + '</code>' +
@@ -2023,9 +2035,11 @@ function turnTraceHtml(t) {
         '<div><h5>Output</h5><pre>' + esc(tool.out ?? "Unavailable") + '</pre></div></div></div>';
     }).join("");
     const capture = step.capture;
+    // Owner 7 Dec: each step shows its own text (the last one is the final reply) and Raw replaces the formatted parts.
+    const said = step.responseText || (i === t.steps.length - 1 ? t.reply : "");
     return '<section class="trace-step"><h3>' + esc(caption + time) + '</h3>' +
-      (tools ? '<div class="trace-tools">' + tools + '</div>' : "") +
-      (step.responseText && step.responseText !== t.reply ? tracePayload("Response text", step.responseText) : "") + '<div class="trace-pair" data-trace-raw hidden>' +
+      (tools ? '<div class="trace-tools" data-trace-formatted>' + tools + '</div>' : "") +
+      (said ? '<div class="trace-said msg" data-trace-formatted>' + chatMd(said) + '</div>' : "") + '<div class="trace-pair" data-trace-raw hidden>' +
       tracePayload(native && capture?.runtimeRequest ? "Codex App Server input" : native ? "Apetown prompt" : "Runtime input", capture?.request,
         capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Input was not captured.") +
       tracePayload(native ? "Codex App Server output" : "Runtime output", capture?.response,
@@ -2034,18 +2048,20 @@ function turnTraceHtml(t) {
   // Owner 6 Dec: Copy reference comes first; the formatted view is the default and the runtime payloads show only in Raw.
   return '<div class="pcard trace"><h2>Turn details</h2><button class="trace-copy" type="button" id="copy-ref">Copy reference</button><p class="trace-meta">' +
     esc([t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms), t.estimate ? t.estimate.map(money).join("–") : ""].filter(Boolean).join(" · ")) + '</p>' +
-    (steps ? '<div class="watch-switcher" role="group" aria-label="Turn display"><button type="button" data-trace-mode="formatted" aria-pressed="true">Formatted</button>' +
-      '<button type="button" data-trace-mode="raw" aria-pressed="false">Raw</button></div>' : '') +
+    (steps ? '<label class="sk trace-switch">Raw <input type="checkbox" role="switch" data-trace-switch aria-label="Show raw model input and output"></label>' : '') +
     (native && steps ? '<p class="trace-meta">Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.</p>' : '') +
     (stats.length ? '<dl>' + stats.map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' : '') +
     (native && t.auth === "oauth" && stats.length ? '<p class="mute">ChatGPT sign-in · Actual plan charges are unavailable. The estimate uses published standard and long-context API rates.</p>' : '') +
-    tracePayload("Recorded input message", t.inputMessage) + (steps || '<p class="mute">' + (t.busy ? "Turn in progress." : "No tool calls were recorded.") + '</p>') +
-    tracePayload("Recorded final response", t.reply || t.error, t.busy ? "Turn in progress." : "No response was recorded.") + '</div>';
+    '<div data-trace-formatted>' + tracePayload("Recorded input message", t.inputMessage) + '</div>' +
+    (steps || (t.reply ? '<section class="trace-step"><h3>Reply</h3><div class="trace-said msg">' + chatMd(t.reply) + '</div></section>' :
+      '<p class="mute">' + (t.busy ? "Turn in progress." : "No tool calls were recorded.") + '</p>')) +
+    (t.error ? '<p class="bad">' + esc(t.error) + '</p>' : "") + '</div>';
 }
 function wireCopyReference(ref) {
-  for (const button of pbody.querySelectorAll("[data-trace-mode]")) button.onclick = () => {
-    for (const choice of pbody.querySelectorAll("[data-trace-mode]")) choice.setAttribute("aria-pressed", String(choice === button));
-    for (const raw of pbody.querySelectorAll("[data-trace-raw]")) raw.hidden = button.dataset.traceMode !== "raw";
+  const raw = pbody.querySelector("[data-trace-switch]");
+  if (raw) raw.onchange = () => {
+    for (const part of pbody.querySelectorAll("[data-trace-raw]")) part.hidden = !raw.checked;
+    for (const part of pbody.querySelectorAll("[data-trace-formatted]")) part.hidden = raw.checked;
   };
   pbody.querySelector("#copy-ref").onclick = async (ev) => {
     try { await navigator.clipboard.writeText(ref); ev.target.textContent = "Copied"; } catch { ev.target.textContent = "Copy failed"; }
@@ -2181,8 +2197,8 @@ var SHARED = {}, sharedBusy = {}, codeAgain = 0;
 async function loadShared(place) {
   if (!place || place === "project" || sharedBusy[place]) return; sharedBusy[place] = true;
   try {
-    const r = await fetch("/api/board/shared/" + place + "?project=" + encodeURIComponent(RAY), { cache: "no-store" });
-    const d = await r.json(); if (!r.ok) throw Error(d.error || "Not available");
+    const r = await pollJson("/api/board/shared/" + place + "?project=" + encodeURIComponent(RAY));
+    const d = r.data || {}; if (!r.ok) throw Error(d.error || "Not available");
     SHARED[place] = d;
 
   } catch (e) { SHARED[place] = { ...(SHARED[place] || {}), error: e.message }; }
