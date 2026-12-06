@@ -512,6 +512,28 @@ async function contextChatId() {
   await loadParallelChats();
   return activeChat || parallelChats.find(chat => chat.projectId === selectedProject)?.id;
 }
+// Owner 7 Dec: the context file shown rendered: its headings as headings and the quoted messages and replies ("> ") as
+// quotes. Read-only; Source is the editor.
+function contextMd(text) {
+  const fence = String.fromCharCode(96).repeat(3), out = [];
+  let run = [], quote = [], inFence = false;
+  const flush = () => { const body = run.join("\\n").trim(); if (body) out.push(chatMd(body)); run = []; };
+  const flushQuote = () => { if (quote.length) out.push("<blockquote>" + chatMd(quote.join("\\n")) + "</blockquote>"); quote = []; };
+  for (const line of String(text || "").split("\\n")) {
+    if (inFence || line.trimStart().startsWith(fence)) {
+      flushQuote(); run.push(line);
+      if (line.trimStart().startsWith(fence)) inFence = !inFence;
+      continue;
+    }
+    const q = /^>\\s?(.*)$/.exec(line), h = /^(#{1,4})\\s+(.*)$/.exec(line);
+    if (q) { flush(); quote.push(q[1]); continue; }
+    flushQuote();
+    if (h) { flush(); const n = Math.min(6, h[1].length + 2); out.push("<h" + n + ">" + esc(h[2]) + "</h" + n + ">"); continue; }
+    run.push(line);
+  }
+  flush(); flushQuote();
+  return out.join("");
+}
 contextButton.onclick = async () => {
   if (!TASK_BOARD) agentMenu.hidePopover();
   let id;
@@ -522,7 +544,9 @@ contextButton.onclick = async () => {
     const when = last ? new Date(last.at).toLocaleString([], { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }) : "";
     pbody.innerHTML = '<div class="pcard trace"><h2>Context</h2><p class="trace-meta">' +
       esc([data.model, data.turnRecords + (data.turnRecords === 1 ? " turn" : " turns"), Math.round(data.chars / 1000) + "k characters"].join(" · ")) + '</p>' +
-      '<form data-context-form><textarea name="context" aria-label="Context" spellcheck="false" maxlength="400000"' + (P?.editEnabled ? "" : " readonly") +
+      '<label class="sk trace-switch">Source <input type="checkbox" role="switch" data-context-switch aria-label="Show the context file' + "'" + 's Markdown source"></label>' +
+      '<div class="trace-said msg context-rendered" data-context-rendered>' + contextMd(data.context) + '</div>' +
+      '<form data-context-form hidden><textarea name="context" aria-label="Context" spellcheck="false" maxlength="400000"' + (P?.editEnabled ? "" : " readonly") +
       ' style="display:block;width:100%;box-sizing:border-box;min-height:52vh;resize:vertical;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;font:13px/1.5 ui-monospace,Consolas,monospace">' +
       esc(data.context) + '</textarea>' +
       (P?.editEnabled ? '<div class="compose-bar"><output class="mute" aria-live="polite"></output><button type="submit" disabled>Save</button></div>' : "") + '</form>' +
@@ -530,6 +554,11 @@ contextButton.onclick = async () => {
       tracePayload("JSON", last ? last.json : JSON.stringify(data.raw, null, 2)) + '</details></div>';
     const form = pbody.querySelector("[data-context-form]");
     const area = form.elements.context, save = form.querySelector("button"), out = form.querySelector("output");
+    const rendered = pbody.querySelector("[data-context-rendered]"), toggle = pbody.querySelector("[data-context-switch]");
+    toggle.onchange = () => {
+      form.hidden = !toggle.checked; rendered.hidden = toggle.checked;
+      if (!toggle.checked) rendered.innerHTML = contextMd(area.value);
+    };
     if (!save) return;
     let saved = area.value;
     area.oninput = () => { save.disabled = area.value === saved; out.textContent = ""; };

@@ -181,6 +181,7 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .trace [hidden] { display:none !important; } .trace-switch { display:inline-flex; gap:8px; margin:4px 0 8px; color:var(--soft); } .trace-said { margin:6px 0 2px; } .trace-said :is(p,ul,ol,pre) { margin:0 0 .7em; } .trace-said :is(ul,ol) { padding-left:1.4em; } .trace-said > :last-child { margin-bottom:0; }
 .trace :is(h3,h4,h5), .content-group > h3 { margin:4px 0 6px; color:var(--soft); font-size:14px; overflow-wrap:anywhere; }
 .trace .trace-tool { padding:8px 10px; }
+.trace .context-rendered { max-height:60dvh; overflow:auto; overscroll-behavior:contain; padding:4px 2px; } .trace .context-rendered blockquote { margin:0 0 .7em 14px; color:var(--soft); } .trace .context-rendered :is(h3,h4,h5,h6) { margin:14px 0 6px; }
 .trace .trace-tools { border:1px solid var(--rule); border-radius:6px; } .trace .trace-groups { display:grid; gap:8px; } .trace .trace-tokens { margin:-2px 0 8px; font-size:12px; }
 .trace .trace-tools pre { max-height:min(40dvh,320px); overflow:auto; overscroll-behavior:contain; }
 .trace .trace-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:10px; }
