@@ -1,6 +1,8 @@
 // @jsxImportSource jsx-ai
-import { readWorkspaceSettings } from "../workspace-settings.ts";
+import { CHARS_PER_TOKEN, readWorkspaceSettings } from "../workspace-settings.ts";
+import { contextPath } from "./chat-context.ts";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { extract, runAgent, type CanonicalToolCall } from "jsx-ai";
 import { readConfig } from "./provider.ts";
 import { checkoutPath, checkpointChatContext, getProjectChat, integrateProjectCommit, prepareProjectCheckout, projectChatActiveProject, projectChatWatch, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
@@ -154,6 +156,9 @@ function recordCodexItems(raw: unknown, step: number, record: (event: ChatEvent)
 
 /** A turn may run one long command (run takes up to 30 minutes) and still reply. */
 const TURN_MS = 45 * 60_000;
+/** Mid-turn fold threshold: 90% of a 200k-token context window (Claude's; Codex models have more), estimated from the
+ * previous request's size at 4 characters per token. */
+export const OVERFLOW_FOLD_TOKENS = 180_000;
 
 if (import.meta.main) {
   const [root, ray, id, turnId] = process.argv.slice(2) as [string, string, string, string];
@@ -178,23 +183,34 @@ if (import.meta.main) {
     // Steps per turn are the workspace's own setting (Settings > Board, default 100; owner 6 Dec).
     const maxSteps = readWorkspaceSettings(path.join(root, ray)).maxSteps;
     const execute = projectChatTools(root, ray, checkout, signal, chat.projectId, chat, selected);
-    // The opening message (context file + new message) stays fixed for the turn, so the provider can cache it, until the
-    // agent checkpoints with compact_prior_results: then the rewritten file replaces it and earlier tool output shrinks.
+    // The opening message (context file + new message) stays fixed for the whole turn, so the provider can cache the
+    // request prefix (owner 6 Dec): a checkpoint rewrites the file now and takes effect from the next turn. One
+    // exception: when the next request would come near the model's context window, the board folds mid-turn as a last
+    // resort (earlier tool output of this turn shrinks to one line each, the current file replaces the opening) and
+    // logs it in the turn's events and trace.
     let context = opening;
     let stepBoundary = history.length, compactThrough = history.length, previousPromptBytes = 0;
     const executeWithContext = async (call: CanonicalToolCall) => {
       if (call.name !== "checkpoint") return execute(call);
       try {
-        const { text, summary } = checkpointChatContext(root, ray, id, call.args as Record<string, unknown>);
-        // The boundary comes from the start of the current model step, before its assistant/tool batch.
-        if (call.args.compact_prior_results === true) {
-          compactThrough = stepBoundary;
-          context = text;
-        }
-        return { content:summary };
+        const { summary } = checkpointChatContext(root, ray, id, call.args as Record<string, unknown>);
+        return { content:summary + " It takes effect from your next turn; this turn keeps its opening context." };
       } catch (error) {
         return { content:(error as Error).message, isError:true };
       }
+    };
+    const overflowFold = (before: number, step: number) => {
+      const estimate = Math.ceil(previousPromptBytes / CHARS_PER_TOKEN);
+      if (estimate < OVERFLOW_FOLD_TOKENS || compactThrough >= before) return;
+      // Everything before the last step's results shrinks; the results the model has not seen yet stay whole.
+      compactThrough = before;
+      try { context = readFileSync(contextPath(path.join(root, ray, ".board", "harness", "chats", id)), "utf8"); } catch {}
+      const note = `Context near the model's window (about ${estimate.toLocaleString("en")} tokens at step ${step + 1}): folded mid-turn, earlier tool output of this turn shortened.`;
+      console.error("Project chat " + ray + "/" + id + ": " + note);
+      (trace as ChatTrace & { folds?: { step: number; tokens: number; at: string }[] }).folds = [
+        ...((trace as ChatTrace & { folds?: { step: number; tokens: number; at: string }[] }).folds ?? []), { step, tokens: estimate, at: new Date().toISOString() }];
+      record({ kind: "start", id: "fold-" + step, step, at: new Date().toISOString(), name: "context_fold", title: note, input: { tokens: estimate } });
+      record({ kind: "end", id: "fold-" + step, at: new Date().toISOString(), durationMs: 0, output: note, size: note.length, failed: false });
     };
     const toolStarts = new Map<string, number>();
     const runTool = async (call: CanonicalToolCall, step: number) => {
@@ -217,7 +233,9 @@ if (import.meta.main) {
         history,
         signal,
         buildPrompt: (messages, { step }) => {
+          const before = stepBoundary;
           stepBoundary = messages.length;
+          overflowFold(before, step);
           const turn = messages.slice(history.length).map((message, offset) => {
             const index = history.length + offset;
             return index < compactThrough && message.role === "tool"

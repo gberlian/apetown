@@ -22,13 +22,12 @@ export function projectChatRequest(system: string, tools: FragmentNode, context:
 
 /** checkpoint rewrites the agent's own context file: working memory, older turn records, and this turn's bulky output. */
 export const checkpointTool = () => jsx("tool", {
-  name:"checkpoint", description:"Rewrite parts of your context file, the Markdown document sent with every new message. Replace your working memory, move older turn records into the Earlier section, or compact bulky tool output from earlier steps of this turn.",
+  name:"checkpoint", description:"Rewrite parts of your context file, the Markdown document sent with every new message. Replace your working memory or move older turn records into the Earlier section. Edits take effect from your next turn; this turn keeps its opening context.",
   children:[
     jsx("param", { name:"memory", type:"string", children:"New text for the Working memory section: notes to carry forward. Up to 12,000 characters. Omit to keep it." }),
     jsx("param", { name:"keep_recent_turns", type:"number", children:"Keep this many newest turn records in full and move the older ones into Earlier." }),
     jsx("param", { name:"turns_summary", type:"string", children:"Your summary of the turns being moved. Without it each moved turn becomes one generated line." }),
     jsx("param", { name:"earlier", type:"string", children:"New text for the whole Earlier section. Up to 12,000 characters." }),
-    jsx("param", { name:"compact_prior_results", type:"boolean", children:"Replace the output of earlier tool steps in this turn with short completion records once your notes cover them." }),
   ],
 }) as ToolNode;
 
@@ -38,7 +37,7 @@ export const boardStatusTool = () => jsx("tool", {
   children:[jsx("param", { name:"project", type:"string", children:"Project ID (default: the active project)." })],
 }) as ToolNode;
 
-export const CONTEXT_LINE = "Your context file comes first in the user message: the workspace and project you work in, the owner's brief, your working memory, a summary of earlier turns, and a record of each previous turn with its tools, durations, output sizes and tokens. The new message follows it. Use checkpoint to rewrite your working memory or compact old turn records. A runtime meter after tool results reports this turn's usage. The run tool takes timeout_seconds (up to 1800) for long commands.";
+export const CONTEXT_LINE = "Your context file comes first in the user message: the workspace and project you work in, the owner's brief, your working memory, a summary of earlier turns, and a record of each previous turn with its tools, durations, output sizes and tokens. The new message follows it. Use checkpoint to rewrite your working memory or compact old turn records; the rewritten file is sent from your next turn. A runtime meter after tool results reports this turn's usage. The run tool takes timeout_seconds (up to 1800) for long commands.";
 
 export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, selected?: string) {
   const all = HarnessTools() as FragmentNode;
@@ -57,7 +56,8 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       "Use bash (run) for files and commands in your own checkout, choosing a timeout for long commands. When the owner asks about the inbox, cards, checks or decisions, they mean the Apetown board: read it with board_status, not files in the checkout. Send independent tool calls together.",
       "Each new project has its own Git repository. If work targets a different project than the active one, call project_checkout before using file or command tools. After switching, use the returned checkout as your working directory.",
       "The live project requirements below are authoritative. For a failing requirement, inspect its Git commit when supplied and read its saved validator with task_info. Requirements under .apetown/requirements are board records. Implement or review according to your role, commit the deliverable changes, and use task_check on your checkout. Only the saved validator determines the card's verdict.",
-      "Use task_check to deliver the passing commit. Publish the primary Markdown or HTML file to identify what the board should render, or use serve_preview for an app that needs a server. Open project skills with skill_read using their listed names.",
+      "Use task_check to deliver the passing commit. Use serve_preview for an app that needs a server. Open project skills with skill_read using their listed names.",
+      "Keep the project's outcome page, .apetown/index.html in its repository, up to date and commit it: one self-contained HTML page the owner sees on the board as the project's outcome, summarising what the project makes and where it stands. It may embed the live site, screenshots and status.",
       "If you need the owner's choice, use ask_decision for the active project and refer to the decision's title in chat. Publish project notes with publish_artifact using kind note.",
       CONTEXT_LINE,
       replyInstruction(cfg.replyLanguage),

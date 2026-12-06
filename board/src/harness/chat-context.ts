@@ -34,6 +34,7 @@ export function chatBrief(chat: ProjectChat) {
     chat.card && `Project: ${chat.card.project}\nCard: ${chat.card.title}\nAcceptance criteria: ${chat.card.acceptance || "None specified"}`,
     watch?.role && "Role: " + watch.role,
     watch?.system?.trim() && "Instructions from the owner:\n" + watch.system.trim(),
+    (chat.projectId || watch?.projects.length) && "Outcome page: keep .apetown/index.html in the project's repository up to date and commit it. It is the project's summary page, shown on the board as its outcome: what the project makes and where it stands. It may embed the live site, screenshots and status.",
   ].filter(Boolean).join("\n\n");
 }
 
