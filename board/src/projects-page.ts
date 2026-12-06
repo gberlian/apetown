@@ -666,7 +666,7 @@ export function projectPage(ray: string, decisionToken = "", place = "", taskBoa
   }).join("");
   return `${HEAD((place === "docs" ? "Documents" : place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board")}<body>
 <div class="proj project-shell${taskBoard ? "" : " delivery-layout"}" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Workspaces"><div class="pick"><button id="pick-btn" aria-label="Switch workspace" aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b><i>▾</i></button><div class="pick-menu" id="pick-menu" hidden></div></div>
-<div class="mobile-panes" id="mobile-panes" role="group" aria-label="Workspace panes"><button type="button" data-mobile-pane="board" aria-pressed="true">Board</button><button type="button" data-mobile-pane="agents" aria-pressed="false">Details</button></div>
+<div class="mobile-panes" id="mobile-panes" role="group" aria-label="Show"><button type="button" data-mobile-pane="board" aria-pressed="true">Project</button><button type="button" data-mobile-pane="agents" aria-pressed="false">Chat</button></div>
 </nav>
 <section class="workspace-intro" id="workspace-intro" aria-label="Workspace brief"><div id="workspace-brief"></div></section>
 <div class="delivery-project-nav-row" id="delivery-nav" hidden><div id="delivery-tabs"></div><button type="button" id="workspace-services" hidden>Services</button></div>

@@ -96,15 +96,20 @@ else {
     agentMenu.style.right = Math.max(12, innerWidth - anchor.right) + "px";
   };
 }
+// Phone width: Project or Chat fills the screen; the last one chosen comes back on the next visit.
+const MOBILE_PANE_KEY = "apetown-pane:" + RAY;
 function setMobilePane(pane) {
   if (TASK_BOARD) return;
   workspaceLayout.classList.toggle("agents-view", pane === "agents");
   for (const button of mobilePanes.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.mobilePane === pane));
+  try { localStorage.setItem(MOBILE_PANE_KEY, pane); } catch {}
 }
 mobilePanes.onclick = e => {
   const pane = e.target.closest("[data-mobile-pane]")?.dataset.mobilePane;
   if (pane) setMobilePane(pane);
+  if (pane === "agents" && matchMedia("(max-width:900px)").matches) requestAnimationFrame(() => { parallelLog.scrollTop = parallelLog.scrollHeight; });
 };
+try { if (localStorage.getItem(MOBILE_PANE_KEY) === "agents") setMobilePane("agents"); } catch {}
 function renderAgentTabs() {
   if (TASK_BOARD) return;
   const scroll = agentTabs.scrollLeft, focused = agentTabs.contains(document.activeElement) ? document.activeElement.dataset.agentChat : "";

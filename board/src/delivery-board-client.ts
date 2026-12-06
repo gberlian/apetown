@@ -279,9 +279,12 @@ details.earlier > summary:hover { color:var(--text); }
   .delivery-layout.proj { display:flex; flex-direction:column; height:100dvh !important; }
   .delivery-layout .left-pane { flex:1; min-height:0; }
 
-  .delivery-layout .mobile-panes { display:flex; margin-inline-start:auto; }
-  .mobile-panes button { min-height:34px; border:1px solid var(--rule); border-radius:6px; padding:4px 9px; color:var(--text); }
-  .mobile-panes button[aria-pressed=true] { display:none; }
+  /* Phone (owner 7 Dec): Project and Chat side by side at the top, the same tabs as the project's own; the chat is
+     always one tap away. */
+  .delivery-layout .mobile-panes { display:flex; gap:2px; margin-inline-start:auto; flex:none; }
+  .mobile-panes button { min-height:36px; padding:6px 8px; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--mute); }
+  .mobile-panes button[aria-pressed=true] { color:var(--text); border-bottom-color:var(--done); }
+  .mobile-panes button:hover { color:var(--text); background:transparent; }
   .delivery-layout > .chat { display:none; }
   .delivery-layout.agents-view > .chat { display:flex; flex:1; height:auto; border-top:0; }
   .delivery-layout.agents-view .left-pane { flex:none; }
