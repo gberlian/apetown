@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { Companies, ownerRequest } from './companies.ts';
+import { Companies, ownerRequest, tailnetOwner } from './companies.ts';
 import { StatsCache } from './stats.ts';
 import { sendNote } from './ray-note.ts';
 import { sessionUsage } from './session-usage.ts';
@@ -40,13 +40,17 @@ const config=loadConfig();
 const decisions=new DecisionService(s.root);
 const checks=new CheckService(s.root,installDir(),Date.now,false,config.features?.priorityChecks);
 const schedule=()=>{try{checks.schedule();}catch(e){console.error("Check scheduler:",e);}};
-const scan=setInterval(schedule,60_000);scan.unref();
-schedule();
+// settings.json "scheduledChecks": false runs checks only on request (Run check, a finished task), never on a timer.
+if((s as {scheduledChecks?:boolean}).scheduledChecks!==false){const scan=setInterval(schedule,60_000);scan.unref();schedule();}
+// APETOWN_AGENTS=off: a second board over the same workspace root (a trial next to the live one) shows everything
+// but runs no agent turns, validators or services, so the two never answer the same message twice.
+if(process.env.APETOWN_AGENTS!=='off'){
 startHarness(s.root);
 // Project services (.board/services.json) run as the board's children on the project's port and are kept alive.
 startServiceManager(s.root,config.features);
 startBoardValidator(s.root);
 startAgentWatches(s.root);
+}
 const routeCache=new RouteCache({dir:path.join(installDir(),'route-cache'),build:async(q,remote)=>(await handleProjects(q,config,[],async()=>({}),remote,decisions,checks))??new Response('not found',{status:404})});
 if(process.env.NODE_ENV!=='test'){routeCache.preload();if(config.integrations.handoffQueues.enabled)startJobScanStore(installDir());setInterval(()=>void routeCache.warm(2*60_000),20_000).unref?.();}
 const companies=new Companies({root:s.root,dataDir:installDir(),actions:true,ownerToken:s.token,sharePort:s.sharePort,shareOrigin:s.shareOrigin});
@@ -66,17 +70,20 @@ const server=createServer(async(req,res)=>{
   try {
     // Reject DNS rebinding and non-loopback Host values.
     const host=req.headers.host;
-    if(!req.url?.startsWith('/')||req.url.startsWith('//')||Object.keys(req.headers).some(k=>/^(tailscale-|x-forwarded-|forwarded$)/i.test(k))){res.writeHead(403).end();return;}
-    if (![`${loopback}:${s.port}`,`${[127,0,0,1].join(".")}:${s.port}`,`[::1]:${s.port}`].includes(host || '')) {res.writeHead(403).end();return;}
+    // The owner through Tailscale Serve (signed-in login matches, never Funnel) is the owner too; those pages are https.
+    const tailnet=!!host&&tailnetOwner(host.replace(/:\d+$/,''),{get:k=>{const v=req.headers[k];return v===undefined?null:String(v);},has:k=>req.headers[k]!==undefined},req.socket.remoteAddress);
+    if(!req.url?.startsWith('/')||req.url.startsWith('//')||(!tailnet&&Object.keys(req.headers).some(k=>/^(tailscale-|x-forwarded-|forwarded$)/i.test(k)))){res.writeHead(403).end();return;}
+    if (!tailnet&&![`${loopback}:${s.port}`,`${[127,0,0,1].join(".")}:${s.port}`,`[::1]:${s.port}`].includes(host || '')) {res.writeHead(403).end();return;}
+    const selfOrigin=tailnet?`https://${host}`:`http://${host}`;
     const u=new URL(req.url || '/',`http://${host}`); const p=u.pathname;
     if(req.method!=='GET'&&req.method!=='HEAD'){clearFolderMemo();if(!/\/(?:chat|model|wake|page-token)$/.test(p))routeCache.invalidate();}
     // The board listens on loopback only (Host checked above); a write must also come from a page it served.
-    const owner=()=>req.method==='GET'||req.method==='HEAD'||req.headers.origin===`http://${host}`;
+    const owner=()=>req.method==='GET'||req.method==='HEAD'||req.headers.origin===selfOrigin;
     let r:Response; let harness:Response|null=null;
     if (p==='/health' && req.method==='GET') r=Response.json({ok:true,owned:req.headers.authorization===`Bearer ${s.token}`});
     else if (p==='/api/board/page-token' && req.method==='POST') {
       const site=req.headers['sec-fetch-site'];
-      r=req.headers.origin===`http://${host}` && (!site || site==='same-origin')
+      r=req.headers.origin===selfOrigin && (!site || site==='same-origin')
         ? Response.json({token:decisions.issueToken()})
         : Response.json({error:'Forbidden'},{status:403});
     }
@@ -86,17 +93,17 @@ const server=createServer(async(req,res)=>{
       const q=await request(req);r=ownerRequest(q,req.socket.remoteAddress)?await companies.owner(q):new Response('forbidden',{status:403});
     } else if(p==='/board/notifications.js') r=new Response(notificationScript(config.features?.lightweightNotifications),{headers:{'content-type':'text/javascript'}});
     else if(p==='/api/checks/run') {
-      if(req.headers.origin!==`http://${host}`)r=Response.json({error:'Forbidden'},{status:403});
+      if(req.headers.origin!==selfOrigin)r=Response.json({error:'Forbidden'},{status:403});
       else r=(await handleChecksApi(await request(req),u,checks))!;
     } else if(p.startsWith('/api/decisions') && p!=='/api/decisions/answer') {
       r=(await handleDecisionsApi(await request(req),u,decisions,loopback,req.socket.remoteAddress))??new Response('not found',{status:404});
     } else if(p==='/api/board/themes') {
-      r=req.method==='GET'||req.headers.origin===`http://${host}`?await handleThemes(await request(req),config):Response.json({error:'Forbidden'},{status:403});
+      r=req.method==='GET'||req.headers.origin===selfOrigin?await handleThemes(await request(req),config):Response.json({error:'Forbidden'},{status:403});
     } else if(DELIVERY_ROUTE.test(p)) {
-      r=await handleDeliveryProjects(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
+      r=await handleDeliveryProjects(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
     } else if(PROJECT_CHAT_ROUTE.test(p)) {
-      r=await handleProjectChats(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
-    } else if((/^\/api\/(?:rays|board\/project)\/[^/]+\/(?:wake|model|requests|harness-context)$/.test(p)||(/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/.test(p)&&!u.searchParams.has('legacy')&&isHarnessProject(s.root,p.split('/').at(-2)!)))&&(harness=await handleHarnessRoutes(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||'')),decisions))) {
+      r=await handleProjectChats(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
+    } else if((/^\/api\/(?:rays|board\/project)\/[^/]+\/(?:wake|model|requests|harness-context)$/.test(p)||(/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/.test(p)&&!u.searchParams.has('legacy')&&isHarnessProject(s.root,p.split('/').at(-2)!)))&&(harness=await handleHarnessRoutes(await request(req),s.root,projectNames(s.root),req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||'')),decisions))) {
       r=harness;
     } else if(/^\/api\/rays\/[^/]+\/tasks\/[^/]+\/validate$/.test(p)) {
       const q=await request(req);
@@ -107,7 +114,7 @@ const server=createServer(async(req,res)=>{
       const ray=p.split('/')[3]!;
       if(!projectNames(s.root).includes(ray))r=new Response('not found',{status:404});
       else if(req.method==='GET')r=Response.json(chatFor(s,ray,u.searchParams.has("before")?Math.max(0,Math.floor(Number(u.searchParams.get("before")))||0):null,Number(u.searchParams.get("limit")||100)));
-      else if(req.method==='POST'&&req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||''))){try{const q=await request(req);const {text}=await q.json();if(typeof text!=='string')throw Error();r=Response.json(sendNote(s.root,ray,'board','chat',text),{status:202});}catch{r=Response.json({error:'Invalid message'},{status:400});}}
+      else if(req.method==='POST'&&req.headers.origin===selfOrigin&&decisions.hasToken(String(req.headers['x-decision-token']||''))){try{const q=await request(req);const {text}=await q.json();if(typeof text!=='string')throw Error();r=Response.json(sendNote(s.root,ray,'board','chat',text),{status:202});}catch{r=Response.json({error:'Invalid message'},{status:400});}}
       else r=new Response('forbidden',{status:403});
     } else if(/^\/api\/rays\/[^/]+\/usage$/.test(p)) {
       r=Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},p.split('/')[3]!):null);
@@ -131,7 +138,7 @@ const server=createServer(async(req,res)=>{
     else if((p==='/api/board/stats'||p==='/api/stats')&&req.method==='GET')r=new Response((await stats.get()).json,{headers:{'content-type':'application/json'}});
     else if(/^\/api\/board\/project\/[a-z][a-z0-9-]{0,63}\/usage$/.test(p)&&req.method==='GET'){const ray=p.split('/')[4]!;r=projectNames(s.root).includes(ray)?Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},ray):null):new Response('not found',{status:404});}
     else if(/^\/api\/board\/project\/[a-z][a-z0-9-]{0,63}\/chat$/.test(p)&&req.method==='POST'){
-      if(req.headers.origin!==`http://${host}`||!decisions.hasToken(String(req.headers['x-decision-token']||'')))r=Response.json({error:'Forbidden'},{status:403});
+      if(req.headers.origin!==selfOrigin||!decisions.hasToken(String(req.headers['x-decision-token']||'')))r=Response.json({error:'Forbidden'},{status:403});
       else try{const q=await request(req);const {text}=await q.json();if(typeof text!=='string')throw Error();r=Response.json(sendNote(s.root,p.split('/')[4]!,'board','chat',text),{status:202});}catch{r=Response.json({error:'Invalid message'},{status:400});}
     } else if(/^\/api\/board\/project\/[a-z][a-z0-9-]{0,63}\/chat$/.test(p)&&req.method==='GET'){
       const ray=p.split('/')[4]!;r=projectNames(s.root).includes(ray)?Response.json(chatFor(s,ray,u.searchParams.has("before")?Math.max(0,Math.floor(Number(u.searchParams.get("before")))||0):null,Number(u.searchParams.get("limit")||100))):new Response('not found',{status:404});

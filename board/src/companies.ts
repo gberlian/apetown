@@ -8,6 +8,7 @@ import { DecisionService, DecisionError, safeImage, isOnboardingId } from "./dec
 type LedgerJob = {ray: string; name: string; state: string; startedAt?: string; finishedAt?: string; appliedCommit?: string};
 const ledgerRay = (j: LedgerJob) => j.ray;
 import { validName } from "./projects.ts";
+import { installDir } from "./config.ts";
 import { sharedPage, joinPage, sharingPage } from "./companies-page.ts";
 export type Role = "viewer" | "editor";
 export type Member = { id: string; person: string; role: Role; hash?: string; expiresAt?: number; revoked?: boolean };
@@ -91,8 +92,22 @@ async function body(req: Request): Promise<any> {
   while (true) { const next = await reader!.read(); if (next.done) break; bytes += next.value.length; if (bytes > 64 * 1024) { await reader!.cancel(); fail("body too large", 413); } chunks.push(next.value); }
   try { const b = JSON.parse(Buffer.concat(chunks).toString()); if (!b || typeof b !== "object" || Array.isArray(b)) fail("invalid JSON"); return b; } catch { return fail("invalid JSON"); }
 }
+/** The owner's Tailscale login: APETOWN_OWNER_LOGIN, else owner-login in the board's data folder; empty = no tailnet owner. */
+function ownerLogin(): string {
+  if (process.env.APETOWN_OWNER_LOGIN) return process.env.APETOWN_OWNER_LOGIN.trim().toLowerCase();
+  try { return readFileSync(path.join(installDir(), "owner-login"), "utf8").trim().toLowerCase(); } catch { return ""; }
+}
+/** The owner through Tailscale Serve (tailnet only, never Funnel): Serve forwards from loopback, strips client-sent
+ * Tailscale-* headers and adds the signed-in user's login; a Funnel request carries no login. */
+export function tailnetOwner(hostname: string, h: { get(k: string): string | null; has(k: string): boolean }, peer?: string): boolean {
+  if (!(peer === undefined || loopback(peer)) || !tsHost(hostname)) return false;
+  const login = h.get("tailscale-user-login")?.trim().toLowerCase(), owner = ownerLogin();
+  return !!owner && login === owner && !h.has("tailscale-funnel-request");
+}
 export function ownerRequest(req: Request, peer?: string) {
-  return (peer === undefined || loopback(peer)) && localHost(new URL(req.url).hostname) && ![...req.headers.keys()].some(k => /^(?:tailscale-|x-forwarded-|forwarded$)/i.test(k));
+  const host = new URL(req.url).hostname;
+  if ((peer === undefined || loopback(peer)) && localHost(host) && ![...req.headers.keys()].some(k => /^(?:tailscale-|x-forwarded-|forwarded$)/i.test(k))) return true;
+  return tailnetOwner(host, req.headers, peer);
 }
 export function remoteCompanyUrl(input: string): URL {
   const u = new URL(input);
