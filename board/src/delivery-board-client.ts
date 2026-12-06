@@ -108,6 +108,7 @@ export const DELIVERY_BOARD_CSS = `
 .task-count { font-variant-numeric:tabular-nums; font-size:12px; color:var(--mute); }
 .task-lane.failing h3 { color:var(--fail); }
 .task-lane.passing h3 { color:var(--pass); }
+.task-lane.turn-failures { grid-column:1 / -1; }
 .task-items { display:flex; flex-direction:column; gap:7px; }
 .task-items:empty { display:none; }
 .task-inbox .task-items { flex-direction:row; gap:8px; overflow:auto; margin-top:9px; padding-bottom:3px; }
@@ -504,8 +505,17 @@ function projectTasksHtml(project) {
       '"><textarea rows="1" name="text" maxlength="4000" required aria-label="New requirement" placeholder="Describe a requirement…">' +
       esc(taskDrafts.get(project.id)?.text || "") + '</textarea><button type="submit">Add</button></form>' : "") +
     '<p class="delivery-error task-add-error" role="alert">' + esc(error || "") + '</p>' +
-    '<div class="task-items">' + inbox.join("") + '</div></section><div class="task-lanes">' +
+    '<div class="task-items">' + inbox.join("") + '</div></section><div class="task-lanes">' + turnFailuresHtml(project) +
     lane("Failing", failing) + lane("Passing", passing) + '</div>';
+}
+// The board runs every check after each turn and starts no turn itself (owner 6 Dec): what failed is shown here.
+function turnFailuresHtml(project) {
+  const last = project.lastChecks, failed = (last?.results || []).filter(result => !result.pass);
+  if (!failed.length) return "";
+  return '<section class="task-lane failing turn-failures" aria-label="Checks after the last turn"><div class="task-heading"><h3>' +
+    failed.length + ' of ' + last.results.length + ' checks failed after the last turn</h3><span class="task-count">' + esc(plainTime(last.at)) +
+    '</span></div><div class="task-items">' + failed.map(result => '<div class="board-task-card"><span class="task-card-title">' +
+    esc(result.name.replace(/^(Card|Result): /, "")) + '</span><small class="bad">' + esc(result.line || "No output") + '</small></div>').join("") + '</div></section>';
 }
 function renderProjectNav(projects, project) {
   const info = P ? briefField("Vision", "vision", P.vision) + briefField("Purpose", "purpose", P.purpose) : "";

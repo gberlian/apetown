@@ -99,7 +99,8 @@ export function collectAgentEvents(root: string, ray: string, chat: ProjectChat,
   const before = JSON.stringify(state);
   const seen = new Set(state.seen);
   // Failing checks no longer arrive here as task events (owner 6 Dec): the board runs every requirement's check after
-  // each turn and starts the next turn itself (turn-checks.ts). Watched documents and answered decisions still do.
+  // each turn and shows the results on the project, starting no turn (turn-checks.ts). Watched documents and answered
+  // decisions still arrive.
   for (const doc of watch.documents) {
     const next = revision(root, ray, doc), previous = state.documents[doc];
     if (previous && next !== previous) state.pending.push({

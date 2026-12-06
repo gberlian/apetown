@@ -4,51 +4,23 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CheckService, cardCheckId } from "./checks.ts";
-import { decideAfterTurn, failureMessage, LOOP_LIMIT, projectRequirements, runRequirements, type CheckOutcome, type TurnCheckState } from "./turn-checks.ts";
+import { projectRequirements, recordOutcomes, runRequirements, type CheckOutcome } from "./turn-checks.ts";
 
-const fresh = (): TurnCheckState => ({ auto: [], streak: 0, signature: "" });
 const fail = (name: string, output = "exit 1\nboom"): CheckOutcome => ({ name, declaration: "check: run x", pass: false, output });
 const pass = (name: string): CheckOutcome => ({ name, declaration: "check: run x", pass: true, output: "exit 0" });
 
-test("all checks pass: no next turn, streak cleared", () => {
-  const { state, action } = decideAfterTurn({ ...fresh(), streak: 2, signature: "A", auto: ["t1"] }, "t1", [pass("A")]);
-  assert.equal(action, "none");
-  assert.equal(state.streak, 0);
+test("a turn's checks are recorded with each one's last output line, and nothing else follows", () => {
+  const state = recordOutcomes({}, "t1", [pass("A"), fail("B", "x\nTypeError at line 3")]);
   assert.equal(state.checked, "t1");
+  assert.deepEqual(state.results, [{ name: "A", pass: true, line: "exit 0" }, { name: "B", pass: false, line: "TypeError at line 3" }]);
+  assert.ok(state.at);
+  // The automatic next turn, the loop count and the owner question are gone (owner 6 Dec).
+  assert.equal(Object.keys(state).sort().join(","), "at,checked,results");
 });
 
-test("a failure after the owner's turn queues the next turn without counting it", () => {
-  const { state, action } = decideAfterTurn(fresh(), "owner-turn", [pass("A"), fail("B")]);
-  assert.equal(action, "queue");
-  assert.equal(state.streak, 0);
-  assert.equal(state.signature, "B");
-});
-
-test("three automatic turns with the same failures stop and ask the owner once", () => {
-  let state = decideAfterTurn(fresh(), "owner", [fail("B")]).state;
-  const actions: string[] = [];
-  for (let i = 1; i <= LOOP_LIMIT + 1; i++) {
-    state = { ...state, auto: [...state.auto, "a" + i] };
-    const next = decideAfterTurn(state, "a" + i, [fail("B")]);
-    actions.push(next.action);
-    state = next.action === "ask" ? { ...next.state, asked: "d-1" } : next.state;
-  }
-  assert.deepEqual(actions, ["queue", "queue", "ask", "none"]);
-});
-
-test("progress (a different failing set) restarts the count", () => {
-  const state = { ...fresh(), auto: ["a1", "a2"], streak: 2, signature: "B" };
-  const next = decideAfterTurn(state, "a2", [fail("C")]);
-  assert.equal(next.action, "queue");
-  assert.equal(next.state.streak, 1);
-});
-
-test("the next turn's message names the failing checks and their output tail", () => {
-  const text = failureMessage([pass("A"), fail("Card: build passes", "x".repeat(4000) + "\nTypeError at line 3")]);
-  assert.match(text, /1 of 2 failed/);
-  assert.match(text, /### Card: build passes/);
-  assert.match(text, /TypeError at line 3/);
-  assert.ok(text.length < 2500);
+test("the board never queues a turn on failure: the module exports no queue or decision path", async () => {
+  const mod = await import("./turn-checks.ts") as Record<string, unknown>;
+  for (const name of ["decideAfterTurn", "failureMessage", "yieldToOwner", "LOOP_LIMIT"]) assert.equal(mod[name], undefined, name);
 });
 
 test("a project's requirements are its result check and each card's check, recorded where the board shows checks", async () => {

@@ -7,6 +7,7 @@ import { repoRowAsync } from "./repos-tab.ts";
 import { readConfig } from "./harness/provider.ts";
 import { addBoardTask, applyBoardVerdict, boardTask, boardTasks, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
 import { boardQueue, writeBoardCheck } from "./board-validator.ts";
+import { lastTurnChecks } from "./turn-checks.ts";
 
 export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|pause|artifacts|tasks|preview|code|skills|decisions)(?:\/(.+))?)?$/;
 
@@ -60,6 +61,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
             repository, previews,
             previewPort:settings.port, previewMicrophone:settings.microphone, previewUrl,
             previewKey:selectProjectPreview(project, artifacts, previews, settings.port, previewUrl)?.key,
+            lastChecks: lastTurnChecks(root, ray!, project.id),
             watchers: watchers.map(({ id, title, paused, createdAt }) => ({ id, title, paused, createdAt })),
             tasks: tasks.get(project.id)!.map(task => {
               const failure = task.failures.at(-1);
