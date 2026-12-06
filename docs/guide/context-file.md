@@ -1,8 +1,8 @@
-# The context file and the agent's notes
+# Context file
 
 Each chat with a project's agent keeps one Markdown file, its context file. Every request to the model is made of three things: the fixed system text, the tools, and one message that holds the context file followed by the new message. Earlier turns are not replayed one by one; they are written into the file.
 
-## What is in the file
+## Sections
 
 The file has four sections, in this order, each under its own level-1 heading:
 
@@ -40,7 +40,7 @@ The agent's notes are the `# Working memory` section. The agent rewrites them wi
 
 You can read and change the whole file from the **Context** button in the chat. The editor saves up to 400,000 characters.
 
-## When a change takes effect
+## When changes apply
 
 The opening of a turn never changes while the turn runs, so the provider can cache it and each further step costs less. A rewrite of the notes, by the agent or by you, is saved to the file at once and is read at the start of the next turn. The one exception is a turn that comes close to the model's limit; see [Folding during a turn](folding.md#during-a-turn).
 

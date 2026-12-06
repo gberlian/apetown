@@ -1,4 +1,4 @@
-# Folding old turns
+# Folding
 
 A chat's [context file](context-file.md) grows by one turn record per turn. Folding keeps it short: old turns become one line each, written by the board's code, not by a model.
 

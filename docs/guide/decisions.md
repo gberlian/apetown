@@ -9,7 +9,7 @@ A decision is a question only you can answer, asked on the board instead of gues
 - Room for a note, unless the question turns it off.
 - Optionally several questions in one decision, some of them with a free-text answer, and a deadline.
 
-Each decision is a JSON file in the workspace's `decisions` folder: `pending` while it waits, `answered` once you answer. Your answer is written into the same folder.
+Each decision is a `.json` file in the workspace's `decisions` folder: `pending` while it waits, `answered` once you answer. Your answer is written into the same folder.
 
 ## Who asks
 

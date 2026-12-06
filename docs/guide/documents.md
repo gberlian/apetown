@@ -1,6 +1,6 @@
 # Documents and embeds
 
-A project's documents are files in its repository: the README and the Markdown, text and CSV files in its `docs` folder, plus notes added on the board and files the agent published. The **Documents** tab lists them by their first heading, with the first lines of each.
+A project's documents are files in its repository: the `README.md` and the Markdown, text and `.csv` files in its `docs` folder, plus notes added on the board and files the agent published. The **Documents** tab lists them by their first heading, with the first lines of each.
 
 ## Reading and editing
 
@@ -21,6 +21,6 @@ Headings and phrases work in Markdown files; in code and other text files use li
 
 An embed that cannot be resolved shows the reason in its place, for example `file not found: plan.md`.
 
-## What an embed may open
+## Limits
 
 Embeds read text files inside the workspaces folder, the code folder or a project's repository. They never open a folder whose name starts with a dot (such as `.git` or `.env`), a binary file or a file over 2 MB, and a link may not lead outside those folders.

@@ -32,6 +32,6 @@ The project's **Repo** tab shows where the repository is:
 
 Below that are the project's commits; click one to see its changes.
 
-## What the board writes into the repository
+## Files the board commits
 
 Each task you add is committed as a Markdown file under `.apetown/requirements/`. The project's [summary page](summary-page.md) lives beside it in `.apetown/index.html`.
