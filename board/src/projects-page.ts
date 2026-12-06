@@ -476,6 +476,7 @@ aside.panel[hidden], #pveil[hidden] { display:none; }
 .side-lib .more { margin-top:10px; } #settings-board label[hidden] { display:none; } #settings-provider .hs.ok { color:var(--done); } #settings-provider .hs.no { color:var(--hot); } #settings-provider .row { justify-content:flex-start; margin-top:8px; } #settings-board .theme-controls > h3 { display:none; } p.err:empty { display:none; }
 .trow { cursor:pointer; } .trow .hs { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:nowrap; } .trow.bad .hs, .lrow.bad .hs { color:var(--hot); } .trow.live .hs { color:var(--done); }
 .sk { cursor:pointer; align-items:center; } .sk input { appearance:none; flex:none; width:30px; height:16px; border-radius:8px; background:var(--rule); position:relative; cursor:pointer; margin:0; } .sk input::after { content:""; position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:50%; background:var(--soft); transition:left .15s; } .sk input:checked { background:var(--done); } .sk input:checked::after { left:16px; background:var(--ink); } .sk input:disabled { opacity:.5; cursor:default; }
+section#settings .theme-controls { background:none; padding:0; margin:0; border:0; } section#settings .theme-controls > :is(h3, button, p) { display:none; }
 section#settings h3 { margin:18px 0 4px; } section#settings h4 { margin:10px 0 2px; color:var(--mute); font-weight:600; font-size:calc(12px * var(--font-scale)); } section#settings .set-list label.lrow { margin:0; }
 section#settings .set-list select { background:var(--ink); color:var(--text); border:1px solid var(--rule); border-radius:4px; font:inherit; padding:3px 6px; max-width:60%; } section#settings .set-list input:not([type=checkbox]) { width:auto; } section#settings .sk input { width:30px; }
 .hrow { cursor:pointer; } .hrow .hs { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:nowrap; } .hrow.bad .hs { color:var(--hot); } .hrow.ok .hs { color:var(--done); }
@@ -667,7 +668,7 @@ export function projectPage(ray: string, decisionToken = "", place = "", taskBoa
 <div class="project-nav-row"><nav class="project-nav" id="places" aria-label="Workspace pages">${places}</nav></div>
 <div class="main-pane"><div class="rpm" id="rpm"></div><main class="shared" id="shared" hidden><div class="shared-list" id="shared-list"></div></main>
 <main class="workspace-library" id="workspace-library" hidden></main>
-<section id="settings" class="settings-page" hidden><form id="floor-form"><h2>Settings</h2><h3>Provider</h3><div class="set-list" id="settings-provider"></div><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label><label class="switch">Steps show the command itself, not its title <input type="checkbox" id="raw-cmd"></label></div><output></output></form></section></div></div>
+<section id="settings" class="settings-page" hidden><form id="floor-form"><h2>Settings</h2><h3>Provider</h3><div class="set-list" id="settings-provider"></div><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label></div><output></output></form></section></div></div>
 <section class="chat${taskBoard ? "" : " parallel-active"}"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header class="project-sidebar-heading" id="project-sidebar-heading" hidden><strong id="sidebar-project-title"></strong></header><nav class="project-detail-tabs" id="project-detail-tabs" aria-label="Project sidebar" hidden><button type="button" data-project-detail="chat" aria-pressed="true">Chat</button><button type="button" data-project-detail="decisions" aria-pressed="false">Decisions<small id="project-decision-count" hidden></small></button><button type="button" data-project-detail="documents" aria-pressed="false">Documents</button><button type="button" data-project-detail="code" aria-pressed="false">Code</button><button type="button" data-project-detail="skills" aria-pressed="false">Skills</button></nav><header><span class="chat-title">${taskBoard ? "Planner" : "Project agent"}</span><select id="workspace-chats" aria-label="Workspace chat" hidden><option value="">Planner</option></select><button type="button" id="new-chat" hidden>${taskBoard ? "New chat" : "New agent"}</button><button type="button" class="chat-usage" id="chat-usage" hidden>Context</button><button type="button" class="chat-usage" id="parallel-context" hidden>Context</button><button type="button" class="chat-usage" id="reset-project-chat" hidden>Reset chat</button><span id="agent-status" class="agent-status" hidden></span><button type="button" id="agent-menu-trigger" class="agent-menu-trigger" aria-label="Agent options" title="Agent options" popovertarget="agent-menu" hidden>···</button><div id="agent-menu" popover><div id="agent-menu-actions"></div></div></header><nav class="agent-tabs" id="agent-tabs" aria-label="Agent chats" hidden></nav><div id="no-project-agent" class="delivery-agent-empty" hidden><p></p><a href="/board/connect" id="project-connect" hidden>Connect AI</a></div><div class="planner-brief"><button class="brief-line" id="dq-wait" type="button" hidden><span class="brief-label">Needs you</span><span data-decision-title></span></button><div class="brief-line" id="chat-now" aria-live="polite"></div><button type="button" class="wake-pause" id="wake-pause" hidden></button></div><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div id="parallel-meta" hidden></div><div class="chat-log" id="parallel-log" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><form class="chat-compose" id="chat-compose"${taskBoard ? "" : " hidden"}><textarea id="chat-text" aria-label="Message the planner" rows="3" maxlength="16000" required placeholder="Message the planner"></textarea><div class="compose-bar"><label id="planner-model" class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><label id="parallel-model-label" class="chip-select" hidden><select id="parallel-model" aria-label="Chat model"><option value="default">Workspace default</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form><section class="project-details" id="project-details" aria-label="Project details" hidden></section></section></div>
 ${DELIVERY_DIALOG}
 <dialog id="app-settings-dialog" aria-label="App settings"><button type="button" data-close>Done</button></dialog>
@@ -1070,16 +1071,20 @@ var PROVIDERS = null, providersBusy = false;
 function drawProvidersSettings() {
   const box = document.getElementById("settings-provider"); if (!box) return;
   const rows = PROVIDERS == null ? [{ provider: "claude", wait: true }, { provider: "codex", wait: true }] : PROVIDERS;
+  // Board design: a ✓ when the provider answers, else one Log in; the last result paints at once and is rechecked quietly.
   box.innerHTML = rows.map(p => '<div class="lrow"><span class="t">' + (p.provider === "claude" ? "Claude" : "Codex") + (p.wait ? '' : '<small>' + esc(p.ok ? p.model : p.detail || "") + '</small>') + '</span>' +
-    '<span class="hs' + (p.wait ? '' : p.ok ? ' ok' : ' no') + '">' + (p.wait ? 'checking…' : p.ok ? 'ready' : 'not connected') + '</span></div>').join("") +
-    '<div class="row"><button type="button" class="quiet" id="provider-check"' + (providersBusy ? ' disabled' : '') + '>Check</button><a class="quiet" href="/board/connect" target="_blank" rel="noopener">Sign in</a></div>';
+    (p.wait ? '<span class="hs">checking…</span>' : p.ok ? '<span class="hs ok" title="Answers">✓</span>' : '<a class="quiet" href="/board/connect" target="_blank" rel="noopener">Log in</a>') + '</div>').join("") +
+    (rows.some(p => !p.wait && !p.ok) ? '<div class="row"><button type="button" class="quiet" id="provider-check"' + (providersBusy ? ' disabled' : '') + '>' + (providersBusy ? 'Checking…' : 'Check again') + '</button></div>' : '');
 }
 async function checkProviders() {
-  if (providersBusy) return; providersBusy = true; PROVIDERS = null; drawProvidersSettings();
+  if (providersBusy) return; providersBusy = true;
+  if (!PROVIDERS) { try { PROVIDERS = JSON.parse(sessionStorage.getItem("board-providers") || "null"); } catch {} }
+  drawProvidersSettings();
   try {
     const r = await fetch("/api/projects/providers", { method: "POST", headers: { "content-type": "application/json", "x-decision-token": DECISION_TOKEN }, body: "{}" });
     const d = await r.json(); if (!r.ok) throw Error(d.error || "Check failed");
     PROVIDERS = d.providers || [];
+    try { sessionStorage.setItem("board-providers", JSON.stringify(PROVIDERS)); } catch {}
   } catch (e) { PROVIDERS = [{ provider: "claude", ok: false, detail: e.message }, { provider: "codex", ok: false, detail: e.message }]; }
   finally { providersBusy = false; drawProvidersSettings(); }
 }
@@ -2106,10 +2111,10 @@ let modelLoaded = false, modelSave = Promise.resolve();
 if (modelSel) { modelSel.onchange = () => { const choice = modelSel.value; modelSave = modelSave.then(() => loadModel(choice)); }; }
 // Loaded once the chat tab is first shown, not on page load.
 function ensureModel() { if (!modelLoaded && modelSel) { modelLoaded = true; loadModel(); } }
-const rawBox = document.getElementById("raw-cmd");
-function rawCmd() { try { return localStorage.getItem("board-raw-commands") === "1"; } catch { return false; } }
-rawBox.checked = rawCmd();
-rawBox.onchange = (e) => { try { localStorage.setItem("board-raw-commands", e.target.checked ? "1" : "0"); } catch {} location.reload(); };
+
+function rawCmd() { return false; }
+
+
 let docRequest = 0;
 async function openDocument(relative) {
   beginPanel({ doc: relative });
@@ -2217,11 +2222,9 @@ function serviceRows(d) {
     const host = address?.endsWith("/") ? address.slice(0, -1) : address;
     return '<div class="lrow srow' + (x.status === "running" ? ' up' : x.status === "crashed" ? ' bad' : '') + '">' +
       '<button type="button" class="service-summary" data-svc="' + esc(x.name) + '" data-ray="' + esc(p.ray) + '">' +
-      '<span class="service-name">' + esc(x.name) + '</span>' +
-      (x.command ? '<code title="' + esc(x.command) + '">' + esc(x.command) + '</code>' : "") +
-      (directory ? '<span class="service-cwd" title="' + esc(directory) + '">' + esc(cwd) + '</span>' : "") + '</button>' +
+      // Board design: a service row is its name, address and state; the command, folder and PID are in the opened service.
+      '<span class="service-name" title="' + esc([x.command, cwd].filter(Boolean).join(" in ")) + '">' + esc(x.name) + '</span></button>' +
       (x.address ? '<a class="addr" href="' + esc(x.address) + '" target="_blank" rel="noopener">' + esc(host) + '</a>' : '') +
-      (x.pid ? '<span class="service-pid">PID ' + esc(x.pid) + '</span>' : "") +
       '<span class="hs">' + esc(serviceState(x.status)) + '</span></div>';
   }).join("")).join("");
 }
@@ -2659,4 +2662,52 @@ export function connectPage(): string {
 <p>In a terminal run <code>codex login</code> and sign in with your ChatGPT account.</p>
 <p style="margin-top:22px;color:var(--mute)">Then go back; the board checks again.</p>
 </main></body></html>`;
+}
+
+/** The board-wide decision inbox at /board/decisions (no project): every workspace's open decisions as list rows,
+ * grouped by workspace. The row opens the decision in its workspace; the ⋯ menu dismisses it in place. The rays'
+ * own instructions and the decisions CLI send the owner here, so it must never fall back to the workspace list. */
+export function decisionInboxPage(items: { ray: string; id: string; title: string; question: string; createdAt: string }[], token: string): string {
+  const when = (at: string) => {
+    const d = new Date(at); if (isNaN(+d)) return "";
+    const now = new Date(), hm = d.toTimeString().slice(0, 5), day = d.getDate() + " " + d.toLocaleString("en", { month: "short" });
+    return d.toDateString() === now.toDateString() ? hm : d.getFullYear() === now.getFullYear() ? day + " " + hm : day + " " + d.getFullYear();
+  };
+  const groups = new Map<string, typeof items>();
+  for (const x of items) groups.set(x.ray, [...(groups.get(x.ray) ?? []), x]);
+  const body = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([ray, rows]) =>
+    `<section class="dgroup"><h2><a href="/board/p/${encodeURIComponent(ray)}">${esc(ray)}</a></h2>` + rows.map(x =>
+      `<div class="drow" data-ray="${esc(ray)}" data-id="${esc(x.id)}"><a class="dmain" href="/board/p/${encodeURIComponent(ray)}?decision=${encodeURIComponent(x.id)}"><b>${esc(x.title)}</b><span>${esc(x.question.replace(/\s+/g, " "))}</span></a>` +
+      `<time datetime="${esc(x.createdAt)}">${esc(when(x.createdAt))}</time><details class="dmenu"><summary aria-label="Actions">⋯</summary><div><button type="button" data-dismiss>Dismiss</button><output></output></div></details></div>`).join("") + `</section>`).join("");
+  return `${HEAD("Decisions")}<body>
+<nav class="top"><a href="/board/projects">Workspaces</a><span class="grow"></span></nav>
+<style>
+.dinbox { max-width:900px; margin:0 auto; padding:8px 18px 40px; } .dinbox > h1 { font-size:calc(20px * var(--font-scale)); font-weight:600; margin:18px 0 6px; }
+.dgroup h2 { font-size:calc(14px * var(--font-scale)); font-weight:500; margin:22px 0 4px; } .dgroup h2 a { color:var(--mute); text-decoration:none; } .dgroup h2 a:hover { color:var(--text); }
+.drow { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:12px; align-items:center; border-bottom:1px solid var(--rule); }
+.dmain { display:block; min-width:0; padding:10px 0; color:var(--text); text-decoration:none; } .dmain:hover b { text-decoration:underline; text-underline-offset:3px; }
+.dmain b { display:block; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .dmain span { display:block; color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:calc(13px * var(--font-scale)); }
+.drow time { color:var(--dim); font-size:calc(12px * var(--font-scale)); white-space:nowrap; }
+.dmenu { position:relative; } .dmenu summary { list-style:none; cursor:pointer; padding:2px 8px; border:1px solid var(--rule); border-radius:5px; color:var(--soft); } .dmenu summary::-webkit-details-marker { display:none; }
+.dmenu > div { position:absolute; right:0; top:calc(100% + 4px); z-index:5; background:var(--card); border:1px solid var(--rule); border-radius:6px; padding:6px; min-width:150px; }
+.dmenu button { width:100%; text-align:left; background:none; border:0; color:var(--text); font:inherit; padding:6px 8px; cursor:pointer; border-radius:4px; } .dmenu button:hover { background:var(--hover); }
+.dmenu output { display:block; color:var(--fail); font-size:calc(12px * var(--font-scale)); }
+</style>
+<main class="dinbox"><h1>Decisions</h1>${body || `<p class="mute">Nothing waits for you.</p>`}</main>
+<script>
+const DECISION_TOKEN = ${JSON.stringify(token)};
+document.addEventListener("click", async (e) => {
+  const button = e.target.closest("[data-dismiss]"); if (!button) return;
+  const row = button.closest(".drow"), out = row.querySelector("output"), title = row.querySelector("b").textContent;
+  if (button.dataset.confirm !== "1") { button.dataset.confirm = "1"; button.textContent = "Dismiss " + title + "?"; return; }
+  button.disabled = true; button.textContent = "Dismissing…";
+  try {
+    const r = await fetch("/api/decisions/answer", { method:"POST", headers:{ "content-type":"application/json", "x-decision-token":DECISION_TOKEN },
+      body: JSON.stringify({ ray: row.dataset.ray, id: row.dataset.id, key:"dismissed", note:"" }) });
+    if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || "Could not dismiss");
+    const group = row.parentElement; row.remove(); if (!group.querySelector(".drow")) group.remove();
+  } catch (err) { out.textContent = err.message; button.disabled = false; button.textContent = "Dismiss"; button.dataset.confirm = ""; }
+});
+document.addEventListener("click", (e) => { for (const d of document.querySelectorAll("details.dmenu[open]")) if (!e.composedPath().includes(d)) d.open = false; });
+</script></body></html>`;
 }

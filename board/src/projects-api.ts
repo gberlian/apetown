@@ -21,7 +21,7 @@ import { loadHandoffDetail } from "./handoff-detail.ts";
 import { DecisionService, safeImage, authorizeDecisionPost } from "./decisions.ts";
 import { renderDoc, safeUnder, serveDocAsset, DOC_STYLE } from "./docs-page.ts";
 import { builtPdf, primeProjectFiles } from "./library.ts";
-import { connectPage, projectsPage, projectPage } from "./projects-page.ts";
+import { connectPage, projectsPage, projectPage, decisionInboxPage } from "./projects-page.ts";
 import { parseGoals, readRayGoals } from "./goals.ts";
 import { CheckService } from "./checks.ts";
 import { EDIT_LOG, type OwnerEdit } from "./edits-summary.ts";
@@ -151,6 +151,11 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     const rays = projectRays(config.raysRoot);
     const from = url.searchParams.get("p") ?? (library ? url.searchParams.get("project") ?? url.searchParams.get("ray") : null) ?? "";
     const ray = validRayName(from) && rays.includes(from) ? from : library ? undefined : rays.includes("coordinator") ? "coordinator" : rays[0];
+    if (!ray && place[1] === "decisions") {
+      const items = decisions.list().filter(x => (x.state === "pending" || x.applicationPending) && x.decision).map(x => ({ ray: x.ray, id: x.id,
+        title: x.decision!.title, question: x.decision!.question ?? "", createdAt: x.decision!.createdAt ?? "" }));
+      return html(decisionInboxPage(items, decisions.issueToken()));
+    }
     if (!ray) return Response.redirect(new URL("/board/projects", url).toString(), 302);
     return html(projectPage(ray, decisions.issueToken(), place[1], url.searchParams.get("tasks") === "1" || place[1] === "workers"));
   }

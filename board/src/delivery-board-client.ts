@@ -182,6 +182,12 @@ dialog#delivery-dialog { width:min(480px, calc(100vw - 32px)); padding:0; }
 .agent-turn-activity button { border:0; background:transparent; color:var(--soft); font:inherit; padding:2px 0; cursor:pointer; }
 .agent-turn-activity button:hover { color:var(--text); text-decoration:underline; background:transparent; }
 .agent-turn-activity time { font-size:.88em; }
+.agent-turn-activity button time { color:var(--mute); }
+details.earlier { border-bottom:1px solid var(--rule); margin:0 0 12px; padding-bottom:6px; }
+details.earlier > summary { cursor:pointer; color:var(--mute); padding:6px 0; list-style:none; }
+details.earlier > summary::-webkit-details-marker { display:none; }
+details.earlier > summary::before { content:"▸ "; color:var(--dim); } details.earlier[open] > summary::before { content:"▾ "; }
+details.earlier > summary:hover { color:var(--text); }
 .delivery-layout .chat-log .msg a { color:var(--done); text-underline-offset:3px; }
 
 .delivery-layout .chat > header { min-height:44px; }

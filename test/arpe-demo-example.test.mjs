@@ -51,7 +51,7 @@ test('arpe-demo example: board decision API links a card and saves one owner ans
   for(let i=0;i<60;i++){try{if((await fetch(base+'/health')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
   const p=await (await fetch(base+'/api/board/project/arpe-demo')).json();assert.equal(p.results[0].cards[4].decisionItem.state,'pending');
   assert.match(await (await fetch(base+'/board/decisions')).text(),/countdown-review/);
-  const html=await (await fetch(base+'/board/p/arpe-demo')).text();const token=/const DECISION_TOKEN = "([^"]+)"/.exec(html)[1];
+  const html=await (await fetch(base+'/board/p/arpe-demo')).text();const token=/(?:const|let) DECISION_TOKEN = "([^"]+)"/.exec(html)[1];
   const request=(headers,key='online')=>fetch(base+'/api/decisions/answer',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({ray:'arpe-demo',id:'countdown-review',key,note:''})});
   assert.equal((await request({})).status,403);
   assert.equal((await request({origin:base,'x-decision-token':token},'invalid')).status,400);

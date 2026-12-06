@@ -303,7 +303,7 @@ function drawParallelChat(data) {
   replaceScrollContent(parallelMeta, metadata);
   parallelMeta.hidden = !metadata;
   parallelMeta.querySelector("[data-open-chat-card]")?.addEventListener("click", () => openCard(data.card.result, card.index));
-  replaceScrollContent(parallelLog, data.turns.map(turn => {
+  replaceScrollContent(parallelLog, (TASK_BOARD ? "" : earlierHtml(!data.turns.length)) + (data.turns.map(turn => {
     const live = data.busy && turn === data.turns.at(-1);
     const starts = turn.events.filter(event => event.kind === "start");
     let tools = "";
@@ -324,9 +324,11 @@ function drawParallelChat(data) {
     }
     const at = turn.endedAt || turn.at;
     const stamp = new Date(at).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
-    const toolLabel = starts.length ? starts.length + (starts.length === 1 ? ' tool' : ' tools') : 'Details';
+    // A turn without tools opens its details from its time; "Details" read as the speaker's name (6 Dec).
+    const toolLabel = starts.length ? starts.length + (starts.length === 1 ? ' tool' : ' tools') : "";
+    const time = '<time datetime="' + esc(at) + '">' + esc(stamp) + '</time>';
     const meta = '<div class="agent-turn-activity"><button type="button" data-chat-turn="' + esc(turn.id) + '">' +
-      (live ? "Working…" : toolLabel) + '</button><time datetime="' + esc(at) + '">' + esc(stamp) + '</time></div>';
+      (live ? "Working…" : toolLabel || time) + '</button>' + (live || toolLabel ? time : "") + '</div>';
     const incoming = turn.source ? agentEventHtml(turn) : chatMd(turn.text);
     const start = data.projectId && turn.id === data.projectId;
     return '<div class="ex" data-agent-turn="' + esc(turn.id) + '">' + (start ? "" :
@@ -334,8 +336,33 @@ function drawParallelChat(data) {
       '<div class="turn session">' + meta + tools +
       (turn.answer ? '<div class="msg" data-scroll-key="message:reply:' + esc(turn.id) + '">' + chatMd(turn.answer) + '</div>' : "") +
       (turn.error ? '<p class="bad" role="status">' + esc(turn.error) + '</p>' : "") + '</div></div>';
-  }).join("") || '<p class="mute">' + (data.card ? "Tell the chat how you’d like it to work on this card." : "Send a message to start this chat.") + '</p>');
+  }).join("") || '<p class="mute">' + (data.card ? "Tell the chat how you’d like it to work on this card." : "Send a message to start this chat.") + '</p>'));
+  parallelLog.querySelector("details.earlier")?.addEventListener("toggle", event => { earlierOpen = event.currentTarget.open; });
   if (nearBottom) parallelLog.scrollTop = parallelLog.scrollHeight;
+}
+// Owner 6 Dec: the workspace's earlier conversation (one agent for the whole workspace) stays readable above each
+// project's own chat: loaded once per page, read-only, open while the project chat has nothing yet.
+let earlierTurns = null, earlierOpen = null, earlierLoading = false;
+function loadEarlier() {
+  if (earlierLoading || earlierTurns) return;
+  earlierLoading = true;
+  fetch("/api/board/project/" + encodeURIComponent(RAY) + "/chat?earlier=1", { cache:"no-store" })
+    .then(response => response.ok ? response.json() : { turns: [] })
+    .catch(() => ({ turns: [] }))
+    .then(data => {
+      earlierTurns = data.turns || [];
+      if (earlierTurns.length && activeChatData && !TASK_BOARD) { chatSignature = ""; drawParallelChat(activeChatData); }
+    });
+}
+function earlierHtml(empty) {
+  if (!earlierTurns) { loadEarlier(); return ""; }
+  if (!earlierTurns.length) return "";
+  const open = earlierOpen ?? empty;
+  const when = at => { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleDateString([], { day:"numeric", month:"short" }) + " " + d.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }); };
+  return '<details class="earlier"' + (open ? " open" : "") + '><summary>Earlier conversation</summary>' + earlierTurns.map(turn =>
+    '<div class="ex">' + (turn.owner ? '<div class="turn owner"><div class="msg">' + chatMd(turn.owner) + '</div></div>' : "") +
+    '<div class="turn session"><div class="agent-turn-activity"><time datetime="' + esc(turn.at) + '">' + esc(when(turn.at)) + '</time></div>' +
+    '<div class="msg">' + chatMd(turn.answer) + '</div></div></div>').join("") + '</details>';
 }
 function agentEventHtml(turn) {
   if (turn.source === "task") {

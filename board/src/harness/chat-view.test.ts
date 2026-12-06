@@ -45,3 +45,28 @@ test("project startup is hidden while owner text remains visible", async () => {
   assert.deepEqual(splitMessage("## Since the last turn\n- 2026-12-04 10:00 start (new-project): "), { text: "", events: [] });
   assert.equal(splitMessage("## From the owner\n- 2026-12-04 10:00 owner: " + oldStart + "\n- 2026-12-04 10:01 owner: Please run the check").text, "Please run the check");
 });
+
+test("earlier workspace conversation: the owner's messages and the agent's replies, read-only, without failed or empty turns", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const path = await import("node:path");
+  const { earlierConversation } = await import("./chat-view.ts");
+  const root = mkdtempSync(path.join(tmpdir(), "earlier-"));
+  try {
+    mkdirSync(path.join(root, "space", ".board", "harness"), { recursive: true });
+    const rows = [
+      { at: "2026-12-01T08:00:00.000Z", message: "## From the owner\nhello", answer: "Hi.\nCards: none" },
+      { at: "2026-12-01T09:00:00.000Z", message: "## Since the last turn\n- 2026-12-01 09:00 wake: hourly", answer: "Checked the board." },
+      { at: "2026-12-01T10:00:00.000Z", message: "(turn process)", answer: "", reason: "error", error: "boom" },
+      { at: "2026-12-01T11:00:00.000Z", message: "(turn stopped)", answer: "" },
+    ];
+    writeFileSync(path.join(root, "space", ".board", "harness", "turns.jsonl"), rows.map(r => JSON.stringify(r)).join("\n") + "\n");
+    const out = earlierConversation(root, "space");
+    expect(out.total).toBe(2);
+    expect(out.turns).toEqual([
+      { at: "2026-12-01T08:00:00.000Z", owner: "hello", answer: "Hi." },
+      { at: "2026-12-01T09:00:00.000Z", owner: "", answer: "Checked the board." },
+    ]);
+    expect(earlierConversation(root, "missing").turns).toEqual([]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
