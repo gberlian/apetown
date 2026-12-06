@@ -34,14 +34,16 @@ The agent can fold earlier, with its `checkpoint` tool: it chooses how many rece
 
 ## During a turn
 
-A long turn can come close to the model's context window on its own, for example when a test prints a lot of output. Before each step the board estimates the size of the previous request. Past about 180,000 tokens, 90% of a 200,000-token window, it folds in the middle of the turn:
+A long turn can come close to the model's context window on its own, for example when a test prints a lot of output. Before each step the board estimates the size of the previous request. Past a share of the model's window, 90% by default (about 180,000 tokens of a 200,000-token window), it folds in the middle of the turn:
 
 - the tool output the model has already seen in this turn is replaced with one line saying whether the tool succeeded;
 - the output the model has not seen yet stays whole;
 - the opening is replaced with the current context file, so notes the agent saved earlier in the turn now apply.
 
-The full output stays in the turn's trace. The fold shows as a step in the turn, with a line such as:
+The full output stays in the turn's trace. The fold shows as a line in that turn, under its reply, and as a step in the turn's details:
 
 ```text
-Context near the model's window (about 182,400 tokens at step 37): folded mid-turn, earlier tool output of this turn shortened.
+Context was getting full (182,400 tokens); earlier tool output in this turn was shortened to one-line records
 ```
+
+The share is set per workspace in **Settings > Board**, as "Fold during a turn at", from 50% to 99% of the model's window. The board takes the window as 200,000 tokens for Claude models (1,000,000 for their long-context variants) and 272,000 for Codex models.
