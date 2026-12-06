@@ -49,6 +49,26 @@ export function turnDetails(t: Omit<TurnRecord, "usage" | "ms" | "reason"> & { u
     ...modelUsage(t),
     inputMessage: t.message, reply: t.answer, error: t.error,
     modelResponseBoundaries: t.provider === "claude",
-    steps: (t.steps ?? []).map((step, i) => ({ ...step, capture: captures[i] ?? null })),
+    steps: (t.steps ?? []).map((step, i) => {
+      // Owner 7 Dec: each step heads with its own tokens and cost. Older traces carry them only inside the captured
+      // model response.
+      const usage = (step as { modelTokens?: TurnRecord["usage"] }).modelTokens ?? capturedUsage(captures[i]?.response);
+      const own = usage ? modelUsage({ provider: t.provider, model: t.model, usage }) : null;
+      return { ...step, capture: captures[i] ?? null, tokens: own && own.input ? { ...own.input, output: own.output, estimate: own.estimate } : null };
+    }),
   };
+}
+
+/** A model response's usage from its captured JSON: Anthropic's own fields or jsx-ai's canonical ones. */
+export function capturedUsage(response?: string): TurnRecord["usage"] | undefined {
+  if (!response || !response.includes("usage")) return;
+  try {
+    const raw = JSON.parse(response) as { usage?: Record<string, number> };
+    const u = raw?.usage;
+    if (!u || typeof u !== "object") return;
+    if (typeof u.input_tokens === "number") return { inputTokens: u.input_tokens, outputTokens: u.output_tokens ?? 0, thinkingTokens: 0,
+      cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0 };
+    if (typeof u.inputTokens === "number") return { inputTokens: u.inputTokens, outputTokens: u.outputTokens ?? 0, thinkingTokens: u.thinkingTokens ?? 0,
+      cacheReadTokens: u.cacheReadTokens, cacheWriteTokens: u.cacheWriteTokens };
+  } catch {}
 }

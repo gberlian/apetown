@@ -181,7 +181,7 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .trace [hidden] { display:none !important; } .trace-switch { display:inline-flex; gap:8px; margin:4px 0 8px; color:var(--soft); } .trace-said { margin:6px 0 2px; } .trace-said :is(p,ul,ol,pre) { margin:0 0 .7em; } .trace-said :is(ul,ol) { padding-left:1.4em; } .trace-said > :last-child { margin-bottom:0; }
 .trace :is(h3,h4,h5), .content-group > h3 { margin:4px 0 6px; color:var(--soft); font-size:14px; overflow-wrap:anywhere; }
 .trace .trace-tool { padding:8px 10px; }
-.trace .trace-tools { border:1px solid var(--rule); border-radius:6px; }
+.trace .trace-tools { border:1px solid var(--rule); border-radius:6px; } .trace .trace-groups { display:grid; gap:8px; } .trace .trace-tokens { margin:-2px 0 8px; font-size:12px; }
 .trace .trace-tools pre { max-height:min(40dvh,320px); overflow:auto; overscroll-behavior:contain; }
 .trace .trace-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:10px; }
 .trace .trace-pair > * { min-width:0; }
@@ -2020,25 +2020,39 @@ function turnTraceHtml(t) {
   const stats = t.input ? [[native ? "Aggregate input tokens" : "Input tokens", fmtN(t.input.total)], ["Fresh input", fmtN(t.input.fresh)], ["Cached input", fmtN(t.input.cached)],
     ...(t.input.written ? [["Cache writes", fmtN(t.input.written)]] : []), ["Output tokens", fmtN(t.output)],
     ...(t.reasoning ? [[native ? "Of which reasoning" : "Reasoning tokens", fmtN(t.reasoning)]] : []), ["API price estimate", estimate]] : [];
+  // Owner 7 Dec: each step heads "Step N \u00B7 K tool calls \u00B7 duration \u00B7 cost" with its elapsed time once, its tokens on the
+  // line under it, and the tools that ran at the same time in one group.
+  let elapsed = 0;
   const steps = (t.steps || []).map((step, i) => {
-    const time = step.ms ? " · " + spanMs(step.ms) : "";
     const count = step.tools?.length || 0;
     const calls = count + (count === 1 ? " tool call" : " tool calls");
-    const caption = native ? "Codex App Server turn " + (i + 1) + " · " + calls +
-      (count && t.toolExecution === "after-runtime-response" ? " after the turn" : count && t.toolExecution === "inside-codex-turn" ? " during the turn" : "") :
-      (t.modelResponseBoundaries ? "Step " + (i + 1) : "Recorded activity") + " · " + calls;
-    const tools = (step.tools || []).map(tool => {
-      const timing = [tool.startedMs === 0 ? "At start" : tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "", spanMs(tool.ms)].filter(Boolean).join(" · ");
-      return '<div class="trace-tool"><h4><code>' + esc(tool.name) + '</code>' +
-        (tool.title ? ' ' + esc(tool.title) : '') + '<small>' + esc([tool.error ? "Failed" : "", timing].filter(Boolean).join(" · ")) + '</small></h4>' +
+    const starts = (step.tools || []).map(tool => tool.startedMs).filter(v => v != null);
+    const at = starts.length ? Math.min(...starts) : elapsed;
+    elapsed = Math.max(elapsed, at) + (step.ms || 0);
+    const k = step.tokens;
+    const caption = native ? "Codex App Server turn " + (i + 1) + " \u00B7 " + calls +
+      (count && t.toolExecution === "after-runtime-response" ? " after the turn" : count && t.toolExecution === "inside-codex-turn" ? " during the turn" : "") +
+      (step.ms ? " \u00B7 " + spanMs(step.ms) : "") :
+      ["Step " + (i + 1), calls, step.ms ? spanMs(step.ms) : "", k?.estimate ? k.estimate.map(money).join("\u2013") : "", at ? "+" + spanMs(at) : ""].filter(Boolean).join(" \u00B7 ");
+    const tokenLine = k ? '<p class="trace-meta trace-tokens">' + esc(["Read from cache " + fmtN(k.cached), "written to cache " + fmtN(k.written),
+      "input " + fmtN(k.fresh), "output " + fmtN(k.output)].join(" \u00B7 ")) + '</p>' : "";
+    const toolHtml = tool => '<div class="trace-tool"><h4><code>' + esc(tool.name) + '</code>' +
+        (tool.title ? ' ' + esc(tool.title) : '') + '<small>' + esc([tool.error ? "Failed" : "", tool.ms != null ? spanMs(tool.ms) : ""].filter(Boolean).join(" \u00B7 ")) + '</small></h4>' +
         '<div class="trace-pair"><div><h5>Input</h5><pre>' + esc(tool.args || "Unavailable") + '</pre></div>' +
         '<div><h5>Output</h5><pre>' + esc(tool.out ?? "Unavailable") + '</pre></div></div></div>';
-    }).join("");
+    // Tools whose run times overlap ran together: one box per group.
+    const groups = [];
+    for (const tool of step.tools || []) {
+      const start = tool.startedMs, end = start != null ? start + (tool.ms || 0) : null, last = groups.at(-1);
+      if (last && start != null && last.end != null && start < last.end + 50) { last.tools.push(tool); last.end = Math.max(last.end, end); }
+      else groups.push({ tools: [tool], end });
+    }
+    const tools = groups.map(g => '<div class="trace-tools">' + g.tools.map(toolHtml).join("") + '</div>').join("");
     const capture = step.capture;
     // Owner 7 Dec: each step shows its own text (the last one is the final reply) and Raw replaces the formatted parts.
     const said = step.responseText || (i === t.steps.length - 1 ? t.reply : "");
-    return '<section class="trace-step"><h3>' + esc(caption + time) + '</h3>' +
-      (tools ? '<div class="trace-tools" data-trace-formatted>' + tools + '</div>' : "") +
+    return '<section class="trace-step"><h3>' + esc(caption) + '</h3>' + tokenLine +
+      (tools ? '<div class="trace-groups" data-trace-formatted>' + tools + '</div>' : "") +
       (said ? '<div class="trace-said msg" data-trace-formatted>' + chatMd(said) + '</div>' : "") + '<div class="trace-pair" data-trace-raw hidden>' +
       tracePayload(native && capture?.runtimeRequest ? "Codex App Server input" : native ? "Apetown prompt" : "Runtime input", capture?.request,
         capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Input was not captured.") +

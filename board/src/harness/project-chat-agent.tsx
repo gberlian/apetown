@@ -302,6 +302,7 @@ if (import.meta.main) {
             }
             capturePayload(entry.capture, "response", response.raw ?? response);
             entry.responseText = response.text?.slice(0, 8000);
+            if (response.usage) entry.modelTokens = { thinkingTokens: 0, ...response.usage };
             if (cfg.provider === "codex") recordCodexItems(response.raw, step, record);
           }
         },

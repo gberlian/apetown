@@ -25,7 +25,9 @@ type Turn = { id: string; at: string; text: string; pid?: number; answer?: strin
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
   ms?: number; usage?: TurnRecord["usage"];
   toolExecution?: "inside-codex-turn" | "after-runtime-response";
-  steps: { index: number; ms?: number; responseText?: string; capture: RuntimeCapture }[];
+  steps: { index: number; ms?: number; responseText?: string; capture: RuntimeCapture;
+    /** The model response's own usage, for the step's token line and cost (owner 7 Dec). */
+    modelTokens?: TurnRecord["usage"] }[];
 };
 export type ChatEvent =
   | { kind: "start"; id: string; at?: string; name: string; input: unknown; step?: number; title?: string }

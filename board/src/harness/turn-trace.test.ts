@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleHarnessRoutes } from "../harness-routes.ts";
 import { safeArtifact } from "../project-arpe.ts";
-import { capturePayload, traceFile, type RuntimeCapture } from "./turn-trace.ts";
+import { capturePayload, traceFile, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 
 test("an exact Codex turn exposes the saved payloads only to the board owner", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "apetown-trace-"));
@@ -46,4 +46,14 @@ test("an exact Codex turn exposes the saved payloads only to the board owner", a
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("each step carries its own tokens and cost, from the trace or the captured response (owner 7 Dec)", () => {
+  const usage = { inputTokens: 300, outputTokens: 450, thinkingTokens: 0, cacheReadTokens: 12_000, cacheWriteTokens: 1_200 };
+  const details = turnDetails({ at: "2026-12-07T10:00:00.000Z", provider: "claude", model: "claude-opus-4-1", message: "hi", answer: "ok", steps: [
+    { index: 0, ms: 4000, tools: [], modelTokens: usage } as any,
+    { index: 1, ms: 2000, tools: [] } as any,
+  ] }, [{}, { response: JSON.stringify({ usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 500, cache_creation_input_tokens: 0 } }) }]);
+  expect(details.steps[0]!.tokens).toMatchObject({ fresh: 300, cached: 12_000, written: 1_200, output: 450 });
+  expect(details.steps[1]!.tokens).toMatchObject({ fresh: 10, cached: 500, written: 0, output: 20 });
 });
