@@ -14,7 +14,7 @@ import { projectChatTools, scheduleTools } from "./harness/project-chat-agent.ts
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
 import { DecisionService } from "./decisions.ts";
 
-test("a failing validator fans out once per subscribed agent and a document change goes only to its watcher", async () => {
+test("a failing validator records its requirement and is no watch event; a document change goes only to its watcher", async () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-watches-")));
   try {
     const ray = "watch-test";
@@ -35,19 +35,16 @@ test("a failing validator fans out once per subscribed agent and a document chan
       reason: "Checks whether the requested report exists", script: 'if (await Bun.file("report.txt").exists()) { console.log("PASS: report exists"); } else { console.log("FAIL: report missing"); process.exit(1); }',
     }));
     expect(taskColumn(failing)).toBe("Failing");
-    const developer = collectAgentEvents(root, ray, dev);
-    const reviewer = collectAgentEvents(root, ray, review);
-    expect(developer.pending).toHaveLength(1);
+    // A failing check is no watch event: the board runs the checks after each turn and starts the next one itself.
+    expect(collectAgentEvents(root, ray, dev).pending).toHaveLength(0);
+    expect(collectAgentEvents(root, ray, review).pending).toHaveLength(0);
     expect(failing.requirementCommit).toMatch(/^[0-9a-f]{40}$/);
-    expect(developer.pending[0]?.text).toContain("git show " + failing.requirementCommit);
     expect(execFileSync("git", ["show", failing.requirementCommit + ":.apetown/requirements/" + task.id + ".md"], {
       cwd:projectRepository(root, ray, project.id), encoding:"utf8",
     })).toContain(task.text);
-    expect(developer.pending[0]?.id).toBe(reviewer.pending[0]?.id);
-    expect(collectAgentEvents(root, ray, dev).pending).toHaveLength(1);
     writeFileSync(doc, "# Brief with an update\n");
-    expect(collectAgentEvents(root, ray, dev).pending).toHaveLength(1);
-    expect(collectAgentEvents(root, ray, review).pending.map(item => item.source)).toEqual(["task", "document"]);
+    expect(collectAgentEvents(root, ray, dev).pending).toHaveLength(0);
+    expect(collectAgentEvents(root, ray, review).pending.map(item => item.source)).toEqual(["document"]);
     const pass = applyBoardVerdict(failing, { exit: 0, output: "PASS: report exists", at: new Date().toISOString(), agent: dev.id });
     expect(taskColumn(pass)).toBe("Passing");
     expect(applyBoardVerdict(pass, { exit: 1, output: "FAIL: report missing", at: pass.verdict!.at, agent: review.id })).toEqual(pass);
@@ -86,7 +83,7 @@ test("a revised Inbox task validates and delivers from its own repository", asyn
     await prepareBoardTask(root, ray, project.id, task.id, async () => ({
       reason: "Checks the welcome heading", script: 'if ((await Bun.file("README.md").exists()) && (await Bun.file("README.md").text()).includes("# Welcome")) console.log("PASS: welcome heading"); else { console.log("FAIL: welcome heading missing"); process.exit(1); }',
     }));
-    expect(collectAgentEvents(root, ray, chat).pending[0]?.project).toBe(project.id);
+    expect(collectAgentEvents(root, ray, chat).pending).toHaveLength(0);
     const checkout = await prepareProjectCheckout(root, ray, chat, project.id);
     const run = projectChatTools(root, ray, checkout, undefined, undefined, chat, project.id);
     writeFileSync(path.join(checkout, "README.md"), "# Welcome\n");

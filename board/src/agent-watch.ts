@@ -98,21 +98,8 @@ export function collectAgentEvents(root: string, ray: string, chat: ProjectChat,
   if (!watch.react) return state;
   const before = JSON.stringify(state);
   const seen = new Set(state.seen);
-  const projects = boardProjects(root, ray).filter(project => watch.projects.includes(project.id));
-  for (const project of projects) for (const task of boardTasks(root, ray, project.id)) {
-    for (const event of task.failures) {
-      const outstanding = chat.projectId === project.id && task.verdict?.exit === 1 && task.failures.at(-1)?.id === event.id;
-      if (seen.has(event.id) || ((!chat.watch || event.at < chat.createdAt) && !outstanding)) continue;
-      seen.add(event.id);
-      state.pending.push({ id: event.id, source: "task", project: project.id, text: [
-        'Task entered Failing in "' + project.title + '".',
-        "Project ID " + project.id, "Task ID " + task.id, task.text,
-        ...(task.requirementCommit ? ["Start by reviewing the requirement change with git show " + task.requirementCommit + " in this project's checkout."] : []),
-        "Validation output: " + event.output.slice(-3200),
-        "Respond according to your role. Use task_check to rerun the saved validator if you implement or verify a fix.",
-      ].join("\n") });
-    }
-  }
+  // Failing checks no longer arrive here as task events (owner 6 Dec): the board runs every requirement's check after
+  // each turn and starts the next turn itself (turn-checks.ts). Watched documents and answered decisions still do.
   for (const doc of watch.documents) {
     const next = revision(root, ray, doc), previous = state.documents[doc];
     if (previous && next !== previous) state.pending.push({

@@ -83,10 +83,8 @@ test("manual projects keep their expectations and delivered snapshots when the p
     expect(status).toStartWith("Workspace: demo · Project: A better club guide (ID " + id + ")");
     expect(status).toContain("## Failing\n- " + task.id + ": Include the club opening time — FAIL: opening time is missing");
     expect(status).toContain("## Decisions waiting for the owner\nNone.");
-    const event = collectAgentEvents(root, ray, chat).pending[0];
-    expect(event).toMatchObject({ source:"task", project:id });
-    expect(event?.text).toContain("opening time is missing");
-    expect(collectAgentEvents(root, ray, chat).pending).toHaveLength(1);
+    // A failing check is no watch event: the board runs the checks after each turn and starts the next one itself.
+    expect(collectAgentEvents(root, ray, chat).pending).toHaveLength(0);
 
     writeFileSync(path.join(deliveryProjectFolder(root, ray, id), "preview.json"), JSON.stringify({ port:47758, microphone:true }));
     expect(readDeliveryPreviews(path.join(root, ray))).toEqual([]);
