@@ -16,6 +16,7 @@ import { applyBoardVerdict, boardTask, runBoardValidation, saveBoardTask, withTa
 import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
+import { guardedModelFetch, modelErrorMessage } from "./model-fetch.ts";
 
 const RUNTIME_TOOLS: Record<string, string> = {
   commandExecution: "Codex shell", fileChange: "Codex file change", webSearch: "Codex web search",
@@ -160,6 +161,9 @@ if (import.meta.main) {
     const checkout = selected ? await prepareProjectCheckout(root, ray, chat, selected) : checkoutPath(root, ray, id);
     const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, selected);
     const options = projectChatOptions(cfg, checkout);
+    // 6 Dec: a 429 with a long retry-after held a turn 20 min at 0 tokens. Claude calls go streamed with a first-byte
+    // limit and one retry; jsx-ai's own retries are off so the guard is the only policy.
+    if (cfg.provider === "claude") { globalThis.fetch = guardedModelFetch(globalThis.fetch); (options as any).retries = 0; }
     const insideCodexTurn = cfg.provider === "codex" && !watch;
     const trace: ChatTrace = { model: options.model || cfg.model, provider: cfg.provider, auth: cfg.auth, steps: [],
       toolExecution:insideCodexTurn ? "inside-codex-turn" : "after-runtime-response" };
@@ -272,7 +276,7 @@ if (import.meta.main) {
         nativeToolExecution: insideCodexTurn,
         maxSteps: 24,
         maxDurationMs: TURN_MS,
-      });
+      }).catch(error => { const plain = modelErrorMessage(error); throw plain ? Error(plain) : error; });
       trace.usage = result.usage;
       for (const step of result.steps) if (trace.steps[step.index]) trace.steps[step.index]!.ms = step.durationMs;
       const last = result.steps.at(-1)?.response;
