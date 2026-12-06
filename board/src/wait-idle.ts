@@ -5,7 +5,7 @@
  *   bun C:/Code/arpe/board/src/wait-idle.ts [--port 5195] [--timeout 300]
  *
  * Asks the running board for its running turns every 3 s. Exit 0 when none run (or the board does not answer: nothing
- * to cut off), 1 when turns are still running after the timeout (default 300 s); it prints which. */
+ * to cut off), 1 when turns are still running after the timeout (default 300 s), 2 when the board is too old to say. */
 const arg = (name: string, fallback: number) => {
   const i = Bun.argv.indexOf("--" + name);
   const v = i > 0 ? Number(Bun.argv[i + 1]) : NaN;
@@ -18,6 +18,7 @@ type Running = { ray: string; chat: string; turn: string; at: string };
 async function running(): Promise<Running[] | null> {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (response.status === 404) { console.log("This board does not report running turns yet; check by hand before restarting."); process.exit(2); }
     if (!response.ok) return null;
     return ((await response.json()) as { turns: Running[] }).turns;
   } catch { return null; }
