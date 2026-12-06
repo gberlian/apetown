@@ -662,8 +662,8 @@ export function projectPage(ray: string, decisionToken = "", place = "", taskBoa
 <div class="proj project-shell${taskBoard ? "" : " delivery-layout"}" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Workspaces"><div class="pick"><button id="pick-btn" aria-label="Switch workspace" aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b><i>▾</i></button><div class="pick-menu" id="pick-menu" hidden></div></div>
 <div class="mobile-panes" id="mobile-panes" role="group" aria-label="Workspace panes"><button type="button" data-mobile-pane="board" aria-pressed="true">Board</button><button type="button" data-mobile-pane="agents" aria-pressed="false">Details</button></div>
 </nav>
-<section class="workspace-intro" id="workspace-intro" aria-label="Workspace"><div id="workspace-brief"></div><button type="button" id="workspace-services" hidden>Services</button></section>
-<div class="delivery-project-nav-row" id="delivery-nav" hidden></div>
+<section class="workspace-intro" id="workspace-intro" aria-label="Workspace brief"><div id="workspace-brief"></div></section>
+<div class="delivery-project-nav-row" id="delivery-nav" hidden><div id="delivery-tabs"></div><button type="button" id="workspace-services" hidden>Services</button></div>
 <div class="project-nav-row"><nav class="project-nav" id="places" aria-label="Workspace pages">${places}</nav></div>
 <div class="main-pane"><div class="rpm" id="rpm"></div><main class="shared" id="shared" hidden><div class="shared-list" id="shared-list"></div></main>
 <main class="workspace-library" id="workspace-library" hidden></main>
@@ -977,7 +977,8 @@ async function tabs() {
   const me = d.projects.find((p) => p.ray === RAY); if (me) document.getElementById("pick-dot").className = "dot " + me.session;
   pickMenu.innerHTML = [...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => '<a href="/board/p/' + encodeURIComponent(p.ray) + '"' + (p.ray === RAY ? ' class="on"' : "") + ' title="' + esc(p.ray) + '"><span class="dot ' + p.session + '"></span>' + esc(p.name || p.ray) + '</a>').join("") +
     '<hr><a href="/board/projects">All workspaces</a>' + (d.editEnabled ? '<a href="/board/projects?new=1">+ New workspace</a>' : "") +
-    (TASK_BOARD ? "" : '<a href="' + placeHref("settings") + '" data-app-settings>App settings</a>');
+    (TASK_BOARD ? "" : (d.editEnabled ? '<div class="workspace-rename">' + inlineBrief("Rename workspace", "title", me?.name || RAY, "Rename workspace", true) + '</div>' : "") +
+      '<a href="' + placeHref("settings") + '" data-app-settings>App settings</a>');
 }
 pickBtn.onclick = (e) => { e.stopPropagation(); pickMenu.hidden = !pickMenu.hidden; pickBtn.setAttribute("aria-expanded", String(!pickMenu.hidden)); };
 document.addEventListener("click", (e) => { if (!pickMenu.hidden && !e.target.closest(".pick")) { pickMenu.hidden = true; pickBtn.setAttribute("aria-expanded", "false"); } });

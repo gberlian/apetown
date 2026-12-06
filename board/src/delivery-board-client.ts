@@ -3,20 +3,23 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-layout, #delivery-dialog { --board-control-size:max(16px,calc(16px * var(--font-scale))); font-size:var(--board-control-size); }
 .delivery-layout .project-top, .delivery-layout .delivery-project-nav-row, .delivery-layout .project-detail-tabs { font-size:max(15px,calc(15px * var(--font-scale))); }
 
-.delivery-board { max-width:1080px; margin:0 auto; padding:clamp(14px,2.4vw,28px) clamp(14px,2.4vw,28px) 32px; }
+.delivery-board { max-width:1240px; margin:0 auto; padding:clamp(14px,2vw,26px) clamp(14px,2vw,26px) 32px; }
+.delivery-project { container-type:inline-size; }
 .delivery-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .delivery-heading h1 { margin:0; min-width:0; font-size:clamp(21px,2.3vw,27px); line-height:1.2; }
-.project-context { color:var(--mute); white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0 12px; max-width:72ch; }
-.project-context p { margin:0 0 4px; }
-.project-context .project-purpose { color:var(--soft); }
-.workspace-intro { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:10px 18px 7px; min-width:0; }
-#workspace-brief { min-width:0; flex:1; }
-.workspace-intro strong { font-weight:600; overflow-wrap:anywhere; }
-.workspace-intro p { margin:2px 0 0; color:var(--mute); overflow-wrap:anywhere; }
-#workspace-services { flex:none; font-size:inherit; }
+.project-context { display:grid; gap:4px; color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 16px; max-width:72ch; }
+.workspace-intro { padding:9px 18px; min-width:0; }
+#workspace-brief { display:grid; gap:4px; color:var(--soft); line-height:1.35; }
+.brief-field { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:7px; align-items:baseline; }
+.brief-field-label { width:4.2em; font-size:.85em; color:var(--mute); }
+.project-context .brief-field-label { width:5em; }
+.delivery-layout #workspace-services { flex:none; font-size:inherit; min-height:36px; padding-inline:8px; border-color:transparent; }
+.delivery-layout #workspace-services:hover { border-color:var(--rule); }
+.workspace-rename { padding:4px 10px; }
+.workspace-rename :is(.inline-value,.inline-input) { width:100%; }
 .inline-brief { min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
-:is(#workspace-brief,.delivery-project) .inline-value { color:inherit; font:inherit; text-align:start; white-space:inherit; overflow-wrap:anywhere; width:fit-content; max-width:100%; padding:0; border:0; background:none; display:block; cursor:text; }
-:is(#workspace-brief,.delivery-project) .inline-value:hover { background:var(--row); text-decoration:underline; text-decoration-style:dotted; text-underline-offset:3px; }
+:is(#workspace-brief,.delivery-project,#pick-menu) .inline-value { color:inherit; font:inherit; text-align:start; white-space:inherit; overflow-wrap:anywhere; width:fit-content; max-width:100%; padding:0; border:0; background:none; display:block; cursor:text; }
+:is(#workspace-brief,.delivery-project,#pick-menu) .inline-value:hover { background:var(--row); text-decoration:underline; text-decoration-style:dotted; text-underline-offset:3px; }
 :is(#workspace-brief,.delivery-project) .inline-value[data-empty] { color:var(--mute); font-weight:400; }
 .inline-input { display:block; width:100%; min-width:0; color:inherit; font:inherit; background:var(--ink); border:1px solid var(--rule); border-radius:4px; padding:4px 6px; }
 .inline-brief output { display:block; font-size:14px; }
@@ -24,9 +27,11 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-nav-actions [data-new-delivery] { width:34px; padding:0; font-size:21px; line-height:1; }
 .delivery-layout .chat.has-project-details #parallel-context { display:none !important; }
 .delivery-layout .project-sidebar-heading #parallel-context { margin-inline-start:auto; font-size:14px; }
-.delivery-artifact-caption { padding:7px 12px; border-bottom:1px solid var(--rule); font-size:14px; color:var(--mute); overflow-wrap:anywhere; display:flex; justify-content:space-between; gap:10px; }
+.delivery-artifact-caption { padding:8px 12px; border-bottom:1px solid var(--rule); font-size:14px; color:var(--mute); overflow-wrap:anywhere; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.delivery-artifact-caption :is(a,button) { flex:none; }
 .delivery-layout .project-nav-row { display:none; }
 .delivery-project-nav-row { display:flex; align-items:center; justify-content:space-between; min-width:0; gap:8px; padding:0 12px; border-bottom:1px solid var(--rule); }
+#delivery-tabs { display:flex; gap:6px; flex:1 1 auto; align-items:center; min-width:0; }
 .delivery-project-nav, .project-detail-tabs { display:flex; min-width:0; overflow:auto; scrollbar-width:thin; gap:8px; }
 :is(.delivery-project-nav,.project-detail-tabs) button { flex:none; padding:9px 6px; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--mute); white-space:nowrap; }
 .delivery-project-nav button { max-width:260px; text-overflow:ellipsis; overflow:hidden; }
@@ -68,21 +73,32 @@ export const DELIVERY_BOARD_CSS = `
 #agent-menu:popover-open { display:grid; gap:2px; }
 #agent-menu :is(button,a) { display:block; text-align:left; font:inherit; color:var(--soft); background:none; text-decoration:none; border:0; border-radius:4px; padding:8px 10px; }
 #agent-menu :is(button,a):hover { background:var(--hover); color:var(--text); }
-.delivery-preview { border:1px solid var(--rule); border-radius:8px; overflow:hidden; }
+.project-work { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.delivery-preview { min-width:0; border:1px solid var(--rule); border-radius:8px; overflow:hidden; }
 .delivery-preview[data-preview-key=""] { display:none; }
-.delivery-project > .task-inbox { margin-top:20px; }
-.delivery-preview iframe { display:block; width:100%; height:clamp(280px,54dvh,670px); color-scheme:light; background:white; border:0; }
-.delivery-preview .preview-document { max-height:60dvh; overflow:auto; padding:clamp(14px,2.8vw,28px); overflow-wrap:anywhere; font-size:calc(16px * var(--font-scale)); line-height:1.65; }
+.delivery-site { --site-scale:.66; overflow:hidden; height:clamp(210px,37dvh,380px); }
+.delivery-site iframe { display:block; width:calc(100% / var(--site-scale)); height:calc(100% / var(--site-scale)); transform:scale(var(--site-scale)); transform-origin:top left; color-scheme:light; background:white; border:0; }
+.delivery-preview .preview-document { max-height:clamp(195px,35dvh,380px); overflow:auto; padding:clamp(13px,2vw,22px); overflow-wrap:anywhere; font-size:calc(16px * var(--font-scale)); line-height:1.6; }
 .delivery-preview .preview-document h1 { font-size:calc(28px * var(--font-scale)); }
 .delivery-preview .preview-document h2 { font-size:calc(20px * var(--font-scale)); margin-top:24px; }
 .delivery-preview .preview-document > :first-child { margin-top:0; }
 .delivery-preview .preview-document > :last-child { margin-bottom:0; }
-.delivery-preview > img { display:block; max-width:100%; max-height:60dvh; margin:0 auto; object-fit:contain; }
+.delivery-preview > img { display:block; max-width:100%; max-height:380px; margin:0 auto; object-fit:contain; }
 .delivery-preview > p { margin:0 0 12px; color:var(--mute); }
 .task-reactions button { font:inherit; padding:6px 8px; border:1px solid var(--rule); border-radius:6px; background:var(--card); color:var(--text); cursor:pointer; }
 .task-reactions button:hover { border-color:var(--mute); background:var(--hover); }
-.task-inbox { margin:0 0 20px; }
+.project-work .task-inbox { margin:0; min-width:0; }
 .task-lanes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+@container (min-width:730px) {
+  .project-work:has(.delivery-preview:not([data-preview-key=""])) {
+    grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);
+    grid-template-rows:auto 1fr;
+    gap:16px 22px;
+    align-items:start;
+  }
+  .project-work:has(.delivery-preview:not([data-preview-key=""])) .delivery-preview { grid-row:1 / 3; }
+  .project-work:has(.delivery-preview:not([data-preview-key=""])) :is(.task-inbox,.task-lanes) { grid-column:2; }
+}
 .task-lane { border-top:1px solid var(--rule); padding-top:10px; min-width:0; }
 .task-heading { display:flex; justify-content:space-between; gap:8px; align-items:center; margin:0 0 8px; }
 .task-heading h3 { margin:0; font-size:15px; font-weight:600; }
@@ -214,7 +230,7 @@ dialog#delivery-dialog { width:min(480px, calc(100vw - 32px)); padding:0; }
   .project-detail-tabs { gap:2px; }
   .project-detail-tabs button { min-height:42px; }
   .task-add button,.task-add textarea { min-height:44px; }
-  .delivery-preview iframe { height:clamp(260px,49dvh,440px); }
+  .delivery-site, .delivery-preview .preview-document { max-height:210px; }
 }
 
 `;
@@ -233,6 +249,7 @@ const deliveryUrl = "/api/rays/" + encodeURIComponent(RAY) + "/projects";
 const deliveryDialog = document.getElementById("delivery-dialog");
 const deliveryForm = deliveryDialog.querySelector("form");
 const deliveryNav = document.getElementById("delivery-nav");
+const deliveryTabs = document.getElementById("delivery-tabs");
 const workspaceIntro = document.getElementById("workspace-intro");
 const workspaceBrief = document.getElementById("workspace-brief");
 const appSettingsDialog = document.getElementById("app-settings-dialog");
@@ -321,8 +338,10 @@ function previewHtml(preview) {
   const website = /\\.html$/i.test(preview.name), image = /\\.(png|jpe?g|gif|webp)$/i.test(preview.name);
   return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + '">' +
     '<div class="delivery-artifact-caption"><span>' + (preview.key === "live" ? label : esc(preview.name)) + '</span>' +
-    (website ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open site ↗</a>' : "") + '</div>' +
-    (website ? '<iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms"></iframe>' :
+    (website ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open site ↗</a>' :
+      image ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open image ↗</a>' :
+      '<button type="button" class="quiet" data-open-delivery-document>Read document</button>') + '</div>' +
+    (website ? '<div class="delivery-site"><iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms"></iframe></div>' :
       image ? '<img alt="' + label + '" src="' + href + '">' :
       '<div class="preview-document board-document" data-document-preview data-document-src="' + href + '" tabindex="0" aria-label="' + label + '">Loading preview…</div>') + '</section>';
 }
@@ -408,13 +427,12 @@ function projectTasksHtml(project) {
     lane("Failing", failing, "None") + lane("Passing", passing, "None") + '</div>';
 }
 function renderProjectNav(projects, project) {
-  const info = P ? '<strong>' + inlineBrief("Name", "title", P.name || RAY) + '</strong>' +
-    '<p>' + inlineBrief("Vision", "vision", P.vision) + '</p><p>' + inlineBrief("Purpose", "purpose", P.purpose) + '</p>' : "";
+  const info = P ? briefField("Vision", "vision", P.vision) + briefField("Purpose", "purpose", P.purpose) : "";
   if (!workspaceBrief.querySelector(".inline-input") && workspaceBrief.rendered !== info) {
     workspaceBrief.innerHTML = info;
     workspaceBrief.rendered = info;
   }
-  workspaceIntro.hidden = !P;
+  workspaceIntro.hidden = !info;
   workspaceServices.hidden = !P;
   if (P?.name) document.getElementById("pick-name").textContent = P.name;
   const navigation = projects.length ? '<nav class="delivery-project-nav" aria-label="Projects">' + projects.map(item =>
@@ -423,13 +441,13 @@ function renderProjectNav(projects, project) {
     projects.map(item => '<option value="' + esc(item.id) + '"' + (item.id === project?.id ? " selected" : "") + '>' + esc(item.title) + '</option>').join("") + '</select>' : "";
   const html = navigation + '<div class="delivery-nav-actions">' +
     (P?.editEnabled ? '<button type="button" data-new-delivery aria-label="New project" title="New project">+</button>' : "") + '</div>';
-  if (deliveryNav.rendered !== html) {
-    const scroll = deliveryNav.querySelector("nav")?.scrollLeft;
-    deliveryNav.innerHTML = html;
-    deliveryNav.rendered = html;
-    if (scroll && navigation) deliveryNav.querySelector("nav").scrollLeft = scroll;
+  if (deliveryTabs.rendered !== html) {
+    const scroll = deliveryTabs.querySelector("nav")?.scrollLeft;
+    deliveryTabs.innerHTML = html;
+    deliveryTabs.rendered = html;
+    if (scroll && navigation) deliveryTabs.querySelector("nav").scrollLeft = scroll;
   }
-  deliveryNav.hidden = !html;
+  deliveryNav.hidden = !P;
 }
 function renderDeliveryBoard() {
   const data = deliveryData;
@@ -444,11 +462,12 @@ function renderDeliveryBoard() {
   deliverySignature = signature;
 
   const preview = project && projectPreview(project);
-  const context = project ? '<div class="project-context"><p>' + inlineBrief("Objective", "expectations", project.expectations.join(String.fromCharCode(10))) +
-    '</p><p class="project-purpose">' + inlineBrief("Purpose", "purpose", project.purpose) + '</p></div>' : "";
+  const context = project ? '<div class="project-context">' +
+    briefField("Objective", "expectations", project.expectations.join(String.fromCharCode(10))) +
+    briefField("Purpose", "purpose", project.purpose) + '</div>' : "";
   const selected = project ? '<article class="delivery-project" id="delivery-' + esc(project.id) + '">' +
-    '<div class="delivery-heading"><h1>' + inlineBrief("Name", "title", project.title) + '</h1></div>' + context + previewHtml(preview) +
-    projectTasksHtml(project) + '</article>' :
+    '<div class="delivery-heading"><h1>' + inlineBrief("Edit project name", "title", project.title) + '</h1></div>' + context +
+    '<div class="project-work">' + previewHtml(preview) + projectTasksHtml(project) + '</div></article>' :
     data ? '<p class="delivery-empty">Create a project to add its first requirement.</p>' : "";
   const html = '<section class="delivery-board"><p class="delivery-error" role="alert">' + esc(deliveryError) + '</p>' + selected + '</section>';
   if (project && rpm.querySelector(".delivery-project")?.id === "delivery-" + project.id) {
@@ -532,10 +551,15 @@ appSettingsDialog.onclose = () => {
   settings.hidden = VIEW !== "settings";
   rpm.parentElement.append(settings);
 };
-function inlineBrief(label, field, value) {
-  if (!P?.editEnabled) return esc(value);
+function briefField(label, field, value) {
+  if (!value && !P?.editEnabled) return "";
+  return '<div class="brief-field"><span class="brief-field-label">' + label + '</span>' +
+    inlineBrief("Edit " + label.toLowerCase(), field, value, value || "Add " + label.toLowerCase()) + '</div>';
+}
+function inlineBrief(label, field, value, caption = value, editable = P?.editEnabled) {
+  if (!editable) return esc(value);
   return '<span class="inline-brief"><button type="button" data-brief-field="' + field + '" data-value="' + esc(value) +
-    '" aria-label="Edit ' + label.toLowerCase() + '"' + (value ? "" : " data-empty") + '>' + esc(value || label) +
+    '" class="inline-value" aria-label="' + esc(label) + '"' + (value ? "" : " data-empty") + '>' + esc(caption) +
     '</button><output class="bad" role="status"></output></span>';
 }
 function editInlineBrief(event) {
@@ -543,7 +567,7 @@ function editInlineBrief(event) {
   if (!button || TASK_BOARD) return;
   const field = button.dataset.briefField;
   const parent = button.closest(".inline-brief");
-  const workspace = workspaceBrief.contains(button);
+  const workspace = workspaceBrief.contains(button) || pickMenu.contains(button);
   const project = workspace ? null : deliveryData?.projects.find(item => item.id === selectedProject);
   if (!workspace && !project) return;
   const original = button.dataset.value;
@@ -595,6 +619,7 @@ function editInlineBrief(event) {
   };
 }
 workspaceBrief.addEventListener("click", editInlineBrief);
+pickMenu.addEventListener("click", editInlineBrief);
 rpm.addEventListener("click", editInlineBrief);
 rpm.addEventListener("submit", async e => {
   const form = e.target.closest("form[data-add-task]");
@@ -740,7 +765,11 @@ rpm.addEventListener("click", e => {
   const control = e.target.closest("button");
   if (!control) return;
   const { taskId, taskProject, legacyTask } = control.dataset;
-  if (legacyTask !== undefined) openCard(taskProject, Number(legacyTask));
+  if (control.hasAttribute("data-open-delivery-document")) {
+    const project = deliveryData?.projects.find(item => item.id === selectedProject);
+    const preview = project && projectPreview(project);
+    if (preview) void openSidebarDocument(preview);
+  } else if (legacyTask !== undefined) openCard(taskProject, Number(legacyTask));
   else if (taskId) {
     const task = deliveryData?.projects.find(project => project.id === taskProject)?.tasks.find(item => item.id === taskId);
     if (task) inspectBoardTask(task);
