@@ -26,7 +26,13 @@ export function projectCodeRepository(root: string, ray: string, id: string) {
     const chat = path.join(workspace, ".board", "harness", "chats", id);
     const checkout = path.join(chat, "checkout");
     if (read<{ projectId?: string }>(path.join(chat, "chat.json"))?.projectId === id && existsSync(path.join(checkout, ".git"))) return checkout;
-  } else if (/^\d{1,12}$/.test(id) && existsSync(path.join(workspace, ".git"))) return workspace;
+  } else if (/^\d{1,12}$/.test(id)) {
+    // A workspace whose numbered projects live in different repositories names them in .board/project-repos.json
+    // ({"1": "C:/Code/app"}); without it every numbered project shares the workspace repository and its files.
+    const mapped = read<Record<string, string>>(path.join(workspace, ".board", "project-repos.json"))?.[id];
+    if (mapped && existsSync(path.join(mapped, ".git"))) return mapped;
+    if (existsSync(path.join(workspace, ".git"))) return workspace;
+  }
 }
 
 function initializeProjectRepository(dir: string) {
