@@ -1,10 +1,28 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { applyBoardVerdict, boardTasks, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
+import { applyBoardVerdict, boardTasks, isBoardTaskChecking, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
 import { boardProjects, getBoardProject, projectCodeRepository } from "./delivery-projects.ts";
 import { callOptions, CLAUDE_CODE_LINE, readConfig } from "./harness/provider.ts";
 import { projectNames } from "./projects.ts";
 import { ChangeGate, fingerprint, taskFolders } from "./change-gate.ts";
+
+/** A draft that takes longer than this fails with a plain error instead of holding its task (and its workspace) forever. */
+export const DRAFT_TIMEOUT_MS = 150_000;
+/** Checks being written at once, machine-wide; at most one per workspace. */
+export const PARALLEL_DRAFTS = 3;
+
+type Draft = (root: string, ray: string, task: BoardTask) => Promise<{ reason: string; script: string }>;
+
+// What the queue is doing right now, shared by the background validator and the Write check button (same process).
+const running = new Map<string, { ray: string; project: string; id: string; at: number }>();
+const lastFailure = new Map<string, { at: number; message: string }>();
+const key = (ray: string, id: string) => ray + "/" + id;
+
+export function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
 
 export async function draftBoardValidator(root: string, ray: string, task: BoardTask) {
   const cfg = readConfig(root, ray);
@@ -39,35 +57,71 @@ export async function draftBoardValidator(root: string, ray: string, task: Board
   return { reason, script: answer.script };
 }
 
-export async function prepareBoardTask(root: string, ray: string, project: string, id: string, draft = draftBoardValidator) {
+/** Writes and runs a task's check. `force` (the Write check / Retry button) also retries a task whose draft failed. */
+export async function prepareBoardTask(root: string, ray: string, project: string, id: string, draft: Draft = draftBoardValidator,
+  { force = false, timeoutMs = DRAFT_TIMEOUT_MS }: { force?: boolean; timeoutMs?: number } = {}) {
   return withTaskCheck(root, ray, project, id, async task => {
-    if (task.verdict || task.error) return task;
+    if (task.verdict || (task.error && !force)) return task;
+    running.set(key(ray, id), { ray, project, id, at: Date.now() });
     try {
-      const generated = await draft(root, ray, task);
+      const generated = await withTimeout(draft(root, ray, { ...task, error: undefined }), timeoutMs,
+        "Writing the check took longer than " + Math.round(timeoutMs / 1000) + " s; the model did not answer.");
       const cwd = projectCodeRepository(root, ray, project) || path.join(root, ray);
-      const next = applyBoardVerdict({ ...task, ...generated }, await runBoardValidation(generated.script, cwd));
+      const next = applyBoardVerdict({ ...task, ...generated, error: undefined }, await runBoardValidation(generated.script, cwd));
+      lastFailure.delete(ray);
       return saveBoardTask(root, ray, next);
     } catch (error) {
-      const next = { ...task, error: (error as Error).message };
+      const message = (error as Error).message || "Writing the check failed.";
+      lastFailure.set(ray, { at: Date.now(), message });
+      const next = { ...task, error: message };
       saveBoardTask(root, ray, next);
       return next;
-    }
+    } finally { running.delete(key(ray, id)); }
   });
 }
 
-export function startBoardValidator(root: string) {
+/** The Write check button: starts the task's check now, ahead of the queue, and returns at once (the board polls). */
+export function writeBoardCheck(root: string, ray: string, project: string, id: string, draft: Draft = draftBoardValidator) {
+  if (running.has(key(ray, id)) || isBoardTaskChecking(root, ray, project, id)) return;
+  void prepareBoardTask(root, ray, project, id, draft, { force: true })
+    .catch(error => console.error("Writing board check:", error));
+}
+
+export type QueueNote = { ahead: number; note: string };
+/** Why each unchecked task of a workspace is waiting: how many are ahead of it, or what stops the line. */
+export function boardQueue(root: string, ray: string, tasks: (BoardTask & { checking?: boolean })[], limit = PARALLEL_DRAFTS) {
+  const notes = new Map<string, QueueNote>();
+  const waiting = tasks.filter(task => !task.verdict && !task.error && !task.checking && !running.has(key(ray, task.id)))
+    .sort((a, b) => a.at.localeCompare(b.at));
+  if (!waiting.length) return notes;
+  const connected = !!readConfig(root, ray);
+  const here = [...running.values()].some(item => item.ray === ray) || tasks.some(task => task.checking);
+  const failure = lastFailure.get(ray);
+  const recentFailure = failure && Date.now() - failure.at < 15 * 60_000 ? failure.message : "";
+  waiting.forEach((task, ahead) => {
+    const note = !connected ? "Not moving: no AI account is connected for this space"
+      : ahead ? "Waiting, " + ahead + " ahead" + (here ? " (one is being written)" : "")
+      : here ? "Waiting for the check being written here"
+      : running.size >= limit ? "Waiting for a free slot: " + running.size + " checks are being written in other spaces"
+      : "Next to be checked";
+    notes.set(task.id, { ahead: ahead + (here ? 1 : 0), note: recentFailure && connected ? note + ". Last draft here failed: " + recentFailure : note });
+  });
+  return notes;
+}
+
+export function startBoardValidator(root: string, draft: Draft = draftBoardValidator, limit = PARALLEL_DRAFTS) {
   if (!process.versions.bun) return;
-  let active = false;
-  // Each project's oldest unchecked task, re-read only when its task folders changed (or every rescan).
+  // Each workspace's oldest unchecked task, re-read only when its task folders changed (or every rescan).
   const gate = new ChangeGate(), oldest = new Map<string, BoardTask | undefined>();
   const tick = () => {
-    if (active) return;
-    let candidate: { ray: string; task: BoardTask } | undefined;
+    if (running.size >= limit) return;
     const now = Date.now(), names = projectNames(root);
     for (const ray of [...oldest.keys()]) if (!names.includes(ray)) oldest.delete(ray);
+    const candidates: { ray: string; task: BoardTask }[] = [];
+    const busy = new Set([...running.values()].map(item => item.ray));
     for (const ray of names) {
       const sig = fingerprint(taskFolders(root, ray));
-      if (gate.changed(ray, sig, now)) {
+      if (!oldest.has(ray) || gate.changed(ray, sig, now)) {
         let first: BoardTask | undefined;
         for (const project of boardProjects(root, ray)) {
           const task = boardTasks(root, ray, project.id).find(task => !task.verdict && !task.error);
@@ -77,15 +131,19 @@ export function startBoardValidator(root: string) {
         gate.mark(ray, sig, now);
       }
       const task = oldest.get(ray);
-      if (task && (!candidate || task.at < candidate.task.at)) candidate = { ray, task };
+      if (task && !busy.has(ray)) candidates.push({ ray, task });
     }
-    if (!candidate) return;
-    const { ray, task } = candidate;
-    active = true;
-    void prepareBoardTask(root, ray, task.project, task.id)
-      .catch(error => console.error("Preparing board check:", error))
-      .finally(() => { active = false; });
+    // Different workspaces in parallel, oldest first; one workspace's slow or failing draft no longer holds the others.
+    for (const { ray, task } of candidates.sort((a, b) => a.task.at.localeCompare(b.task.at)).slice(0, limit - running.size)) {
+      if (isBoardTaskChecking(root, ray, task.project, task.id)) continue;
+      oldest.delete(ray);
+      running.set(key(ray, task.id), { ray, project: task.project, id: task.id, at: now });
+      void prepareBoardTask(root, ray, task.project, task.id, draft)
+        .catch(error => console.error("Preparing board check:", error))
+        .finally(() => { running.delete(key(ray, task.id)); oldest.delete(ray); });
+    }
   };
   const timer = setInterval(() => { try { tick(); } catch (error) { console.error("Board inbox:", error); } }, 1500);
   timer.unref?.();
+  return () => clearInterval(timer);
 }

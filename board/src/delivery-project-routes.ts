@@ -5,7 +5,8 @@ import { addDeliverySkill, deliverySkills, enabledSkills, readDeliverySkill, ski
 import { ask, DecisionError } from "./decisions.ts";
 import { repoRowAsync } from "./repos-tab.ts";
 import { readConfig } from "./harness/provider.ts";
-import { addBoardTask, applyBoardVerdict, boardTasks, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
+import { addBoardTask, applyBoardVerdict, boardTask, boardTasks, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
+import { boardQueue, writeBoardCheck } from "./board-validator.ts";
 
 export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|pause|artifacts|tasks|preview|code|skills|decisions)(?:\/(.+))?)?$/;
 
@@ -43,8 +44,11 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         return openRepositoryPreview(root, ray!, id, file);
       }
       if (!id) {
-        const chats = listProjectChats(root, ray!);
-        return Response.json({ connected: !!readConfig(root, ray!), projects: boardProjects(root, ray!).map(project => {
+        const chats = listProjectChats(root, ray!), projects = boardProjects(root, ray!);
+        const tasks = new Map(projects.map(project => [project.id, boardTasks(root, ray!, project.id).map(task =>
+          ({ ...task, checking: isBoardTaskChecking(root, ray!, project.id, task.id) }))]));
+        const queue = boardQueue(root, ray!, [...tasks.values()].flat());
+        return Response.json({ connected: !!readConfig(root, ray!), projects: projects.map(project => {
           const watchers = chats.filter(chat => chat.watchedProjects.includes(project.id))
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
           const repository = projectCodeRepository(root, ray!, project.id);
@@ -57,9 +61,9 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
             previewPort:settings.port, previewMicrophone:settings.microphone, previewUrl,
             previewKey:selectProjectPreview(project, artifacts, previews, settings.port, previewUrl)?.key,
             watchers: watchers.map(({ id, title, paused, createdAt }) => ({ id, title, paused, createdAt })),
-            tasks: boardTasks(root, ray!, project.id).map(task => {
+            tasks: tasks.get(project.id)!.map(task => {
               const failure = task.failures.at(-1);
-              return { ...task, checking: isBoardTaskChecking(root, ray!, project.id, task.id),
+              return { ...task, queue: queue.get(task.id),
                 reactions: failure ? Object.fromEntries(watchers.flatMap(chat => {
                   const reaction = taskReaction(root, ray!, chat.id, failure.id);
                   return reaction ? [[chat.id, reaction]] : [];
@@ -102,13 +106,25 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       if (!artifact) {
         const body = await req.json().catch(() => null);
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
-        const task = addBoardTask(root, ray!, id, body);
+        // Write check on a plan card: the card becomes a task (the same one on a second press) and its check starts now.
+        const existing = body.prepare === true && typeof body.text === "string"
+          ? boardTasks(root, ray!, id).find(task => task.text === body.text.trim()) : undefined;
+        const task = existing ?? addBoardTask(root, ray!, id, body);
+        if (body.prepare === true) {
+          if (!task.verdict) writeBoardCheck(root, ray!, id, task.id);
+          return Response.json({ ...boardTask(root, ray!, id, task.id), checking: !task.verdict }, { status: 202 });
+        }
         if (readConfig(root, ray!)) {
           void enableDeliveryAgent(root, ray!, getBoardProject(root, ray!, id), true).catch(error => console.error("Project agent:", error));
         }
         return Response.json(task, { status: 201 });
       }
       const input = await req.json().catch(() => ({}));
+      if (input?.prepare === true) {
+        if (boardTask(root, ray!, id, artifact).verdict) throw new DeliveryError("This task already has a check result.", 409);
+        writeBoardCheck(root, ray!, id, artifact);
+        return Response.json({ ...boardTask(root, ray!, id, artifact), checking: true }, { status: 202 });
+      }
       const updated = await withTaskCheck(root, ray!, id, artifact, async task => {
         if (input && Object.hasOwn(input, "text")) {
           const revised = reviseInboxTask(task, input.text);

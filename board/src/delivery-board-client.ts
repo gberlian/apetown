@@ -115,6 +115,9 @@ export const DELIVERY_BOARD_CSS = `
 .task-inbox .board-task-card { flex:0 0 min(245px,85%); }
 .board-task-card:hover, .board-task-card:focus-visible { border-color:var(--mute); background:var(--hover); }
 .board-task-card small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; color:var(--mute); margin-top:4px; }
+.board-task-card small.bad { color:var(--fail); }
+.board-task-card > .quiet { display:block; margin-top:8px; }
+.board-task-card > .quiet:disabled { opacity:.6; cursor:default; }
 .task-card-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; white-space:pre-wrap; }
 .task-empty { color:var(--mute); margin:0; }
 .task-add { display:flex; gap:8px; align-items:flex-start; }
@@ -406,12 +409,38 @@ async function loadPreviewDocument(preview = rpm.querySelector("[data-document-p
 }
 function taskHtml(task) {
   const output = task.verdict?.output?.trim().split(String.fromCharCode(10)).find(line => line.trim());
-  const info = task.checking ? (task.verdict ? "Running validation…" : "Preparing validation…") :
-    task.error || (output ? output.replace(/^(PASS|FAIL):\\s*/i, "") : "Waiting for the board to prepare a check");
+  const writing = task.checking || writingChecks.has(task.id);
+  const info = writing ? (task.verdict ? "Running validation…" : "Writing check…") :
+    task.error || (output ? output.replace(/^(PASS|FAIL):\\s*/i, "") : task.queue?.note || "Waiting for a check");
   const active = Object.values(task.reactions || {}).filter(state => state === "Working").length;
-  return '<button type="button" class="board-task-card" data-task-id="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '">' +
-    '<span class="task-card-title">' + esc(task.text) + '</span>' + (info ? '<small>' + esc(info) + '</small>' : '') +
-    (active ? '<small>' + active + (active === 1 ? " agent working" : " agents working") + '</small>' : '') + '</button>';
+  // Unchecked: one quiet button writes the check now, out of order (Retry after a failed draft).
+  const action = P?.editEnabled && !task.verdict && !writing ? '<button type="button" class="quiet" data-write-check="' + esc(task.id) +
+    '" data-task-project="' + esc(task.project) + '">' + (task.error ? "Retry" : "Write check") + '</button>' : "";
+  return '<div role="button" tabindex="0" class="board-task-card" data-task-id="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '">' +
+    '<span class="task-card-title">' + esc(task.text) + '</span>' + (info ? '<small' + (task.error && !writing ? ' class="bad"' : '') + '>' + esc(info) + '</small>' : '') +
+    (active ? '<small>' + active + (active === 1 ? " agent working" : " agents working") + '</small>' : '') + action + '</div>';
+}
+const writingChecks = new Set();
+async function writeCheck(button) {
+  const { writeCheck: taskId, writeCard, taskProject } = button.dataset;
+  const project = deliveryData?.projects.find(item => item.id === taskProject);
+  const card = writeCard !== undefined && P?.results?.find(result => result.id === taskProject)?.cards?.find(item => String(item.index) === writeCard);
+  button.disabled = true;
+  button.textContent = "Writing check…";
+  try {
+    const task = taskId ? await projectAction(deliveryUrl + "/" + taskProject + "/tasks/" + taskId, { prepare:true })
+      : await projectAction(deliveryUrl + "/" + taskProject + "/tasks", { id:crypto.randomUUID(), text:card.text, prepare:true });
+    writingChecks.add(task.id);
+    setTimeout(() => writingChecks.delete(task.id), 6000);
+    if (project) project.tasks = [...(project.tasks || []).filter(item => item.id !== task.id), { ...task, checking:true }];
+    renderDeliveryBoard();
+    void loadDeliveryBoard();
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = "Retry";
+    const note = button.closest(".board-task-card")?.querySelector("small");
+    if (note) { note.textContent = error.message; note.classList.add("bad"); }
+  }
 }
 function openBoardServices() {
   const session = { allServices:true };
@@ -456,11 +485,15 @@ async function attachBoardAgent(project, button, output) {
 function projectTasksHtml(project) {
   const tasks = project.tasks || [];
   const old = project.legacy ? P?.results?.find(result => result.id === project.id)?.cards || [] : [];
-  const historical = card => '<button type="button" class="board-task-card" data-legacy-task="' + esc(card.index) + '" data-task-project="' + esc(project.id) + '">' +
-    '<span class="task-card-title">' + esc(card.text) + '</span></button>';
-  const inbox = tasks.filter(task => !task.verdict).map(taskHtml).concat(old.filter(card => card.mark !== "x" || !(card.proofs || []).length).map(historical));
+  // A plan card whose check was written is shown as its task, not twice.
+  const written = new Set(tasks.map(task => task.text));
+  const historical = (card, inbox) => '<div role="button" tabindex="0" class="board-task-card" data-legacy-task="' + esc(card.index) + '" data-task-project="' + esc(project.id) + '">' +
+    '<span class="task-card-title">' + esc(card.text) + '</span>' + (inbox && P?.editEnabled ? '<button type="button" class="quiet" data-write-card="' +
+    esc(card.index) + '" data-task-project="' + esc(project.id) + '">Write check</button>' : "") + '</div>';
+  const inbox = tasks.filter(task => !task.verdict).map(taskHtml)
+    .concat(old.filter(card => (card.mark !== "x" || !(card.proofs || []).length) && !written.has(card.text)).map(card => historical(card, true)));
   const failing = tasks.filter(task => task.verdict?.exit === 1).map(taskHtml);
-  const passing = tasks.filter(task => task.verdict?.exit === 0).map(taskHtml).concat(old.filter(card => card.mark === "x" && (card.proofs || []).length).map(historical));
+  const passing = tasks.filter(task => task.verdict?.exit === 0).map(taskHtml).concat(old.filter(card => card.mark === "x" && (card.proofs || []).length && !written.has(card.text)).map(card => historical(card, false)));
   const heading = (title, count) => '<div class="task-heading"><h3>' + title + '</h3><span class="task-count">' + (count || "") + '</span></div>';
   // An empty lane is left out (no "None" sections).
   const lane = (title, list) => list.length ? '<section class="task-lane ' + title.toLowerCase() + '">' + heading(title, list.length) +
@@ -557,6 +590,8 @@ rpm.addEventListener("focusout", e => {
   if (e.target.matches(".task-add textarea")) deliverySignature = "";
 });
 rpm.addEventListener("keydown", e => {
+  // Task cards are role=button blocks (they hold their own Write check button): Enter and Space open them.
+  if (e.target.matches?.(".board-task-card") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); return; }
   if (!e.target.matches(".task-add textarea") || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
   e.preventDefault();
   e.target.form.requestSubmit();
@@ -749,7 +784,7 @@ function inspectBoardTask(task, reopen = false) {
     result + (rerun || commit || revise || requirement ? '<div class="task-detail-actions">' + revise + rerun + commit + requirement + '</div>' : "") +
     '<output class="delivery-error" role="status">' + esc(task.error || "") + '</output>' +
     (verdict ? '<h3>Check output</h3><pre class="scroll-pane" data-scroll-key="task-output">' + esc(verdict.output) + '</pre>' :
-      task.error ? '' : '<p class="mute">The board will check this task before sending it to any agents.</p>') +
+      task.error || task.checking ? '' : '<p class="mute">' + esc(task.queue?.note || "Waiting for a check") + '</p>') +
     boardTaskReactions(task, project?.watchers || [], project?.agent?.id) +
     (task.reason ? '<p>' + esc(task.reason) + '</p>' : "") +
     (task.script ? '<h3>Validation script</h3><pre class="scroll-pane" data-scroll-key="task-script">' + esc(task.script) + '</pre>' : "") + '</div>');
@@ -817,8 +852,9 @@ function openWatchedTask(project, id) {
 rpm.addEventListener("click", e => {
   if (TASK_BOARD) return;
   // A document preview opens the document when clicked (no separate Read button); its own links still work.
-  const control = e.target.closest("button") || (!e.target.closest("a") && e.target.closest("[data-document-preview]"));
+  const control = e.target.closest("button,.board-task-card") || (!e.target.closest("a") && e.target.closest("[data-document-preview]"));
   if (!control) return;
+  if (control.dataset.writeCheck || control.dataset.writeCard !== undefined) { void writeCheck(control); return; }
   const { taskId, taskProject, legacyTask } = control.dataset;
   if (control.dataset.previewTab) {
     if (control.dataset.previewTab === "files") previewFiles.add(selectedProject); else previewFiles.delete(selectedProject);
