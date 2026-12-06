@@ -8,9 +8,10 @@ import { deliveryContext, getBoardProject } from "../delivery-projects.ts";
 import { watchedContext } from "../agent-watch.ts";
 
 export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", "card_acceptance"]);
-export const CHAT_TOOLS = new Set(["read_file", "list_dir", "write_file", "edit_file", "run", "web_fetch", "skill_read", "view_image", "checkpoint", ...CHAT_BOARD_TOOLS]);
+// Owner 6 Dec: the lean tool set is the only one. bash (run) covers reading, listing, writing and fetching files.
+export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", ...CHAT_BOARD_TOOLS]);
 
-export const DELIVERY_TOOLS = new Set(["read_file", "list_dir", "write_file", "edit_file", "run", "web_fetch", "skill_read", "view_image", "screenshot", "publish_artifact", "serve_preview", "ask_decision", "decision_answer_read", "checkpoint"]);
+export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "publish_artifact", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "checkpoint"]);
 export const WATCH_TOOLS = new Set([...DELIVERY_TOOLS, "project_checkout", "task_info", "task_check", "watched_document"]);
 
 /** Owner 6 Dec: every chat sends the system text, the native tools and ONE user message: the chat's context file and
@@ -31,7 +32,13 @@ export const checkpointTool = () => jsx("tool", {
   ],
 }) as ToolNode;
 
-export const CONTEXT_LINE = "Your context file comes first in the user message: the owner's brief, your working memory, a summary of earlier turns, and a record of each previous turn with its tools, durations, output sizes and tokens. The new message follows it. Use checkpoint to rewrite your working memory or compact old turn records. A runtime meter after tool results reports this turn's usage. The run tool takes timeout_seconds (up to 1800) for long commands.";
+/** board_status: the project's board as the owner sees it (inbox, failing and passing checks, decisions waiting). */
+export const boardStatusTool = () => jsx("tool", {
+  name:"board_status", description:"Show the board for a project of this workspace as the owner sees it: the requirement inbox, failing and passing checks with their last output, and the decisions waiting for the owner. Use it when the owner asks about the inbox, cards, checks or decisions.",
+  children:[jsx("param", { name:"project", type:"string", children:"Project ID (default: the active project)." })],
+}) as ToolNode;
+
+export const CONTEXT_LINE = "Your context file comes first in the user message: the workspace and project you work in, the owner's brief, your working memory, a summary of earlier turns, and a record of each previous turn with its tools, durations, output sizes and tokens. The new message follows it. Use checkpoint to rewrite your working memory or compact old turn records. A runtime meter after tool results reports this turn's usage. The run tool takes timeout_seconds (up to 1800) for long commands.";
 
 export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, selected?: string) {
   const all = HarnessTools() as FragmentNode;
@@ -39,6 +46,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
   const allowed = watch ? WATCH_TOOLS : CHAT_TOOLS;
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name));
   if (watch) children.push(...(DeliveryTools() as FragmentNode).children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name)));
+  if (watch) children.push(boardStatusTool());
   children.push(checkpointTool());
   if (watch) {
     const active = selected || chat.projectId;
@@ -46,7 +54,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
     const system = [
       cfg.provider === "claude" ? CLAUDE_CODE_LINE : "",
       "You are an independent Apetown agent. Work according to the owner's brief and role in your context file. This chat may receive board task or document events, and other agents may receive the same events.",
-      "Use the supplied tools for file edits, commands, and board actions. Work in your own checkout. Send independent reads together. Request dependent tools in later steps after the results you need.",
+      "Use bash (run) for files and commands in your own checkout, choosing a timeout for long commands. When the owner asks about the inbox, cards, checks or decisions, they mean the Apetown board: read it with board_status, not files in the checkout. Send independent tool calls together.",
       "Each new project has its own Git repository. If work targets a different project than the active one, call project_checkout before using file or command tools. After switching, use the returned checkout as your working directory.",
       "The live project requirements below are authoritative. For a failing requirement, inspect its Git commit when supplied and read its saved validator with task_info. Requirements under .apetown/requirements are board records. Implement or review according to your role, commit the deliverable changes, and use task_check on your checkout. Only the saved validator determines the card's verdict.",
       "Use task_check to deliver the passing commit. Publish the primary Markdown or HTML file to identify what the board should render, or use serve_preview for an app that needs a server. Open project skills with skill_read using their listed names.",

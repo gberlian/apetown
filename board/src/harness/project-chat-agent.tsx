@@ -15,12 +15,13 @@ import { deliverySkills, readDeliverySkill, skillRead } from "./skills.ts";
 import { applyBoardVerdict, boardTask, runBoardValidation, saveBoardTask, withTaskCheck } from "../board-tasks.ts";
 import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
+import { boardStatus } from "./board-status.ts";
 
 const RUNTIME_TOOLS: Record<string, string> = {
   commandExecution: "Codex shell", fileChange: "Codex file change", webSearch: "Codex web search",
   mcpToolCall: "Codex MCP tool", imageGeneration: "Codex image generation", imageView: "Codex image inspection",
 };
-const READ_TOOLS = new Set(["read_file", "list_dir", "web_fetch", "view_image", "skill_read", "task_info", "watched_document", "decision_answer_read"]);
+const READ_TOOLS = new Set(["read_file", "list_dir", "web_fetch", "view_image", "skill_read", "task_info", "watched_document", "decision_answer_read", "board_status"]);
 
 export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number) => Promise<T>) {
   let write: Promise<unknown> = Promise.resolve();
@@ -69,6 +70,11 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         return { content: "Choose a project this agent watches.", isError: true };
       }
       if (call.name === "project_checkout") return { content: await switchProject(selected) };
+      if (call.name === "board_status") {
+        const project = typeof call.args.project === "string" && call.args.project ? call.args.project : projectId || activeProject;
+        if (!project || !watch.projects.includes(project) && project !== projectId) return { content: "Choose a project this agent watches.", isError: true };
+        return { content: boardStatus(root, ray, project) };
+      }
       if (call.name === "watched_document") {
         const doc = String(call.args.path ?? "");
         if (!watch.documents.includes(doc)) return { content: "This document is outside your selected context.", isError: true };

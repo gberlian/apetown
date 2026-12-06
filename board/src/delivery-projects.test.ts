@@ -12,6 +12,7 @@ import { parseRpm } from "./rpm.ts";
 import { addBoardTask } from "./board-tasks.ts";
 import { prepareBoardTask } from "./board-validator.ts";
 import { collectAgentEvents } from "./agent-watch.ts";
+import { boardStatus } from "./harness/board-status.ts";
 
 test("manual projects keep their expectations and delivered snapshots when the project chat resets", async () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-deliveries-")));
@@ -51,7 +52,7 @@ test("manual projects keep their expectations and delivered snapshots when the p
     resetDeliveryChat(root, ray, id);
     const context = await projectChatContext(root, ray, id);
     expect(context.turnRecords).toBe(0);
-    expect(context.context).toStartWith("# Brief\n\nChat: Club guide");
+    expect(context.context).toStartWith("Workspace: demo · Project: Club guide (ID " + id + ")\n\n# Brief\n\nChat: Club guide");
     expect(context.system).toContain(deliveryContext(root, ray, id));
     expect(context.raw.system).toBe(context.system);
     expect(context.raw.tools.find(tool => tool.name === "task_info")?.parameters.required).toContain("project");
@@ -78,6 +79,10 @@ test("manual projects keep their expectations and delivered snapshots when the p
     const liveContext = await projectChatContext(root, ray, chat.id);
     expect(liveContext.system).toContain("Failing " + task.id + " Include the club opening time");
     expect(liveContext.toolList.map(tool => tool.name)).toContain("task_check");
+    const status = boardStatus(root, ray, id);
+    expect(status).toStartWith("Workspace: demo · Project: A better club guide (ID " + id + ")");
+    expect(status).toContain("## Failing\n- " + task.id + ": Include the club opening time — FAIL: opening time is missing");
+    expect(status).toContain("## Decisions waiting for the owner\nNone.");
     const event = collectAgentEvents(root, ray, chat).pending[0];
     expect(event).toMatchObject({ source:"task", project:id });
     expect(event?.text).toContain("opening time is missing");
@@ -94,7 +99,9 @@ test("manual projects keep their expectations and delivered snapshots when the p
 
     writeChatMemory(root, ray, id, "The guide uses the main entrance.");
     const withMemory = await projectChatContext(root, ray, id);
-    expect(withMemory.toolList.map(tool => tool.name)).toEqual(expect.arrayContaining(["checkpoint", "read_file", "task_check"]));
+    expect(withMemory.toolList.map(tool => tool.name)).toEqual(expect.arrayContaining(["checkpoint", "board_status", "run", "task_check"]));
+    expect(withMemory.toolList.map(tool => tool.name)).not.toContain("list_dir");
+    expect(withMemory.context.split(String.fromCharCode(10))[0]).toBe("Workspace: demo · Project: A better club guide (ID " + id + ")");
     expect(withMemory.context).toContain("# Working memory\n\nThe guide uses the main entrance.");
     expect(withMemory.raw.messages[0]?.content).toContain("The guide uses the main entrance.");
     expect(withMemory.raw.tools.find(tool => tool.name === "run")?.parameters.properties?.timeout_seconds?.type).toBe("number");
@@ -124,4 +131,20 @@ test("workspace and older project briefs edit only their own fields", () => {
   const parsed = parseRpm(project, "demo");
   expect(parsed).toMatchObject({ name:"Renamed workspace", vision:"New vision", purpose:"New purpose" });
   expect(parsed.results[0]).toMatchObject({ id:"1", title:"Renamed project", result:"New objective", purpose:"New project purpose", steps:[{ text:"A card" }] });
+});
+
+test("a project can name a live address as its outcome; files stay a second choice", async () => {
+  const { projectPreviewUrl, selectProjectPreview } = await import("./delivery-projects.ts");
+  const root = mkdtempSync(path.join(tmpdir(), "preview-url-"));
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(path.join(root, "alpha", ".board"), { recursive: true });
+  writeFileSync(path.join(root, "alpha", ".board", "project-previews.json"), JSON.stringify({ "5": "https://apetown.space", "6": "javascript:alert(1)" }));
+  expect(projectPreviewUrl(root, "alpha", "5")).toBe("https://apetown.space/");
+  expect(projectPreviewUrl(root, "alpha", "6")).toBeUndefined();
+  expect(projectPreviewUrl(root, "alpha", "7")).toBeUndefined();
+  const project = { id: "5", title: "Site", expectations: [], createdAt: "" };
+  const files = [{ name: "README.md", version: 1 }] as never;
+  expect(selectProjectPreview(project, [], files, undefined, "https://apetown.space/")?.key).toBe("live");
+  expect(selectProjectPreview(project, [], files)?.key).toBe("repo:README.md");
+  rmSync(root, { recursive: true, force: true });
 });

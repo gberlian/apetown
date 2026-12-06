@@ -28,6 +28,10 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-artifact-caption { padding:8px 12px; border-bottom:1px solid var(--rule); font-size:14px; color:var(--mute); overflow-wrap:anywhere; display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .delivery-artifact-caption :is(a,button) { flex:none; }
 .delivery-preview [data-document-preview] { cursor:pointer; }
+.preview-tabs { display:flex; gap:4px; flex:none; }
+.preview-tabs button { min-height:26px; padding:0 8px; border:0; background:transparent; color:var(--mute); font-size:13px; }
+.preview-tabs button[aria-pressed=true] { color:var(--text); background:var(--row); }
+.delivery-artifact-caption > span { flex:1; min-width:0; }
 .delivery-layout .project-nav-row { display:none; }
 .delivery-project-nav-row { display:flex; align-items:center; justify-content:space-between; min-width:0; gap:8px; padding:0 12px; border-bottom:1px solid var(--rule); }
 #delivery-tabs { display:flex; gap:6px; flex:1 1 auto; align-items:center; min-width:0; }
@@ -342,26 +346,45 @@ function previewOptions(project) {
       sources.add(item.source);
       return { key:"file:" + item.id, title:item.title, name:item.source, href, repeat };
     });
-  const live = project.previewPort ? [{ key:"live", title:"Live site", name:"index.html",
-    href:"http://" + location.hostname + ":" + project.previewPort + "/", microphone:project.previewMicrophone }] : [];
+  // A project's outcome is the thing itself: its named live address (a local one follows the host the board is opened
+  // on), else the service the board runs for it.
+  const named = project.previewUrl && new URL(project.previewUrl);
+  if (named && ["127.0.0.1", "localhost"].includes(named.hostname)) named.hostname = location.hostname;
+  const live = named ? [{ key:"live", title:named.host, name:"index.html", href:named.href, named:true }]
+    : project.previewPort ? [{ key:"live", title:"Live site", name:"index.html",
+      href:"http://" + location.hostname + ":" + project.previewPort + "/", microphone:project.previewMicrophone }] : [];
   return [...live, ...artifacts, ...repository.filter(file => !sources.has(file.name))];
 }
+// Projects whose outcome shows its files instead of the live site (the Files tab).
+const previewFiles = new Set();
 function projectPreview(project) {
   const options = previewOptions(project);
+  if (previewFiles.has(project.id)) {
+    const files = options.filter(preview => preview.key !== "live");
+    return files.find(preview => preview.key === project.previewKey) || files[0] || options[0];
+  }
   return options.find(preview => preview.key === project.previewKey) || options[0];
 }
-function previewHtml(preview) {
+function previewTabs(project, preview) {
+  const options = project ? previewOptions(project) : [];
+  if (!options.some(item => item.key === "live") || !options.some(item => item.key !== "live")) return "";
+  const tab = (key, label) => '<button type="button" class="preview-tab" data-preview-tab="' + key + '" aria-pressed="' +
+    ((key === "live") === (preview.key === "live")) + '">' + label + '</button>';
+  return '<span class="preview-tabs">' + tab("live", "Site") + tab("files", "Files") + '</span>';
+}
+function previewHtml(preview, project) {
   if (!preview) return '<section class="delivery-preview" data-preview-key=""></section>';
   const label = esc(preview.title), href = esc(preview.href || "");
   const website = /\\.html$/i.test(preview.name), image = /\\.(png|jpe?g|gif|webp)$/i.test(preview.name);
   const microphone = preview.key === "live" && preview.microphone && new URL(preview.href).origin !== location.origin;
   return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + (microphone ? ' microphone' : '') + '">' +
-    '<div class="delivery-artifact-caption"><span>' + (preview.key === "live" ? label : esc(preview.name)) + '</span>' +
+    '<div class="delivery-artifact-caption">' + previewTabs(project, preview) + '<span>' + (preview.key === "live" ? label : esc(preview.name)) + '</span>' +
     (website ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open site ↗</a>' :
       image ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open image ↗</a>' :
       '') + '</div>' +
     (website ? '<div class="delivery-site"><iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms' +
-      (microphone ? ' allow-same-origin" allow="microphone"' : '"') + '></iframe></div>' :
+      // An address the owner named runs as itself (its own origin, its own data requests).
+      (microphone ? ' allow-same-origin" allow="microphone"' : preview.named ? ' allow-same-origin allow-popups"' : '"') + '></iframe></div>' :
       image ? '<img alt="' + label + '" src="' + href + '">' :
       '<div class="preview-document board-document" data-document-preview data-document-src="' + href + '" tabindex="0" aria-label="' + label + '">Loading preview…</div>') + '</section>';
 }
@@ -481,7 +504,7 @@ function renderDeliveryBoard() {
   renderProjectDetails();
   const active = document.activeElement;
   const editing = rpm.contains(active) && active.matches(".task-add textarea");
-  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results]);
+  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results, [...previewFiles]]);
   if (signature === deliverySignature) return;
   deliverySignature = signature;
 
@@ -491,7 +514,7 @@ function renderDeliveryBoard() {
     briefField("Purpose", "purpose", project.purpose) + '</div>' : "";
   const selected = project ? '<article class="delivery-project" id="delivery-' + esc(project.id) + '">' +
     '<div class="delivery-heading"><h1>' + inlineBrief("Edit project name", "title", project.title) + '</h1></div>' + context +
-    '<div class="project-work">' + previewHtml(preview) + projectTasksHtml(project) + '</div></article>' :
+    '<div class="project-work">' + previewHtml(preview, project) + projectTasksHtml(project) + '</div></article>' :
     data ? '<p class="delivery-empty">Create a project to add its first requirement.</p>' : "";
   const html = '<section class="delivery-board"><p class="delivery-error" role="alert">' + esc(deliveryError) + '</p>' + selected + '</section>';
   if (project && rpm.querySelector(".delivery-project")?.id === "delivery-" + project.id) {
@@ -797,6 +820,11 @@ rpm.addEventListener("click", e => {
   const control = e.target.closest("button") || (!e.target.closest("a") && e.target.closest("[data-document-preview]"));
   if (!control) return;
   const { taskId, taskProject, legacyTask } = control.dataset;
+  if (control.dataset.previewTab) {
+    if (control.dataset.previewTab === "files") previewFiles.add(selectedProject); else previewFiles.delete(selectedProject);
+    renderDeliveryBoard();
+    return;
+  }
   if (control.hasAttribute("data-open-delivery-document") || control.hasAttribute("data-document-preview")) {
     const project = deliveryData?.projects.find(item => item.id === selectedProject);
     const preview = project && projectPreview(project);

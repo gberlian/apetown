@@ -179,12 +179,12 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .trace :is(h3,h4,h5), .content-group > h3 { margin:4px 0 6px; color:var(--soft); font-size:14px; overflow-wrap:anywhere; }
 .trace .trace-tool { padding:8px 10px; }
 .trace .trace-tools { border:1px solid var(--rule); border-radius:6px; }
-.trace .trace-tools pre { max-height:none; overflow:visible; }
+.trace .trace-tools pre { max-height:min(40dvh,320px); overflow:auto; overscroll-behavior:contain; }
 .trace .trace-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:10px; }
 .trace .trace-pair > * { min-width:0; }
 .trace-tool small { color:var(--mute); margin-left:6px; }
 .trace pre { margin:6px 0 10px; padding:10px; max-height:300px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--rule); border-radius:6px; background:var(--ink); }
-.trace .trace-copy { margin-top:12px; }
+.trace .trace-copy { margin:0 0 12px; }
 .turn .tm[data-ref], .turn .tm[data-chat-turn] { cursor:pointer; } .turn .tm:is([data-ref],[data-chat-turn]):is(:hover,:focus-visible) { color:var(--text); text-decoration:underline; } .turn .tm.copied::after { content:' copied'; color:var(--done); }
 .turn .tool { color:var(--mute); font-size:calc(12px * var(--font-scale)); white-space:pre-wrap; overflow-wrap:anywhere; }
 .turn .tool[data-read-tool] { cursor:pointer; border-radius:4px; } .turn .tool[data-read-tool]:hover { color:var(--text); background:var(--hover); } .turn .tool[data-read-tool]:focus-visible { outline:2px solid var(--done); outline-offset:1px; }
@@ -2021,23 +2021,29 @@ function turnTraceHtml(t) {
     }).join("");
     const capture = step.capture;
     return '<section class="trace-step"><h3>' + esc(caption + time) + '</h3>' +
-      (tools ? '<div class="trace-tools scroll-pane" tabindex="0" aria-label="Recorded tool inputs and outputs">' + tools + '</div>' : "") +
-      (step.responseText && step.responseText !== t.reply ? tracePayload("Response text", step.responseText) : "") + '<div class="trace-pair">' +
+      (tools ? '<div class="trace-tools">' + tools + '</div>' : "") +
+      (step.responseText && step.responseText !== t.reply ? tracePayload("Response text", step.responseText) : "") + '<div class="trace-pair" data-trace-raw hidden>' +
       tracePayload(native && capture?.runtimeRequest ? "Codex App Server input" : native ? "Apetown prompt" : "Runtime input", capture?.request,
         capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Input was not captured.") +
       tracePayload(native ? "Codex App Server output" : "Runtime output", capture?.response,
         capture?.responseOmitted ? "Capture exceeded the size limit or could not be serialized." : "Output was not captured.") + '</div></section>';
   }).join("");
-  return '<div class="pcard trace"><h2>Turn details</h2><p class="trace-meta">' +
-    esc([t.model, t.harness === "lean" ? "Lean harness" : "", new Date(t.at).toLocaleTimeString(), spanMs(t.ms)].filter(Boolean).join(" · ")) + '</p>' +
+  // Owner 6 Dec: Copy reference comes first; the formatted view is the default and the runtime payloads show only in Raw.
+  return '<div class="pcard trace"><h2>Turn details</h2><button class="trace-copy" type="button" id="copy-ref">Copy reference</button><p class="trace-meta">' +
+    esc([t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms), t.estimate ? t.estimate.map(money).join("–") : ""].filter(Boolean).join(" · ")) + '</p>' +
+    (steps ? '<div class="watch-switcher" role="group" aria-label="Turn display"><button type="button" data-trace-mode="formatted" aria-pressed="true">Formatted</button>' +
+      '<button type="button" data-trace-mode="raw" aria-pressed="false">Raw</button></div>' : '') +
     (native && steps ? '<p class="trace-meta">Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.</p>' : '') +
     (stats.length ? '<dl>' + stats.map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' : '') +
     (native && t.auth === "oauth" && stats.length ? '<p class="mute">ChatGPT sign-in · Actual plan charges are unavailable. The estimate uses published standard and long-context API rates.</p>' : '') +
     tracePayload("Recorded input message", t.inputMessage) + (steps || '<p class="mute">' + (t.busy ? "Turn in progress." : "No tool calls were recorded.") + '</p>') +
-    tracePayload("Recorded final response", t.reply || t.error, t.busy ? "Turn in progress." : "No response was recorded.") +
-    '<button class="trace-copy" type="button" id="copy-ref">Copy reference</button></div>';
+    tracePayload("Recorded final response", t.reply || t.error, t.busy ? "Turn in progress." : "No response was recorded.") + '</div>';
 }
 function wireCopyReference(ref) {
+  for (const button of pbody.querySelectorAll("[data-trace-mode]")) button.onclick = () => {
+    for (const choice of pbody.querySelectorAll("[data-trace-mode]")) choice.setAttribute("aria-pressed", String(choice === button));
+    for (const raw of pbody.querySelectorAll("[data-trace-raw]")) raw.hidden = button.dataset.traceMode !== "raw";
+  };
   pbody.querySelector("#copy-ref").onclick = async (ev) => {
     try { await navigator.clipboard.writeText(ref); ev.target.textContent = "Copied"; } catch { ev.target.textContent = "Copy failed"; }
   };

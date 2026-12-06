@@ -1,5 +1,5 @@
 import path from "node:path";
-import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
+import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, projectPreviewUrl, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
 import { ChatError, enableDeliveryAgent, getProjectChat, listProjectChats, pauseDeliveryAgent, projectAgentCheckout, queueProjectChat, recordProbe, taskReaction } from "./harness/project-chats.ts";
 import { addDeliverySkill, deliverySkills, enabledSkills, readDeliverySkill, skillRead } from "./harness/skills.ts";
 import { ask, DecisionError } from "./decisions.ts";
@@ -50,12 +50,12 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
           const repository = projectCodeRepository(root, ray!, project.id);
           const artifacts = listArtifacts(root, ray!, project.id);
           const previews = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : [])) : [];
-          const settings = projectPreviewSettings(root, ray!, project.id);
+          const settings = projectPreviewSettings(root, ray!, project.id), previewUrl = projectPreviewUrl(root, ray!, project.id);
           return {
             ...project, agent: chats.find(chat => chat.projectId === project.id), legacy: !DELIVERY_ID.test(project.id),
             repository, previews,
-            previewPort:settings.port, previewMicrophone:settings.microphone,
-            previewKey:selectProjectPreview(project, artifacts, previews, settings.port)?.key,
+            previewPort:settings.port, previewMicrophone:settings.microphone, previewUrl,
+            previewKey:selectProjectPreview(project, artifacts, previews, settings.port, previewUrl)?.key,
             watchers: watchers.map(({ id, title, paused, createdAt }) => ({ id, title, paused, createdAt })),
             tasks: boardTasks(root, ray!, project.id).map(task => {
               const failure = task.failures.at(-1);

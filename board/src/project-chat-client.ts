@@ -326,22 +326,27 @@ function drawParallelChat(data) {
     }
     const at = turn.endedAt || turn.at;
     const stamp = new Date(at).toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
-    // A turn without tools opens its details from its time; "Details" read as the speaker's name (6 Dec).
+    // Owner 6 Dec: the whole line (tools, time, duration, price) opens the turn's details, with or without tools.
     const toolLabel = starts.length ? starts.length + (starts.length === 1 ? ' tool' : ' tools') : "";
-    const time = '<time datetime="' + esc(at) + '">' + esc(stamp) + '</time>';
+    const usd = turn.usd?.length ? "$" + turn.usd.map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : "";
+    const facts = live ? ["Working…"] : [toolLabel, spanMs(turn.ms), usd].filter(Boolean);
     const meta = '<div class="agent-turn-activity"><button type="button" data-chat-turn="' + esc(turn.id) + '">' +
-      (live ? "Working…" : toolLabel || time) + '</button>' + (live || toolLabel ? time : "") + '</div>';
+      facts.map(esc).join(" · ") + (facts.length ? " · " : "") + '<time datetime="' + esc(at) + '">' + esc(stamp) + '</time></button></div>';
     const incoming = turn.source ? agentEventHtml(turn) : chatMd(turn.text);
     const start = data.projectId && turn.id === data.projectId;
-    return '<div class="ex" data-agent-turn="' + esc(turn.id) + '">' + (start ? "" :
+    return '<div class="ex" id="turn-' + esc(turn.id) + '" data-agent-turn="' + esc(turn.id) + '">' + (start ? "" :
       '<div class="turn ' + (turn.source ? "board-event" : "owner") + '"><div class="msg" data-scroll-key="message:owner:' + esc(turn.id) + '">' + incoming + '</div></div>') +
       '<div class="turn session">' + meta + tools +
       (turn.answer ? '<div class="msg" data-scroll-key="message:reply:' + esc(turn.id) + '">' + chatMd(turn.answer) + '</div>' : "") +
       (turn.error ? '<p class="bad" role="status">' + esc(plainStop(turn.error)) + '</p>' +
         (turn === data.turns.at(-1) && !data.busy && P?.editEnabled ? '<button type="button" class="quiet" data-continue-turn>Continue</button><output class="mute" aria-live="polite"></output>' : "") : "") + '</div></div>';
   }).join("") || '<p class="mute">' + (data.card ? "Tell the chat how you’d like it to work on this card." : "Send a message to start this chat.") + '</p>'));
-  if (nearBottom) parallelLog.scrollTop = parallelLog.scrollHeight;
+  const linked = location.hash.startsWith("#turn-") && document.getElementById(location.hash.slice(1));
+  if (linked && linkedTurnShown !== location.hash) { linkedTurnShown = location.hash; linked.scrollIntoView({ block:"start" }); }
+  else if (nearBottom) parallelLog.scrollTop = parallelLog.scrollHeight;
 }
+// A copied reference is a link to the message (#turn-<id>); opening it scrolls the chat to that message once.
+let linkedTurnShown = "";
 // Owner 6 Dec: a reply that stopped early says plainly what happened (older turns kept the agent's own wording) and
 // the last one offers one Continue, which sends the same request as typing it.
 function plainStop(error) {
@@ -405,7 +410,7 @@ parallelLog.onclick = e => {
   const id = activeChat, turn = button.dataset.chatTurn;
   openChatInspection("Turn details", thisChatUrl(id) + "/turns/" + encodeURIComponent(turn), data => {
     pbody.innerHTML = turnTraceHtml(data);
-    wireCopyReference("Message in " + RAY + " at " + plainTime(data.at));
+    wireCopyReference(location.origin + location.pathname + location.search + "#turn-" + turn);
   });
 };
 // Owner 6 Dec: Context shows the chat's context file, the exact Markdown sent with every new message, for the owner

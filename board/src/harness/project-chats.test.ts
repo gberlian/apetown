@@ -54,9 +54,12 @@ test("parallel chats branch from the same commit, retain their own edits, and st
     expect(add.isError).toBeUndefined();
     const shared = await execute({ id: "list", name: "card_list", args: {} });
     expect(shared.content).toContain("Plan the audio guide");
-    const file = await execute({ id: "read", name: "read_file", args: { path: "GOALS.md" } });
+    // Owner 6 Dec: bash covers files; read_file and write_file are gone from chats.
+    expect((await execute({ id: "old", name: "read_file", args: { path: "GOALS.md" } })).isError).toBe(true);
+    const file = await execute({ id: "read", name: "run", args: { command: "cat GOALS.md" } });
+    expect(file.content).toContain("Museum");
     expect(file.content).not.toContain("Plan the audio guide");
-    const privateWrite = await execute({ id: "write", name: "write_file", args: { path: "notes.md", content: "Audio guide draft" } });
+    const privateWrite = await execute({ id: "write", name: "run", args: { command: "printf 'Audio guide draft' > notes.md" } });
     expect(privateWrite.isError).toBeUndefined();
     expect(readFileSync(path.join(checkout, "notes.md"), "utf8")).toBe("Audio guide draft");
     expect(() => readFileSync(path.join(workspace, "notes.md"))).toThrow();

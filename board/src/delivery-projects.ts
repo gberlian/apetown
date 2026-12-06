@@ -35,6 +35,14 @@ export function projectCodeRepository(root: string, ray: string, id: string) {
   }
 }
 
+/** The live thing a project makes, shown as its outcome: .board/project-previews.json ({"5": "https://apetown.space"}),
+ * a sibling of project-repos.json. Only http(s) addresses count. */
+export function projectPreviewUrl(root: string, ray: string, id: string): string | undefined {
+  const value = read<Record<string, unknown>>(path.join(root, ray, ".board", "project-previews.json"))?.[id];
+  if (typeof value !== "string") return;
+  try { const url = new URL(value); return /^https?:$/.test(url.protocol) ? url.href : undefined; } catch { return; }
+}
+
 function initializeProjectRepository(dir: string) {
   const repo = path.join(dir, "repo");
   mkdirSync(repo, { recursive: true });
@@ -261,11 +269,11 @@ export function repositoryPreviews(repo: string, published: string[] = []) {
   });
 }
 
-export function selectProjectPreview(project: DeliveryProject, artifacts: Artifact[], files: ReturnType<typeof repositoryPreviews>, port?: number) {
+export function selectProjectPreview(project: DeliveryProject, artifacts: Artifact[], files: ReturnType<typeof repositoryPreviews>, port?: number, url?: string) {
   const published = [...artifacts].reverse().flatMap(item =>
     item.kind === "file" && /\.(html|md|txt|png|jpe?g|gif|webp)$/i.test(item.filename) ? [item] : []);
   const options = [
-    ...(port ? [{ key:"live", description:"Live service on port " + port }] : []),
+    ...(url ? [{ key:"live", description:"Live site " + url }] : port ? [{ key:"live", description:"Live service on port " + port }] : []),
     ...published.map(item => ({
       key:"file:" + item.id,
       description:(files.some(file => file.name === item.source) ? "Repository file " : "Published file ") + item.source,
@@ -320,7 +328,7 @@ export function deliveryContext(root: string, ray: string, id: string) {
   const artifacts = listArtifacts(root, ray, id);
   const repository = projectCodeRepository(root, ray, id);
   const files = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : [])) : [];
-  const preview = selectProjectPreview(project, artifacts, files, projectPreviewSettings(root, ray, id).port);
+  const preview = selectProjectPreview(project, artifacts, files, projectPreviewSettings(root, ray, id).port, projectPreviewUrl(root, ray, id));
   const deliveries = [
     ...(preview ? ["Current preview: " + preview.description] : []),
     ...artifacts.map(a => `Published for expectation ${a.expectation}: ${a.title} (${a.kind === "file" ? a.source : a.kind === "link" ? a.url : "note"})`),

@@ -2,14 +2,14 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { projectCodeRepository, projectRepository, type DeliveryProject } from "../delivery-projects.ts";
+import { getBoardProject, projectCodeRepository, projectRepository, type DeliveryProject } from "../delivery-projects.ts";
 import type { AgentWatch } from "../agent-watch.ts";
 import { parseRpm } from "../rpm.ts";
 import { CLAUDE_DEFAULT, CODEX_DEFAULT, readConfig } from "./provider.ts";
 import { spawnAsync } from "./tasks.ts";
-import { turnDetails, type RuntimeCapture } from "./turn-trace.ts";
+import { modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
-import { appendTurnRecord, contextHistory, parseContextFile, replaceContextSection, compactTurnRecords, extract } from "jsx-ai";
+import { appendTurnRecord, contextHistory, parseContextFile, renderContextFile, replaceContextSection, compactTurnRecords, extract } from "jsx-ai";
 import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -176,7 +176,20 @@ function chatTurnRecords(dir: string) {
 export function readChatContext(root: string, ray: string, id: string) {
   const chat = getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
-  return ensureChatContext(dir, () => seedFromChat(dir, chat, chatTurnRecords(dir), oldConversation(oldConversationFile(root, ray))));
+  const text = ensureChatContext(dir, () => seedFromChat(dir, chat, chatTurnRecords(dir), oldConversation(oldConversationFile(root, ray))));
+  // Owner 6 Dec: the agent must know where it is. The first line names the workspace and project; the board keeps it current.
+  const file = parseContextFile(text), header = contextHeader(root, ray, chat);
+  if (file.preamble === header) return text;
+  const next = renderContextFile({ ...file, preamble: header });
+  writeContext(dir, next);
+  return next;
+}
+
+export function contextHeader(root: string, ray: string, chat: ProjectChat) {
+  const id = projectChatActiveProject(chat);
+  let project = "";
+  if (id) { try { const p = getBoardProject(root, ray, id); project = "Project: " + p.title + " (ID " + p.id + ")"; } catch {} }
+  return ["Workspace: " + ray, project || "Chat: " + chat.title].join(" · ");
 }
 
 export function saveChatContext(root: string, ray: string, id: string, value: unknown) {
@@ -347,7 +360,13 @@ export async function projectChatView(root: string, ray: string, id: string) {
   const head = await git(checkout, ["rev-parse", "--verify", "HEAD"]).catch(() => null);
   return {
     ...chat, watch:projectChatWatch(chat), provider:readConfig(root, ray)?.provider, checkout, head, busy:busy(turns.at(-1)),
-    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source }) => ({ id, at, endedAt, text, answer, error, source, events: readEvents(dir, id) })),
+    // Owner 6 Dec: each message shows how long it took and its API price estimate.
+    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source }) => {
+      const trace = read<ChatTrace>(traceFile(dir, id));
+      const usd = trace?.usage ? modelUsage({ provider: trace.provider, model: trace.model, usage: trace.usage }).estimate : null;
+      return { id, at, endedAt, text, answer, error, source, events: readEvents(dir, id),
+        ms: trace?.ms ?? (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined), usd: usd ?? undefined };
+    }),
   };
 }
 
