@@ -1,4 +1,5 @@
 import path from "node:path";
+import { withWorkspaceSource } from "./doc-build.ts";
 import { parseRepositoryChoice, provisionRepository } from "./project-repository.ts";
 import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, projectBrief, projectRepository, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, projectPreviewUrl, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
 import { ChatError, enableDeliveryAgent, getProjectChat, listProjectChats, pauseDeliveryAgent, projectAgentCheckout, queueProjectChat, recordProbe } from "./harness/project-chats.ts";
@@ -78,7 +79,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
           const repository = projectCodeRepository(root, ray!, project.id);
           const artifacts = listArtifacts(root, ray!, project.id);
-          const files = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : [])) : [];
+          const files = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : []))
+            .map(file => withWorkspaceSource(root, ray!, repository, file)) : [];
           // Every project has a summary page: its own, else the board's starter (versioned by what it shows).
           const previews = files.some(file => file.name === OUTCOME_PAGE) ? files
             : [{ name:OUTCOME_PAGE, version:starterVersion(root, ray!, project.id, new URL(req.url).hostname) }, ...files];

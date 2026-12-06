@@ -32,7 +32,10 @@ function installer(args) {
 }
 try {
   if (args[0] === '--help' || args[0] === '-h') {
-    console.log('Usage: apetown [--no-open] | open NAME | stop [NAME] | restore | uninstall [--purge] | board [NAME] | new | list | share | note');
+    console.log('Usage: apetown [--no-open] | open NAME | stop [NAME] | restore | uninstall [--purge] | board [NAME] | new | list | share | note | docs build|check [WORKSPACE] [REPO]');
+  } else if (args[0] === 'docs') {
+    // Public documents (owner 7 Dec): build or check repository files from the workspace's sources; no install needed.
+    run('bun', [path.join(source, 'board', 'src', 'doc-build.ts'), ...args.slice(1)]);
   } else if (args[0] === 'uninstall') {
     if (args.slice(1).some(a => a !== '--purge')) throw Error('Usage: apetown uninstall [--purge]');
     installer(['--uninstall',...args.slice(1)]);

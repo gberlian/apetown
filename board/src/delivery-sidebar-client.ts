@@ -163,7 +163,15 @@ async function openSidebarDocument(doc) {
       area.replaceChildren();
       await renderBoardDocument(area, parts, RAY);
     } else await renderProjectMarkdown(area, text, ref || "rays:" + RAY + "/note.md");
-    if (ref && /\\.(md|markdown|txt)$/i.test(ref)) addDocumentEdit(session, ref, () => openSidebarDocument(doc));
+    // Owner 7 Dec: a repository document built from a workspace source is read-only here; Edit opens its source, and
+    // saving it builds and commits the repository file.
+    if (doc.source) {
+      const built = document.createElement("p");
+      built.className = "mute document-built";
+      built.textContent = "Built from " + doc.source.replace(/^rays:[^/]+\\//, "") + " in the workspace";
+      area.before(built);
+      addDocumentEdit(session, doc.source, () => openSidebarDocument(doc));
+    } else if (ref &&/\\.(md|markdown|txt)$/i.test(ref)) addDocumentEdit(session, ref, () => openSidebarDocument(doc));
   } catch (error) { if (panelCard === session) area.textContent = error.message; }
 }
 // Documents have an Edit and Save mode (owner 6 Dec): Edit swaps the reader for the document's own text, Save writes it

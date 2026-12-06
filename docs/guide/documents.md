@@ -17,9 +17,42 @@ A document can quote another file without copying it. Put an embed on a line of 
 | `![[src/timer.ts#L10-L20]]` | Lines 10 to 20. |
 | `![[notes/meeting]]` | The whole file. `.md` is added when the name has no extension. |
 
-Headings and phrases work in Markdown files; in code and other text files use line ranges or the whole file. Paths are relative to the document that contains the embed. The board reads the source each time the document opens, so an embed always shows the source's current text. Click an embed to open its source in the same reader, scrolled to the quoted lines.
+Headings and phrases work in Markdown files; in code and other text files use line ranges or the whole file. Paths are relative to the document that contains the embed; `@<repository>/<path>` reads a file in one of the workspace's project repositories (see [Public documents](#public-documents)). The board reads the source each time the document opens, so an embed always shows the source's current text. Click an embed to open its source in the same reader, scrolled to the quoted lines.
 
 An embed that cannot be resolved shows the reason in its place, for example `file not found: plan.md`.
+
+## Public documents
+
+A project's repository is public: on GitHub, in a release, in a printed book. It holds finished files only. A document that quotes its sources with embeds keeps its source in the private workspace, at the same path under `docs/projects/<repository>/`:
+
+| Source in the workspace | Finished file in the repository |
+|---|---|
+| `docs/projects/jsx-ai/README.md` | `README.md` of the `jsx-ai` repository |
+| `docs/projects/cnc-spec-book/chapters/02-frame.md` | `chapters/02-frame.md` of `cnc-spec-book` |
+
+`<repository>` is the repository's folder name. The build replaces every embed line with a plain quote of the source's current text under one source line, such as `> cnc/cad/frame.md · Beam sizes`. The finished file starts with a one-line HTML comment saying it is built, which GitHub does not show.
+
+In a source, an embed can point to:
+
+| Embed | Reads |
+|---|---|
+| `![[../../research/frame-study.md#Result]]` | A file of the workspace, relative to the source (the workspace's own private documents). |
+| `![[@cnc/cad/frame.md#Beam sizes]]` | `cad/frame.md` in the repository folder named `cnc`: a repository of one of this workspace's projects, else a folder of that name in the code folder. |
+
+The `@<repository>/<path>` form is the only way into a repository; a relative path may not leave the workspace. The board's Documents view resolves both forms the same way. md-aio reads the relative form only.
+
+The board builds the finished file when you save the source in the Documents view, and commits just that file in the repository. It also builds every source of the repository into the agent's checkout before each end-of-turn merge. A repository file with no source in the workspace is left alone.
+
+In the Documents view, a repository document that has a workspace source shows a "Built from ..." line and is read-only; **Edit** opens the source.
+
+From a terminal, in the workspace folder:
+
+| Command | Does |
+|---|---|
+| `apetown docs build [workspace] [repository]` | Builds every source (or one repository's) into its repository folder. Exits 1 when an embed is broken. |
+| `apetown docs check [workspace] [repository]` | Builds in memory and compares with each repository file. Exits 1 when a file is missing or stale, or an embed is broken. Writes nothing. |
+
+Without the `apetown` command, run `bun board/src/doc-build.ts build|check [workspace] [repository]` from the arpe folder.
 
 ## Limits
 

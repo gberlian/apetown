@@ -38,6 +38,7 @@
     "board/src/delivery-sidebar-client.ts",
     "board/src/diff-page.ts",
     "board/src/diff-view.ts",
+    "board/src/doc-build.ts",
     "board/src/disk-status.ts",
     "board/src/doc-summary.ts",
     "board/src/docs-page.ts",

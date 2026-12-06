@@ -6,6 +6,9 @@
  * Documents and sources are named by a source reference, never by a raw path:
  *   rays:<path under the workspaces root>   code:<path under the code root>   repo:<project id>/<path in its repository>
  * Only text files under those roots are read, never a dot-folder (.git, .env, .board) or a file over 2 MB.
+ * An embed path is relative to the document, or `@<repo>/<path>` for a file in a repository of the workspace's projects
+ * (by folder name, else under the code root): the same forms the public-document build resolves (doc-build.ts).
+ * Saving a source under <workspace>/docs/projects/<repo>/ builds its finished copy into that repository and commits it.
  *
  *   GET  /api/rays/<ray>/embed?from=<ref>&ref=<embed>   one embed, resolved: {title, label, source, text, kind, lang} or {error}
  *   GET  /api/rays/<ray>/source?ref=<ref>               a document or source as text: {ref, title, text}
@@ -15,6 +18,7 @@ import path from "node:path";
 import { extract, firstSourceHeading, hasExtension, isMarkdownPath, languageOf, parseRef } from "./vendor/md-embed.js";
 import { atomicWrite } from "./harness/tasks.ts";
 import { projectCodeRepository } from "./delivery-projects.ts";
+import { publishSavedSource, workspaceRepositories } from "./doc-build.ts";
 
 export type Roots = { rays: string; code?: string };
 export class SourceError extends Error { status: number; constructor(message: string, status = 400) { super(message); this.status = status; } }
@@ -77,7 +81,9 @@ export function saveSource(roots: Roots, ray: string, ref: string, text: unknown
   if (!/\.(md|markdown|txt)$/i.test(file)) throw new SourceError("Only Markdown and text documents can be edited here.");
   readText(file);
   atomicWrite(file, text);
-  return readSource(roots, ray, ref);
+  // A public document's source (<workspace>/docs/projects/<repo>/...) builds into its repository at once (owner 7 Dec).
+  const built = publishSavedSource(path.join(roots.rays, ray), file, { codeRoot: roots.code });
+  return { ...readSource(roots, ray, ref), ...(built ? { built } : {}) };
 }
 
 /** One embed of the document `from`, resolved against the live source. */
@@ -88,8 +94,13 @@ export function resolveEmbed(roots: Roots, ray: string, from: string, ref: strin
   const typed = String(parsed.path).replace(/\\/g, "/");
   const tries = hasExtension(typed) ? [typed] : [typed + ".md", typed];
   let file: string | undefined, target: string | undefined;
-  for (const t of tries) {
-    const abs = path.resolve(path.dirname(fromFile), t);
+  // @<repo>/<path>: a file in another repository of the workspace, under the code root (doc-build.ts, owner 7 Dec).
+  const at = /^@([\w.-]+)\/(.+)$/.exec(typed);
+  const repoBase = at && at[1] !== "." && at[1] !== ".." ? workspaceRepositories(path.join(roots.rays, ray)).get(process.platform === "win32" ? at[1]!.toLowerCase() : at[1]!)
+    ?? (roots.code ? path.join(roots.code, at[1]!) : undefined) : undefined;
+  if (at && !repoBase) return { error: "repository not found: " + at[1] };
+  for (const t of at ? (hasExtension(at[2]!) ? [at[2]!] : [at[2]! + ".md", at[2]!]) : tries) {
+    const abs = repoBase ? path.resolve(repoBase, ...t.split("/")) : path.resolve(path.dirname(fromFile), t);
     const candidate = sourceRef(roots, abs);
     if (!candidate) continue;
     try { file = sourceFile(roots, ray, candidate); target = candidate; break; } catch { /* next */ }

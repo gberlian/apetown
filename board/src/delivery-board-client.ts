@@ -403,7 +403,7 @@ function artifactHtml(project, artifact) {
 function previewOptions(project) {
   const url = deliveryUrl + "/" + project.id;
   const repository = (project.previews || []).map(file => ({
-    key:"repo:" + file.name, title:file.name, name:file.name,
+    key:"repo:" + file.name, title:file.name, name:file.name, source:file.source,
     href:url + "/preview/" + file.name.split("/").map(encodeURIComponent).join("/") + "?v=" + file.version,
   }));
   const sources = new Set();

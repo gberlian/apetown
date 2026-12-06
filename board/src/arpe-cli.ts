@@ -122,7 +122,7 @@ async function share(s:Settings,n:string|undefined,args:string[]){
   const d=await response.json();if(!response.ok)throw Error(d.error||'Invite failed');
   console.log(`${s.shareOrigin||'http://'+[127,0,0,1].join('.')+':'+s.sharePort}/join#${n}/${d.token}`);
 }
-export async function main(args:string[]){const s=settings();const [cmd,n,...rest]=args;
+export async function main(args:string[]){if(args[0]==='docs'){const {docsCli}=await import('./doc-build.ts');process.exitCode=await docsCli(args.slice(1));return;}const s=settings();const [cmd,n,...rest]=args;
   switch(cmd){case 'new':if(n&&rest.length===2&&rest[0]==='--from')newRayFrom(s,n,rest[1]!);else if(n&&rest.length===1&&rest[0]!=='--from')newRay(s,n,rest[0]!);else throw new Error('Usage: arpe new NAME "MISSION" | arpe new NAME --from TEMPLATE');break;
   case 'note':if(!n||rest.length!==3)throw Error('Usage: arpe note TO FROM SLUG FILE|-');console.log(sendNote(s.root,n,rest[0]!,rest[1]!,readFileSync(rest[2]==='-'?0:rest[2]!,'utf8')).file);break;
   case 'share':await share(s,n,rest);break;
@@ -131,6 +131,6 @@ export async function main(args:string[]){const s=settings();const [cmd,n,...res
   case 'open':if(!n||rest.length)throw new Error('Usage: arpe open NAME');await openRay(s,n);break;
   case 'stop':if(rest.length)throw new Error('Usage: apetown stop [NAME]');if(n)await stop(s,n);else {await stopBoard(s);console.log('Board stopped');}break;
   case 'restore':if(n)throw new Error('Usage: arpe restore');await restore(s);break;
-  default:throw new Error('Usage: arpe new|open|stop|board|list|restore|share|note');}
+  default:throw new Error('Usage: arpe new|open|stop|board|list|restore|share|note|docs');}
 }
 if(process.argv[1]&&existsSync(process.argv[1])&&realpathSync(process.argv[1])===realpathSync(fileURLToPath(import.meta.url)))main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});
