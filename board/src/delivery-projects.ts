@@ -261,10 +261,15 @@ export function repositoryPreviews(repo: string, published: string[] = []) {
       ? entries(folder).filter(name => /\.(md|txt|csv)$/i.test(name) && !name.startsWith(".")).slice(0, 40).map(name => dir + "/" + name)
       : [];
   };
+  // 6 Dec: the project list is polled every 2 s and the JS realpath walk (an lstat per path part, twice per name)
+  // was half its time: the native realpath, the repository resolved once. Windows paths compare without case, as the
+  // JS walk kept the asked-for spelling.
+  let realRepo: string; try { realRepo = realpathSync.native(repo); } catch { return []; }
+  const same = (a: string, b: string) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
   return [...new Set(["index.html", "public/index.html", "README.md", "README.txt", ...published, ...documents("docs")])].flatMap(name => {
     if (!isPreviewPath(name) || (!Object.hasOwn(previewTypes, path.extname(name).toLowerCase()) && !/\.html$/i.test(name))) return [];
     const file = safeUnder(repo, name);
-    return file && realpathSync(file) === path.join(realpathSync(repo), name) && statSync(file).isFile()
+    return file && same(realpathSync.native(file), path.join(realRepo, name)) && statSync(file).isFile()
       ? [{ name, version:String(statSync(file).mtimeMs) }] : [];
   });
 }
