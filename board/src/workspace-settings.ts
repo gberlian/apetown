@@ -4,6 +4,7 @@
  * - `foldTokens`: when a chat's context file grows past this many tokens after a turn, turns older than the newest
  *   `keepTurns` fold into one line each. Tokens are what the model is billed and limited by.
  * - `keepTurns`: the newest turns that always stay in full.
+ * - `maxSteps`: model calls an agent may make in one turn (owner 6 Dec: 24 was too few; default 100).
  *
  * Token counts: the providers report tokens for a whole request (system text, tools, context file and message
  * together), never for the context file on its own, so the board estimates the file at 4 characters per token
@@ -17,12 +18,13 @@ import { atomicWrite } from "./harness/tasks.ts";
 export const CHARS_PER_TOKEN = 4;
 export const DEFAULT_FOLD_TOKENS = 20_000;
 export const DEFAULT_KEEP_TURNS = 8;
-export type WorkspaceSettings = { displayName?: string; foldTokens: number; keepTurns: number };
+export const DEFAULT_MAX_STEPS = 100;
+export type WorkspaceSettings = { displayName?: string; foldTokens: number; keepTurns: number; maxSteps: number };
 
 export const workspaceSettingsFile = (workspace: string) => path.join(workspace, ".board", "settings.json");
 export const estimateTokens = (text: string) => Math.ceil(text.length / CHARS_PER_TOKEN);
 
-const FOLD = { min: 2_000, max: 400_000 }, KEEP = { min: 1, max: 100 };
+const FOLD = { min: 2_000, max: 400_000 }, KEEP = { min: 1, max: 100 }, STEPS = { min: 1, max: 500 };
 const int = (v: unknown, { min, max }: { min: number; max: number }) => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
 
 function raw(workspace: string): Record<string, unknown> {
@@ -37,6 +39,7 @@ export function readWorkspaceSettings(workspace: string): WorkspaceSettings {
     ...(name ? { displayName: name } : {}),
     foldTokens: int(s.foldTokens, FOLD) ? s.foldTokens as number : DEFAULT_FOLD_TOKENS,
     keepTurns: int(s.keepTurns, KEEP) ? s.keepTurns as number : DEFAULT_KEEP_TURNS,
+    maxSteps: int(s.maxSteps, STEPS) ? s.maxSteps as number : DEFAULT_MAX_STEPS,
   };
 }
 
@@ -57,6 +60,11 @@ export function writeWorkspaceSettings(workspace: string, patch: Record<string, 
     const v = Number(patch.keepTurns);
     if (!int(v, KEEP)) throw new Error(`Turns kept in full must be from ${KEEP.min} to ${KEEP.max}.`);
     next.keepTurns = v;
+  }
+  if ("maxSteps" in patch) {
+    const v = Number(patch.maxSteps);
+    if (!int(v, STEPS)) throw new Error(`Steps per turn must be from ${STEPS.min} to ${STEPS.max}.`);
+    next.maxSteps = v;
   }
   mkdirSync(path.dirname(workspaceSettingsFile(workspace)), { recursive: true });
   atomicWrite(workspaceSettingsFile(workspace), JSON.stringify(next, null, 2) + "\n");

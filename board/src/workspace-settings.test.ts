@@ -10,7 +10,7 @@ import { DEFAULT_FOLD_TOKENS, DEFAULT_KEEP_TURNS, estimateTokens, handleWorkspac
 test("defaults: fold past 20k tokens, keep 8 turns, no display name", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "ws-settings-"));
   try {
-    assert.deepEqual(readWorkspaceSettings(dir), { foldTokens: 20_000, keepTurns: 8 });
+    assert.deepEqual(readWorkspaceSettings(dir), { foldTokens: 20_000, keepTurns: 8, maxSteps: 100 });
     assert.equal(DEFAULT_FOLD_TOKENS, 20_000);
     assert.equal(DEFAULT_KEEP_TURNS, 8);
     assert.equal(estimateTokens("x".repeat(4001)), 1001);
@@ -25,6 +25,8 @@ test("display name and limits are stored in the workspace's .board settings; bad
     assert.deepEqual(JSON.parse(readFileSync(workspaceSettingsFile(dir), "utf8")), { displayName: "Apetown", foldTokens: 30_000, keepTurns: 5 });
     assert.throws(() => writeWorkspaceSettings(dir, { foldTokens: 10 }), /fold limit/);
     assert.throws(() => writeWorkspaceSettings(dir, { keepTurns: 0 }), /kept in full/);
+    assert.throws(() => writeWorkspaceSettings(dir, { maxSteps: 0 }), /Steps per turn/);
+    assert.equal(writeWorkspaceSettings(dir, { maxSteps: 60 }).maxSteps, 60);
     assert.throws(() => writeWorkspaceSettings(dir, { displayName: "<b>" }), /name/);
     writeWorkspaceSettings(dir, { displayName: "" });
     assert.equal(workspaceDisplayName(dir), undefined);

@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { readWorkspaceSettings } from "../workspace-settings.ts";
 import path from "node:path";
 import { extract, runAgent, type CanonicalToolCall } from "jsx-ai";
 import { readConfig } from "./provider.ts";
@@ -169,6 +170,8 @@ if (import.meta.main) {
       toolExecution:insideCodexTurn ? "inside-codex-turn" : "after-runtime-response" };
     const started = Date.now();
     const signal = AbortSignal.timeout(TURN_MS);
+    // Steps per turn are the workspace's own setting (Settings > Board, default 100; owner 6 Dec).
+    const maxSteps = readWorkspaceSettings(path.join(root, ray)).maxSteps;
     const execute = projectChatTools(root, ray, checkout, signal, chat.projectId, chat, selected);
     // The opening message (context file + new message) stays fixed for the turn, so the provider can cache it, until the
     // agent checkpoints with compact_prior_results: then the rewritten file replaces it and earlier tool output shrinks.
@@ -236,7 +239,7 @@ if (import.meta.main) {
           if (includeMeter) {
             const usage = modelUsage({ model:trace.model, provider:trace.provider, usage:context.usage });
             const cost = usage.estimate?.map(value => "$" + value.toFixed(4)).join("–") ?? "unavailable";
-            const meter = `[Runtime meter] Step ${context.step + 1} of 24 · prompt ${previousPromptBytes} bytes · cumulative ${usage.input?.total ?? 0} input (${usage.input?.cached ?? 0} cached) / ${usage.output ?? 0} output tokens · API estimate ${cost} · elapsed ${Math.floor((Date.now() - started) / 1000)} s of ${TURN_MS / 60_000} min.`;
+            const meter = `[Runtime meter] Step ${context.step + 1} of ${maxSteps} · prompt ${previousPromptBytes} bytes · cumulative ${usage.input?.total ?? 0} input (${usage.input?.cached ?? 0} cached) / ${usage.output ?? 0} output tokens · API estimate ${cost} · elapsed ${Math.floor((Date.now() - started) / 1000)} s of ${TURN_MS / 60_000} min.`;
             return { ...output, content:output.content + "\n\n" + meter };
           }
           return output;
@@ -274,7 +277,7 @@ if (import.meta.main) {
         callOptions: options,
         parallelToolCalls: !!watch,
         nativeToolExecution: insideCodexTurn,
-        maxSteps: 24,
+        maxSteps,
         maxDurationMs: TURN_MS,
       }).catch(error => { const plain = modelErrorMessage(error); throw plain ? Error(plain) : error; });
       trace.usage = result.usage;

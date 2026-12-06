@@ -2,6 +2,7 @@
 /** The harness loop (SPEC "One step at a time, many tools at once"): per project, one turn at a time; a turn starts
  * from the board state plus everything the inbox collected, combined into one message; the model may call several
  * tools in one step (run concurrently); every turn is recorded in .board/harness/turns.jsonl. */
+import { readWorkspaceSettings } from "../workspace-settings.ts";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { extract, runAgent, type CanonicalToolCall, type ExtractedMessage } from "jsx-ai";
@@ -228,7 +229,7 @@ async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | 
       callOptions: { ...opts, timeoutMs: 10 * 60_000 } as any,
       parallelToolCalls: true,
       nativeToolExecution: cfg.provider === "codex",
-      maxSteps: 24,
+      maxSteps: readWorkspaceSettings(path.join(raysRoot, ray)).maxSteps,
       maxDurationMs: 20 * 60_000,
     });
     rec.reason = result.reason; rec.usage = { ...result.usage };
