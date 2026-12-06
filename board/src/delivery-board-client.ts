@@ -477,6 +477,15 @@ async function renderProjectMarkdown(element, text, from) {
     element.innerHTML = md.render(text.replace(/^[ \\t]*<\\/?[a-z][^>]*>[ \\t]*$/gim, ""));
     // Embeds show their source's live text; from names the document they are relative to.
     if (from) wireDocumentLinks(element, from, RAY);
+    // A repository document's own figures (chapters/img/...) come from its repository's preview.
+    const repo = /^repo:([^/]+)\\/(.*)$/.exec(from || "");
+    if (repo) for (const img of element.querySelectorAll("img[src]")) {
+      const src = img.getAttribute("src");
+      if (/^([a-z][\\w+.-]*:|\\/|#)/i.test(src)) continue;
+      const parts = repo[2].split("/").slice(0, -1);
+      for (const part of src.split("?")[0].split("/")) { if (part === "..") parts.pop(); else if (part && part !== ".") parts.push(part); }
+      img.src = deliveryUrl + "/" + encodeURIComponent(repo[1]) + "/preview/" + parts.map(encodeURIComponent).join("/");
+    }
     if (from) await renderEmbeds(element, from, RAY, md);
   } catch { element.textContent = text; }
 }
