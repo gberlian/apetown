@@ -1,0 +1,82 @@
+/** A workspace's own settings (owner 6 Dec), kept in `<workspace>/.board/settings.json`:
+ *
+ * - `displayName`: the name the board shows for the workspace. The folder name stays (every script points to it).
+ * - `foldTokens`: when a chat's context file grows past this many tokens after a turn, turns older than the newest
+ *   `keepTurns` fold into one line each. Tokens are what the model is billed and limited by.
+ * - `keepTurns`: the newest turns that always stay in full.
+ *
+ * Token counts: the providers report tokens for a whole request (system text, tools, context file and message
+ * together), never for the context file on its own, so the board estimates the file at 4 characters per token
+ * (CHARS_PER_TOKEN), the usual rule of thumb for English text and code with Claude and OpenAI tokenizers.
+ *
+ * GET/PUT /api/rays/<ray>/settings reads and changes them (PUT is owner only). */
+import { mkdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { atomicWrite } from "./harness/tasks.ts";
+
+export const CHARS_PER_TOKEN = 4;
+export const DEFAULT_FOLD_TOKENS = 20_000;
+export const DEFAULT_KEEP_TURNS = 8;
+export type WorkspaceSettings = { displayName?: string; foldTokens: number; keepTurns: number };
+
+export const workspaceSettingsFile = (workspace: string) => path.join(workspace, ".board", "settings.json");
+export const estimateTokens = (text: string) => Math.ceil(text.length / CHARS_PER_TOKEN);
+
+const FOLD = { min: 2_000, max: 400_000 }, KEEP = { min: 1, max: 100 };
+const int = (v: unknown, { min, max }: { min: number; max: number }) => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+
+function raw(workspace: string): Record<string, unknown> {
+  try { const v = JSON.parse(readFileSync(workspaceSettingsFile(workspace), "utf8")); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
+  catch { return {}; }
+}
+
+export function readWorkspaceSettings(workspace: string): WorkspaceSettings {
+  const s = raw(workspace);
+  const name = typeof s.displayName === "string" ? s.displayName.trim() : "";
+  return {
+    ...(name ? { displayName: name } : {}),
+    foldTokens: int(s.foldTokens, FOLD) ? s.foldTokens as number : DEFAULT_FOLD_TOKENS,
+    keepTurns: int(s.keepTurns, KEEP) ? s.keepTurns as number : DEFAULT_KEEP_TURNS,
+  };
+}
+
+/** Merges a patch; `displayName: ""` or `null` goes back to the folder name. Throws a plain message on a bad value. */
+export function writeWorkspaceSettings(workspace: string, patch: Record<string, unknown>): WorkspaceSettings {
+  const next = raw(workspace);
+  if ("displayName" in patch) {
+    const name = patch.displayName == null ? "" : String(patch.displayName).replace(/\s+/g, " ").trim();
+    if (name.length > 60 || /[<>\0]/.test(name)) throw new Error("A workspace name is at most 60 characters, without < or >.");
+    if (name) next.displayName = name; else delete next.displayName;
+  }
+  if ("foldTokens" in patch) {
+    const v = Number(patch.foldTokens);
+    if (!int(v, FOLD)) throw new Error(`The fold limit must be a whole number of tokens from ${FOLD.min.toLocaleString("en")} to ${FOLD.max.toLocaleString("en")}.`);
+    next.foldTokens = v;
+  }
+  if ("keepTurns" in patch) {
+    const v = Number(patch.keepTurns);
+    if (!int(v, KEEP)) throw new Error(`Turns kept in full must be from ${KEEP.min} to ${KEEP.max}.`);
+    next.keepTurns = v;
+  }
+  mkdirSync(path.dirname(workspaceSettingsFile(workspace)), { recursive: true });
+  atomicWrite(workspaceSettingsFile(workspace), JSON.stringify(next, null, 2) + "\n");
+  return readWorkspaceSettings(workspace);
+}
+
+/** The name the board shows for a workspace. */
+export const workspaceDisplayName = (workspace: string) => readWorkspaceSettings(workspace).displayName;
+
+export async function handleWorkspaceSettings(req: Request, root: string, names: string[], owner: () => boolean): Promise<Response | null> {
+  const m = /^\/api\/rays\/([\w.-]+)\/settings$/.exec(new URL(req.url).pathname);
+  if (!m) return null;
+  const json = (d: unknown, status = 200) => Response.json(d, { status, headers: { "cache-control": "no-store" } });
+  if (!names.includes(m[1]!)) return json({ error: "Workspace not found." }, 404);
+  const dir = path.join(root, m[1]!);
+  if (req.method === "GET") return json(readWorkspaceSettings(dir));
+  if (req.method !== "PUT" && req.method !== "POST") return json({ error: "method not allowed" }, 405);
+  if (!owner()) return json({ error: "owner only" }, 403);
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Send the settings to change." }, 400);
+  try { return json(writeWorkspaceSettings(dir, body)); }
+  catch (e) { return json({ error: (e as Error).message }, 400); }
+}

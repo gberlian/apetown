@@ -694,7 +694,12 @@ function editInlineBrief(event) {
       input.disabled = true;
       output.textContent = "";
       try {
-        if (workspace) {
+        if (workspace && field === "title") {
+          // The workspace's display name lives in its own settings; the folder name stays (owner 6 Dec).
+          await post("/api/rays/" + encodeURIComponent(RAY) + "/settings", { displayName:value });
+          P.name = value || RAY;
+          void tabs();
+        } else if (workspace) {
           await post(API + "/edit", { op:"workspace-brief", [field]:value });
           P[field === "title" ? "name" : field] = value;
           if (field === "title") void tabs();

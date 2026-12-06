@@ -10,6 +10,7 @@ import { spawnAsync } from "./tasks.ts";
 import { modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
 import { appendTurnRecord, contextHistory, parseContextFile, renderContextFile, replaceContextSection, compactTurnRecords, extract } from "jsx-ai";
+import { readWorkspaceSettings } from "../workspace-settings.ts";
 import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -492,7 +493,8 @@ export async function runProjectChatTurn(
 /** Appends a finished turn's record to the context file (re-read now: the agent or the owner may have edited it). */
 export function foldChatTurn(dir: string, turn: StoredTurn, events: ChatEvent[], trace?: ChatTrace) {
   const current = existsSync(contextPath(dir)) ? readFileSync(contextPath(dir), "utf8") : "";
-  writeContext(dir, autoCompact(appendTurnRecord(current, storedTurnRecord(turn, events, trace))));
+  // dir is <workspace>/.board/harness/chats/<id>: the fold limits are the workspace's own (Settings > Board).
+  writeContext(dir, autoCompact(appendTurnRecord(current, storedTurnRecord(turn, events, trace)), readWorkspaceSettings(path.resolve(dir, "..", "..", "..", ".."))));
 }
 
 /** A project's agent chat carries the project's current title (the board can rename or replace projects). */

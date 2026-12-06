@@ -1,4 +1,5 @@
 import { lstatSync } from "node:fs";
+import { workspaceDisplayName } from "./workspace-settings.ts";
 import { safeUnder } from "./docs-page.ts";
 import { cardTabs, type CardTab } from "./card-modal.ts";
 /** Projects view (owner 25 Nov, coordinator docs/goals/rpm-board/SPEC-project-page.md): every ray as a
@@ -54,7 +55,7 @@ export function listProjects(root: string, running: string[], sessions: Record<s
     const files = Math.max(mtime(path.join(root, ray, "GOALS.md")), mtime(path.join(root, ray, "README.md")), resume ? mtime(resume) : 0);
     const lastActivity = Math.max(files, s?.ago != null ? now - s.ago : 0);
     let created = 0; try { const st = statSync(path.join(root, ray)); created = st.birthtimeMs || st.ctimeMs; } catch {}
-    return { ray, name: rpm.name, vision: rpm.vision, running: live.has(ray.toLowerCase()), session: s?.session ?? "stopped", lastActivity, created,
+    return { ray, name: workspaceDisplayName(path.join(root, ray)) ?? rpm.name, vision: rpm.vision, running: live.has(ray.toLowerCase()), session: s?.session ?? "stopped", lastActivity, created,
       results: rpm.results.map((r) => ({ id: r.id, title: r.title, done: r.steps.filter((x) => x.mark === "x").length, total: r.steps.length, now: r.steps.some((x) => x.mark === "~") })) };
   });
   // Owner 28 Nov: newest on top; 29 Nov: the row shows its last activity, so the project that moved last is on top.
@@ -323,7 +324,7 @@ export function projectDetail(root: string, ray: string, running: string[], sess
       finishedAt: j.finishedAt ?? null, failureReason: j.failureReason ?? null, appliedCommit: j.appliedCommit, supersede: j.supersedeReason ?? null }))
     .sort((x, y) => String(y.finishedAt ?? y.startedAt ?? "").localeCompare(String(x.finishedAt ?? x.startedAt ?? ""))).slice(0, 150)
     .map(({ appliedCommit, ...h }) => ({ ...h, applied: appliedCommit ?? appliedMarker(root, ray, h.name) ?? null }));
-  return { ...rpm, ray, handoffs, running: live, session: session ?? { session: "stopped", ago: null }, results, docs, docTree: opts.lite ? { folders: [] } as unknown as DocTree : memo("tree|" + root + "|" + ray, () => projectDocTree(root, ray)), library: opts.lite ? {} as Library : memo("lib|" + root + "|" + ray, () => projectLibrary(root, ray)), decisionInbox: decisions.filter(d => d.ray === ray), repos: opts.lite ? [] : projectRepos(root, ray), services: opts.lite ? [] : projectServices(root, ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
+  return { ...rpm, name: workspaceDisplayName(path.join(root, ray)) ?? rpm.name, ray, handoffs, running: live, session: session ?? { session: "stopped", ago: null }, results, docs, docTree: opts.lite ? { folders: [] } as unknown as DocTree : memo("tree|" + root + "|" + ray, () => projectDocTree(root, ray)), library: opts.lite ? {} as Library : memo("lib|" + root + "|" + ray, () => projectLibrary(root, ray)), decisionInbox: decisions.filter(d => d.ray === ray), repos: opts.lite ? [] : projectRepos(root, ray), services: opts.lite ? [] : projectServices(root, ray), editEnabled, ledgerError, floor, activeJobs, queuedJobs, nextCard: preview.nextCard, pickupStatus: preview.pickupStatus };
 }
 
 /** Full request and reply for the card panel (bounded). */

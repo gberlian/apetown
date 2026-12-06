@@ -13,13 +13,13 @@ import {
 import { modelUsage } from "./turn-trace.ts";
 import { splitMessage, stripFooter } from "./chat-text.ts";
 import type { ChatEvent, ChatTrace, ProjectChat } from "./project-chats.ts";
+import { DEFAULT_FOLD_TOKENS, DEFAULT_KEEP_TURNS, estimateTokens } from "../workspace-settings.ts";
 
 /** The owner can save up to this much text from the editor. */
 export const CONTEXT_MAX_CHARS = 400_000;
-/** When a fold leaves the file longer than this, older turns move into Earlier as one line each. */
-export const AUTO_COMPACT_CHARS = 80_000;
-/** Turns kept in full by automatic compaction and by the migration. */
-export const KEEP_TURNS = 8;
+/** Turns kept in full by the migration, and by automatic compaction unless the workspace sets its own
+ * (Settings > Board, workspace-settings.ts: fold limit in tokens, default 20k, and turns kept in full, default 8). */
+export const KEEP_TURNS = DEFAULT_KEEP_TURNS;
 
 export type StoredTurn = { id: string; at: string; text: string; answer?: string; error?: string; endedAt?: string; model?: string; source?: "task" | "document" | "decision" };
 
@@ -43,10 +43,11 @@ export function writeContext(chatDir: string, text: string) {
   finally { rmSync(temp, { force: true }); }
 }
 
-/** Shrinks a file that grew past AUTO_COMPACT_CHARS: newest KEEP_TURNS stay, the rest become one line each. */
-export function autoCompact(text: string) {
-  return text.length > AUTO_COMPACT_CHARS && parseContextFile(text).turns.length > KEEP_TURNS
-    ? compactTurnRecords(text, { keep: KEEP_TURNS }) : text;
+/** Shrinks a file that grew past the fold limit (in estimated tokens): the newest `keepTurns` stay, the rest become
+ * one line each. The limits come from the workspace's settings. */
+export function autoCompact(text: string, { foldTokens = DEFAULT_FOLD_TOKENS, keepTurns = DEFAULT_KEEP_TURNS }: { foldTokens?: number; keepTurns?: number } = {}) {
+  return estimateTokens(text) > foldTokens && parseContextFile(text).turns.length > keepTurns
+    ? compactTurnRecords(text, { keep: keepTurns }) : text;
 }
 
 const sourceLabel = (source?: StoredTurn["source"]) =>

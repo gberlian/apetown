@@ -29,6 +29,7 @@ import { injectLocale } from './locale.ts';
 import { RouteCache } from './route-cache.ts';
 import { handleSharedApi } from './shared-api.ts';
 import { handleSkillsApi } from './project-skills.ts';
+import { handleWorkspaceSettings } from './workspace-settings.ts';
 import { catalog, handleRolesApi } from './harness/roles-api.ts';
 import { handleServicesApi } from './services-api.ts';
 import { activeServices, startServiceManager } from './services.ts';
@@ -123,6 +124,8 @@ const server=createServer(async(req,res)=>{
       r=Response.json(config.integrations.usageProxy.enabled?await sessionUsage({...s,usageProxyDb:config.integrations.usageProxy.path},p.split('/')[3]!):null);
     } else if(p.startsWith('/api/board/shared/')) {
       r=(await handleSharedApi(await request(req),config))??new Response('not found',{status:404});
+    } else if(/^\/api\/rays\/[\w.-]+\/settings$/.test(p)) {
+      r=(await handleWorkspaceSettings(await request(req),s.root,projectNames(s.root),owner))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w.-]+\/skills$/.test(p)||p==='/api/board/defaults') {
       r=(await handleSkillsApi(await request(req),s.root,owner,async()=>catalog(process.env.RAY_BOARD_MODELS_URL??'')))??new Response('not found',{status:404});
     } else if(/^\/api\/rays\/[\w-]+\/roles$/.test(p)) {
