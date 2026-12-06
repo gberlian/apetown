@@ -74,7 +74,7 @@ function projectDecisionsHtml(project) {
     '<span class="decision-title">' + esc(item.decision?.title || "Unavailable decision") + '</span><span class="decision-choice"' +
     (decisionOpen(item) ? ' data-pending' : '') + '>' + esc(choice(item)) + '</span></button>').join("");
   return projectDetailAction("decision", "New decision") +
-    (rows ? '<div class="project-records">' + rows + '</div>' : '<p class="mute">No decisions yet.</p>');
+    (rows ? '<div class="project-records">' + rows + '</div>' : (P?.editEnabled ? "" : '<p class="mute">No decisions yet.</p>'));
 }
 function projectDocuments(project) {
   const documents = previewOptions(project).filter(file => /\\.(md|txt|csv)$/i.test(file.name) && !file.repeat);
@@ -96,14 +96,19 @@ function projectDocumentsHtml(project) {
   const documents = projectDocuments(project);
   const files = project.artifacts.filter(item => item.kind !== "note" && !documents.some(doc => doc.name === item.source));
   const rows = documents.map(doc => '<button type="button" class="project-document-row" data-project-document="' + esc(doc.key) + '" data-document-source="' + esc(doc.href) + '"><strong>' +
-    esc(doc.title) + '</strong><span class="project-document-excerpt">' + esc(doc.text === undefined ? "" : excerpt(doc.text)) + '</span></button>').join("");
+    esc(documentTitle(doc)) + '</strong><span class="project-document-excerpt">' + esc(doc.text === undefined ? "" : excerpt(doc.text)) + '</span></button>').join("");
   const otherFiles = files.length ? '<ul class="delivery-artifacts">' + files.map(file => artifactHtml(project, file)).join("") + '</ul>' : "";
   return projectDetailAction("note", "Add note") + rows + otherFiles +
-    (!documents.length && !files.length ? '<p class="mute">No documents yet.</p>' : "");
+    (!documents.length && !files.length ? (P?.editEnabled ? "" : '<p class="mute">No documents yet.</p>') : "");
+}
+// A document row is titled by its own H1, else its file name without folders or extension (never a path).
+function documentTitle(doc) {
+  const h1 = doc.text?.split(String.fromCharCode(10)).find(line => /^#\\s+\\S/.test(line));
+  return h1 ? h1.replace(/^#\\s+/, "").trim() : String(doc.title || doc.name || "").split("/").at(-1).replace(/\\.(md|txt|csv)$/i, "");
 }
 function excerpt(text) {
-  const lines = text.trim().split(String.fromCharCode(10));
-  if (lines[0]?.startsWith("# ")) lines.shift();
+  // HTML in Markdown (a centred logo) and the H1 are not preview text.
+  const lines = text.trim().split(String.fromCharCode(10)).map(line => line.replace(/<[^>]*>/g, "")).filter(line => !/^#\\s/.test(line));
   return lines.filter(line => line.trim()).slice(0, 3).map(line => line
     .replace(/^\\s*(?:>+|#{1,6})\\s*/, "").replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, "$1"))
     .join(String.fromCharCode(10)).slice(0, 280);
@@ -127,12 +132,17 @@ function loadSidebarDocuments(project) {
     if (!doc || doc.text !== undefined) continue;
     if (!documentPreviews.has(doc.href)) {
       if (documentPreviews.size >= 100) documentPreviews.delete(documentPreviews.keys().next().value);
-      documentPreviews.set(doc.href, readSidebarDocument(doc).then(({ text }) => excerpt(text)).catch(() => {
+      documentPreviews.set(doc.href, readSidebarDocument(doc).then(({ text }) => ({ title:documentTitle({ ...doc, text }), text:excerpt(text) })).catch(() => {
         documentPreviews.delete(doc.href);
-        return "";
+        return null;
       }));
     }
-    void documentPreviews.get(doc.href).then(text => { row.querySelector(".project-document-excerpt").textContent = text; });
+    void documentPreviews.get(doc.href).then(preview => {
+      if (!preview) return;
+      // The row takes the document's own H1 once its text has loaded.
+      row.querySelector("strong").textContent = preview.title;
+      row.querySelector(".project-document-excerpt").textContent = preview.text;
+    });
   }
 }
 async function openSidebarDocument(doc) {
@@ -165,7 +175,7 @@ function projectCodeHtml(project, repo) {
 function projectSkillsHtml(skills) {
   return projectDetailAction("skill", "Add skill") + (skills?.length ? '<ul class="detail-list">' + skills.map(skill =>
     '<li class="detail-row"><button type="button" data-project-skill="' + esc(skill.name) + '" title="' + esc(skill.description) + '">' +
-    esc(skill.name) + '</button></li>').join("") + '</ul>' : '<p class="mute">No project skills yet.</p>');
+    esc(skill.name) + '</button></li>').join("") + '</ul>' : (P?.editEnabled ? "" : '<p class="mute">No project skills yet.</p>'));
 }
 function renderProjectDetails() {
   if (TASK_BOARD) return;

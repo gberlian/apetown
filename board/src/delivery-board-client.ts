@@ -13,8 +13,6 @@ export const DELIVERY_BOARD_CSS = `
 .brief-field { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:7px; align-items:baseline; }
 .brief-field-label { width:4.2em; font-size:.85em; color:var(--mute); }
 .project-context .brief-field-label { width:5em; }
-.delivery-layout #workspace-services { flex:none; font-size:inherit; min-height:36px; padding-inline:8px; border-color:transparent; }
-.delivery-layout #workspace-services:hover { border-color:var(--rule); }
 .workspace-rename { padding:4px 10px; }
 .workspace-rename :is(.inline-value,.inline-input) { width:100%; }
 .inline-brief { min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -29,6 +27,7 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-layout .project-sidebar-heading #parallel-context { margin-inline-start:auto; font-size:14px; }
 .delivery-artifact-caption { padding:8px 12px; border-bottom:1px solid var(--rule); font-size:14px; color:var(--mute); overflow-wrap:anywhere; display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .delivery-artifact-caption :is(a,button) { flex:none; }
+.delivery-preview [data-document-preview] { cursor:pointer; }
 .delivery-layout .project-nav-row { display:none; }
 .delivery-project-nav-row { display:flex; align-items:center; justify-content:space-between; min-width:0; gap:8px; padding:0 12px; border-bottom:1px solid var(--rule); }
 #delivery-tabs { display:flex; gap:6px; flex:1 1 auto; align-items:center; min-width:0; }
@@ -66,7 +65,7 @@ export const DELIVERY_BOARD_CSS = `
 .project-document-excerpt { color:var(--mute); line-height:1.5; overflow-wrap:anywhere; white-space:pre-line; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .project-document-excerpt:empty { display:none; }
 #app-settings-dialog { width:min(550px,calc(100vw - 28px)); max-height:85dvh; }
-#app-settings-dialog > button { display:block; margin-inline-start:auto; }
+#app-settings-dialog > button { display:block; margin-inline-start:auto; border:0; background:transparent; font-size:20px; line-height:1; padding:4px 8px; color:var(--mute); }
 .board-service-group + .board-service-group { margin-top:18px; }
 .agent-menu-trigger { min-width:34px; font-weight:700; line-height:1; }
 #agent-menu { width:max-content; max-width:calc(100vw - 24px); margin:0; padding:5px; border:1px solid var(--rule); border-radius:7px; background:var(--row); color:var(--text); box-shadow:0 8px 30px #0005; }
@@ -272,7 +271,6 @@ document.addEventListener("click", event => {
   event.preventDefault(); event.stopPropagation(); box.classList.add("open");
 }, true);
 const appSettingsDialog = document.getElementById("app-settings-dialog");
-const workspaceServices = document.getElementById("workspace-services");
 let deliveryData = null, deliveryError = "", deliveryLoading = null, deliveryDraft, deliverySignature = "";
 let selectedProject = "";
 try { selectedProject = sessionStorage.getItem("board-project-" + RAY) || ""; } catch {}
@@ -361,7 +359,7 @@ function previewHtml(preview) {
     '<div class="delivery-artifact-caption"><span>' + (preview.key === "live" ? label : esc(preview.name)) + '</span>' +
     (website ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open site ↗</a>' :
       image ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open image ↗</a>' :
-      '<button type="button" class="quiet" data-open-delivery-document>Read document</button>') + '</div>' +
+      '') + '</div>' +
     (website ? '<div class="delivery-site"><iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms' +
       (microphone ? ' allow-same-origin" allow="microphone"' : '"') + '></iframe></div>' :
       image ? '<img alt="' + label + '" src="' + href + '">' :
@@ -370,7 +368,8 @@ function previewHtml(preview) {
 async function renderProjectMarkdown(element, text) {
   try {
     const { default: MarkdownIt } = await import("/board/vendor/markdown-it.js");
-    element.innerHTML = new MarkdownIt({ html:false, linkify:true }).render(text);
+    // Raw HTML stays off; a line that is only an HTML tag (a README's centred logo) is dropped instead of shown as text.
+    element.innerHTML = new MarkdownIt({ html:false, linkify:true }).render(text.replace(/^[ \\t]*<\\/?[a-z][^>]*>[ \\t]*$/gim, ""));
   } catch { element.textContent = text; }
 }
 async function loadPreviewDocument(preview = rpm.querySelector("[data-document-preview]")) {
@@ -402,6 +401,9 @@ function openBoardServices() {
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Services unavailable.");
     if (panelCard !== session) return;
+    // Services the board runs, plus others while they run; stopped leftovers are left out, and so is an empty project.
+    data.projects = data.projects.map(group => ({ ...group, services:group.services.filter(item => item.managed || item.status !== "stopped") }))
+      .filter(group => group.services.length);
     list.innerHTML = data.projects.map(group => '<section class="board-service-group"><h3>' + esc(group.ray) + '</h3>' +
       serviceRows({ projects:[group] }) + '</section>').join("") || '<p class="mute">No services.</p>';
     list.onclick = e => {
@@ -437,8 +439,9 @@ function projectTasksHtml(project) {
   const failing = tasks.filter(task => task.verdict?.exit === 1).map(taskHtml);
   const passing = tasks.filter(task => task.verdict?.exit === 0).map(taskHtml).concat(old.filter(card => card.mark === "x" && (card.proofs || []).length).map(historical));
   const heading = (title, count) => '<div class="task-heading"><h3>' + title + '</h3><span class="task-count">' + (count || "") + '</span></div>';
-  const lane = (title, list, empty) => '<section class="task-lane ' + title.toLowerCase() + '">' + heading(title, list.length) +
-    (list.length ? '<div class="task-items">' + list.join("") + '</div>' : '<p class="task-empty">' + empty + '</p>') + '</section>';
+  // An empty lane is left out (no "None" sections).
+  const lane = (title, list) => list.length ? '<section class="task-lane ' + title.toLowerCase() + '">' + heading(title, list.length) +
+    '<div class="task-items">' + list.join("") + '</div></section>' : "";
   const error = taskErrors.get(project.id);
   return '<section class="task-inbox" aria-label="Requirements">' + heading("Inbox", inbox.length) +
     (P?.editEnabled ? '<form class="task-add" data-add-task="' + esc(project.id) +
@@ -446,7 +449,7 @@ function projectTasksHtml(project) {
       esc(taskDrafts.get(project.id)?.text || "") + '</textarea><button type="submit">Add</button></form>' : "") +
     '<p class="delivery-error task-add-error" role="alert">' + esc(error || "") + '</p>' +
     '<div class="task-items">' + inbox.join("") + '</div></section><div class="task-lanes">' +
-    lane("Failing", failing, "None") + lane("Passing", passing, "None") + '</div>';
+    lane("Failing", failing) + lane("Passing", passing) + '</div>';
 }
 function renderProjectNav(projects, project) {
   const info = P ? briefField("Vision", "vision", P.vision) + briefField("Purpose", "purpose", P.purpose) : "";
@@ -455,7 +458,6 @@ function renderProjectNav(projects, project) {
     workspaceBrief.rendered = info;
   }
   workspaceIntro.hidden = !info;
-  workspaceServices.hidden = !P;
   if (P?.name) document.getElementById("pick-name").textContent = P.name;
   const navigation = projects.length ? '<nav class="delivery-project-nav" aria-label="Projects">' + projects.map(item =>
     '<button type="button" title="' + esc(item.title) + '" data-board-project="' + esc(item.id) + '" aria-pressed="' + (item.id === project?.id) +
@@ -557,8 +559,15 @@ deliveryNav.onclick = e => {
     deliveryNav.querySelector("[data-board-project][aria-pressed=true]")?.focus();
   }
 };
-workspaceServices.onclick = openBoardServices;
+// Services are workspace-wide: they live in the workspace menu, not beside the project tabs (owner 6 Dec).
 pickMenu.addEventListener("click", e => {
+  if (e.target.closest("[data-workspace-services]") && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    pickMenu.hidden = true;
+    pickBtn.setAttribute("aria-expanded", "false");
+    openBoardServices();
+    return;
+  }
   if (!e.target.closest("[data-app-settings]") || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   pickMenu.hidden = true;
@@ -784,10 +793,11 @@ function openWatchedTask(project, id) {
 }
 rpm.addEventListener("click", e => {
   if (TASK_BOARD) return;
-  const control = e.target.closest("button");
+  // A document preview opens the document when clicked (no separate Read button); its own links still work.
+  const control = e.target.closest("button") || (!e.target.closest("a") && e.target.closest("[data-document-preview]"));
   if (!control) return;
   const { taskId, taskProject, legacyTask } = control.dataset;
-  if (control.hasAttribute("data-open-delivery-document")) {
+  if (control.hasAttribute("data-open-delivery-document") || control.hasAttribute("data-document-preview")) {
     const project = deliveryData?.projects.find(item => item.id === selectedProject);
     const preview = project && projectPreview(project);
     if (preview) void openSidebarDocument(preview);

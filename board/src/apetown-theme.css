@@ -331,7 +331,7 @@ html[data-arpe-page="list"] .prow .ago { grid-column: 5; }
 html[data-arpe-page="list"] nav.top > * { order: 5; }
 html[data-arpe-page="list"] nav.top > .arpe-lead { order: 0; }
 html[data-arpe-page="list"] nav.top > a { order: 3; }
-html[data-arpe-page="list"] nav.top > a[href="/board/all"] { order: 1; }
+html[data-arpe-page="list"] nav.top > a[href="/board/projects"] { order: 1; }
 html[data-arpe-page="list"] nav.top > #new { order: 2; margin-left: 2px !important; height: 28px; padding: 0 10px; font-size: 13px; color: var(--mute); }
 html[data-arpe-page="list"] nav.top > #new:hover { color: var(--text); }
 html[data-arpe-page="list"] nav.top > .grow { order: 4; }
@@ -357,3 +357,7 @@ html[data-arpe-page="list"] section[style] > div#connected-companies { font-size
 /* Room under the last project for the fixed sharing link, so it never sits on a row. */
 html[data-arpe-page="list"] main.list { padding-bottom: 40px !important; }
 @media (max-width: 600px) { html[data-arpe-page="list"] section[style] { position: static !important; padding: 12px 18px !important; } }
+/* Workspace menu: the status dot sits a space away from the name. */
+nav.top .pick-menu a .dot { display: inline-block; margin-right: 8px; vertical-align: middle; }
+/* A service row is a plain list row: its name is not a boxed button. */
+.srow .service-summary { border: 0 !important; background: transparent !important; box-shadow: none !important; padding: 4px 0 !important; }
