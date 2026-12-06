@@ -59,6 +59,8 @@ async function check(): Promise<Result> {
     if (argv.includes("--no-cards")) r.readyMs = r.boxMs;
     else try { await page.waitForSelector(".task-lanes, details.result", { timeout: 30_000 }); r.readyMs = Date.now() - t0; } catch {}
     await page.type("#chat-text", probe);
+    // The composer stays disabled while the project's chat is still loading; the owner waits for it, so the check does too.
+    await page.waitForFunction(() => !(document.getElementById("chat-send") as HTMLButtonElement | null)?.disabled, { timeout: 30_000, polling: 100 });
     const t1 = Date.now();
     await page.click("#chat-send");
     await page.waitForFunction(() => { const s = document.getElementById("chat-status")?.textContent || ""; return s && !/Submitting|Sending…/.test(s); }, { timeout: 70_000, polling: 200 });

@@ -103,8 +103,10 @@ export function collectProjectEvents(raysRoot: string, ray: string, now = Date.n
   }
   if (cards && JSON.stringify(cards) !== JSON.stringify(seen.cards)) { seen.cards = cards; changed = true; }
   if (JSON.stringify(seen.tasks) !== JSON.stringify(tasks)) { seen.tasks = tasks; changed = true; }
+  // Owner 6 Dec: Apetown has no wake cycle. A project agent turns only when the owner chats or a real event arrives (a
+  // finished task, an answer, a board change); an unchanged space never wakes on a timer (stale spaces burned usage).
   const wakeMs = (cfg.wakeMinutes ?? 60) * 60_000;
-  if (wakeMs > 0 && (finished || now - seen.lastWake >= wakeMs) && !existsSync(pausedFile(raysRoot, ray))) {
+  if (wakeMs > 0 && finished && !existsSync(pausedFile(raysRoot, ray))) {
     if (!pending(raysRoot, ray).length && !running) {
       const goals = readGoals(raysRoot, ray);
       const cards = goals === null ? null : countCards(goals);

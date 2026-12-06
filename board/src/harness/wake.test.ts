@@ -27,12 +27,11 @@ test("the wake tick states the running task count and, under two, orders plan_ta
   assert.match(wakeText(root, "alpha", { a: "running", b: "applied" }), /You have 1 worker task running\. Plan tasks/);
 });
 
-test("an hourly wake carries that text; a task that finishes or fails wakes the project at once", () => {
+test("no wake on a timer; a task that finishes or fails wakes the project at once", () => {
   const root = project(GOALS), seen = path.join(root, "alpha", ".board", "harness", "seen.json"), t0 = Date.parse("2026-12-01T10:00:00Z");
   collectEvents(root, "alpha", t0);                      // first run: records the state, replays nothing
   collectEvents(root, "alpha", t0 + 61 * 60_000);
-  const wake = pending(root, "alpha").find((i) => i.kind === "wake");
-  assert.match(wake?.text ?? "", /You have 0 worker tasks running\. Plan tasks with plan_task now/);
+  assert.equal(pending(root, "alpha").filter((i) => i.kind === "wake").length, 0, "an hour passing wakes nothing");
   drain(root, "alpha"); settle(root, "alpha");
   const task = createTask(root, "alpha", plan);
   collectEvents(root, "alpha", t0 + 62 * 60_000);
@@ -62,13 +61,8 @@ test("items a lost turn drained come back; a turn that wrote its record settles 
   assert.equal(pending(root, "alpha").length, 0);
 });
 
-test("a finished project (no open card, no task) wakes once a day for the Next direction question, not every hour", () => {
-  const root = project(["## 1. R", "- **Plan:**", "  - [x] Done one (session, 5m)", ""].join("\n")), t0 = Date.parse("2026-12-01T10:00:00Z");
-  collectEvents(root, "alpha", t0);
-  collectEvents(root, "alpha", t0 + 61 * 60_000);
-  assert.equal(pending(root, "alpha").filter((i) => i.kind === "wake").length, 1, "the first wake of the day runs (it asks the question)");
-  drain(root, "alpha"); settle(root, "alpha");
-  collectEvents(root, "alpha", t0 + 122 * 60_000);
-  collectEvents(root, "alpha", t0 + 183 * 60_000);
-  assert.equal(pending(root, "alpha").filter((i) => i.kind === "wake").length, 0, "later hourly wakes that day are skipped");
+test("an unchanged space never wakes, however long it waits (owner 6 Dec: no wake cycle)", () => {
+  const root = project(["## 1. R", "- **Plan:**", "  - [x] Done one (session, 5m)", ""].join(String.fromCharCode(10))), t0 = Date.parse("2026-12-01T10:00:00Z");
+  for (let h = 0; h <= 48; h++) collectEvents(root, "alpha", t0 + h * 61 * 60_000);
+  assert.equal(pending(root, "alpha").filter((i) => i.kind === "wake").length, 0);
 });
