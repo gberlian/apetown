@@ -906,7 +906,8 @@ function render() {
   const results = ordered.map((r) => {
     if (isHidden("result", r.id)) return '<div class="lrow sk ray-off"><span class="t"><span class="num">Result #' + esc(r.id) + '</span> ' + esc(r.title) + '</span>' + raySwitch(r.id, false) + '</div>';
     const lanes = { failing: [], running: [], done: [], waiting: [], planned: [] };
-    for (const card of r.cards) lanes[colOf(r.id, card)].push(card);
+    // An archived card ([-], owner 7 Dec) stays out of the lanes.
+    for (const card of r.cards) if (card.mark !== "-") lanes[colOf(r.id, card)].push(card);
     const backlog = [["waiting", "Needs you"], ["planned", "Queued"]].map(([state, label]) => lanes[state].length
       ? '<section class="card-backlog ' + state + '" aria-label="' + label + '"><h3>' + label + ' · ' + lanes[state].length + '</h3>' +
         '<div class="backlog-list">' + lanes[state].map(c => cardHtml(r, c, state)).join("") + '</div></section>' : '').join("");

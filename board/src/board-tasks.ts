@@ -16,6 +16,8 @@ export type BoardTask = {
   /** Every run of the check, newest last (time, exit code, duration, output). */
   runs?: TaskRun[];
   requirementCommit?: string;
+  /** When the owner archived the card: kept, but out of the lanes, the check queue and the agent's board. */
+  archived?: string;
   failures: { id: string; at: string; output: string }[];
 };
 export type TaskRun = { at: string; exit: number; ms?: number; output: string };
@@ -36,12 +38,44 @@ export function boardTask(root: string, ray: string, project: string, id: string
   if (!task) throw new DeliveryError("Task not found.", 404);
   return task;
 }
-export function boardTasks(root: string, ray: string, project: string) {
+/** The project's tasks, oldest first; archived ones only when asked for (the board's Archived filter). */
+export function boardTasks(root: string, ray: string, project: string, archived = false) {
   const dir = dirFor(root, ray, project);
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter(file => file.endsWith(".json") && DELIVERY_ID.test(file.slice(0, -5)))
     .flatMap(file => read<BoardTask>(path.join(dir, file)) ?? [])
+    .filter(task => archived || !task.archived)
     .sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Delete a card (owner 7 Dec): the task file holds its check and its run history, so both go with it. A check that is
+ * running right now refuses the delete. */
+export async function deleteBoardTask(root: string, ray: string, project: string, id: string) {
+  return withTaskCheck(root, ray, project, id, async task => {
+    rmSync(fileFor(root, ray, project, id), { force: true });
+    return { id: task.id, deleted: true };
+  });
+}
+
+/** Archive or restore a card (owner 7 Dec): the card and its check stay; it only leaves the lanes. */
+export async function archiveBoardTask(root: string, ray: string, project: string, id: string, archived: boolean) {
+  return withTaskCheck(root, ray, project, id, async task => {
+    const next: BoardTask = { ...task, archived: archived ? new Date().toISOString() : undefined };
+    atomicWrite(fileFor(root, ray, project, id), JSON.stringify(next));
+    return next;
+  });
+}
+
+/** A card named by its ID or by the start of its text (the agent's board_card tool); archived ones included. */
+export function findBoardTask(root: string, ray: string, project: string, card: string) {
+  const key = card.trim();
+  if (!key) throw new DeliveryError("Name the card by its ID or the start of its text.");
+  const tasks = boardTasks(root, ray, project, true);
+  const byId = tasks.find(task => task.id === key);
+  if (byId) return byId;
+  const found = tasks.filter(task => task.text.startsWith(key));
+  if (found.length !== 1) throw new DeliveryError(found.length ? "Several cards start with these words; give more of the text." : "No card starts with these words.", found.length ? 409 : 404);
+  return found[0]!;
 }
 export function addBoardTask(root: string, ray: string, project: string, body: Record<string, unknown>) {
   getBoardProject(root, ray, project);

@@ -33,6 +33,8 @@ export const DELIVERY_BOARD_CSS = `
 .preview-tabs button { min-height:26px; padding:0 8px; border:0; background:transparent; color:var(--mute); font-size:13px; }
 .preview-tabs button[aria-pressed=true] { color:var(--text); background:var(--row); }
 .delivery-artifact-caption > span { flex:1; min-width:0; }
+.delivery-artifact-caption > .open-tab { display:inline-grid; place-items:center; width:28px; height:26px; border:1px solid var(--rule); border-radius:5px; color:var(--soft); text-decoration:none; line-height:1; }
+.delivery-artifact-caption > .open-tab:hover { background:var(--hover); color:var(--text); }
 .delivery-layout .project-nav-row { display:none; }
 .delivery-project-nav-row { display:flex; align-items:center; justify-content:space-between; min-width:0; gap:8px; padding:0 12px; border-bottom:1px solid var(--rule); }
 #delivery-tabs { display:flex; gap:6px; flex:1 1 auto; align-items:center; min-width:0; }
@@ -128,6 +130,12 @@ export const DELIVERY_BOARD_CSS = `
 .board-task-card small.bad { color:var(--fail); }
 .board-task-card > .quiet { display:block; margin-top:8px; }
 .board-task-card > .quiet:disabled { opacity:.6; cursor:default; }
+.board-task-card > .card-menu { float:right; margin:-3px -5px 0 6px; }
+.board-task-card > .card-menu summary { border-color:transparent; }
+.board-task-card:hover > .card-menu summary, .board-task-card > .card-menu[open] summary { border-color:var(--rule); }
+.board-task-card > .card-menu > div { position:fixed; right:auto; top:auto; }
+.task-archived { grid-column:1 / -1; }
+.task-archived > .quiet { margin-bottom:8px; }
 .task-card-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; white-space:pre-wrap; }
 .task-empty { color:var(--mute); margin:0; }
 .task-add { display:flex; gap:8px; align-items:flex-start; }
@@ -445,8 +453,8 @@ function previewHtml(preview, project) {
   const microphone = preview.key === "live" && preview.microphone && new URL(preview.href).origin !== location.origin;
   return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + (microphone ? ' microphone' : '') + '">' +
     '<div class="delivery-artifact-caption">' + previewTabs(project, preview) + '<span>' + (preview.key === "live" ? label : preview.key === OUTCOME_KEY ? "Summary" : esc(preview.name)) + '</span>' +
-    (website ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open site ↗</a>' :
-      image ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open image ↗</a>' :
+    // Owner 7 Dec: the summary is not a site, so no "Open site" label: one icon button, its name in the tooltip.
+    (website || image ? '<a class="open-tab" href="' + href + '" target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" title="Open in a new tab">↗</a>' :
       '') + '</div>' +
     (website ? '<div class="delivery-site"><iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms' +
       // An address the owner named runs as itself (its own origin, its own data requests).
@@ -482,12 +490,54 @@ function taskHtml(task) {
   const info = writing ? (task.verdict ? "Running validation…" : "Writing check…") :
     task.question ? "Needs detail" : task.error ? "Check failed to write" : (output ? output.replace(/^(PASS|FAIL):\\s*/i, "") : task.queue?.note || "Waiting for a check");
   // Unchecked: one quiet button writes the check now, out of order (Retry after a failed draft).
-  const action = P?.editEnabled && !task.verdict && !writing && !task.question ? '<button type="button" class="quiet" data-write-check="' + esc(task.id) +
+  const action = P?.editEnabled && !task.archived && !task.verdict && !writing && !task.question ? '<button type="button" class="quiet" data-write-check="' + esc(task.id) +
     '" data-task-project="' + esc(task.project) + '">' + (task.error ? "Retry" : "Write check") + '</button>' : "";
   return '<div role="button" tabindex="0" class="board-task-card" data-task-id="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '">' +
+    cardMenu(' data-task-ref="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '"', task.text, !!task.archived) +
     '<span class="task-card-title">' + esc(task.text) + '</span>' + (info ? '<small>' + esc(info) + '</small>' : '') + action + '</div>';
 }
 const writingChecks = new Set();
+// Every card has one ⋯ menu (owner 7 Dec: "how do i delete it?"): Archive (Restore when archived) and Delete, which asks once.
+function cardMenu(attrs, title, archived) {
+  if (!P?.editEnabled) return "";
+  return '<details class="row-menu card-menu"><summary aria-label="Actions for ' + esc(title.slice(0, 80)) + '">⋯</summary><div>' +
+    '<button type="button" data-card-action="' + (archived ? "restore" : "archive") + '"' + attrs + '>' + (archived ? "Restore" : "Archive") + '</button>' +
+    '<button type="button" data-card-action="delete"' + attrs + '>Delete</button><output></output></div></details>';
+}
+// Projects whose archived cards are shown (the Archived filter under the lanes).
+const showArchived = new Set();
+async function cardAction(button) {
+  const { cardAction: action, taskRef, cardRef, taskProject } = button.dataset;
+  const card = button.closest(".board-task-card"), output = button.parentElement.querySelector("output");
+  const title = card?.querySelector(".task-card-title")?.textContent || "this card";
+  // Delete asks once, in the menu.
+  if (action === "delete" && !button.dataset.confirm) {
+    button.dataset.confirm = "1";
+    button.textContent = "Delete " + (title.length > 40 ? title.slice(0, 39) + "…" : title) + "?";
+    return;
+  }
+  button.disabled = true;
+  try {
+    if (taskRef) {
+      await projectAction(deliveryUrl + "/" + taskProject + "/tasks/" + taskRef, action === "delete" ? { delete:true } : { archive:action === "archive" });
+      const project = deliveryData?.projects.find(item => item.id === taskProject);
+      if (project) project.tasks = action === "delete" ? project.tasks.filter(item => item.id !== taskRef)
+        : project.tasks.map(item => item.id === taskRef ? { ...item, archived:action === "archive" ? new Date().toISOString() : undefined } : item);
+    } else {
+      const item = P?.results?.find(result => result.id === taskProject)?.cards?.find(entry => String(entry.index) === cardRef);
+      await post(API + "/edit", { op:action === "delete" ? "card-delete" : "card-archive", id:taskProject, index:Number(cardRef), text:item?.text, archive:action === "archive" });
+      if (item && action !== "delete") item.mark = action === "archive" ? "-" : " ";
+      if (item && action === "delete") item.mark = "-deleted";
+    }
+    card?.remove();
+    renderDeliveryBoard();
+    if (!taskRef) void load(true);
+    void loadDeliveryBoard();
+  } catch (error) {
+    button.disabled = false;
+    if (output) output.textContent = error.message;
+  }
+}
 async function writeCheck(button) {
   const { writeCheck: taskId, writeCard, taskProject } = button.dataset;
   const project = deliveryData?.projects.find(item => item.id === taskProject);
@@ -555,12 +605,16 @@ function projectTasksHtml(project) {
   // A plan card whose check was written is shown as its task, not twice.
   const written = new Set(tasks.map(task => task.text));
   const historical = (card, inbox) => '<div role="button" tabindex="0" class="board-task-card" data-legacy-task="' + esc(card.index) + '" data-task-project="' + esc(project.id) + '">' +
+    cardMenu(' data-card-ref="' + esc(card.index) + '" data-task-project="' + esc(project.id) + '"', card.text, card.mark === "-") +
     '<span class="task-card-title">' + esc(card.text) + '</span>' + (inbox && P?.editEnabled ? '<button type="button" class="quiet" data-write-card="' +
     esc(card.index) + '" data-task-project="' + esc(project.id) + '">Write check</button>' : "") + '</div>';
-  const inbox = tasks.filter(task => !task.verdict).map(taskHtml)
-    .concat(old.filter(card => (card.mark !== "x" || !(card.proofs || []).length) && !written.has(card.text)).map(card => historical(card, true)));
-  const failing = tasks.filter(task => task.verdict?.exit === 1).map(taskHtml);
-  const passing = tasks.filter(task => task.verdict?.exit === 0).map(taskHtml).concat(old.filter(card => card.mark === "x" && (card.proofs || []).length && !written.has(card.text)).map(card => historical(card, false)));
+  // Archived cards (task archived, or a plan line marked [-]) leave the lanes; the Archived filter shows them with Restore.
+  const archivedCards = tasks.filter(task => task.archived).map(taskHtml)
+    .concat(old.filter(card => card.mark === "-" && !written.has(card.text)).map(card => historical(card, false)));
+  const inbox = tasks.filter(task => !task.archived && !task.verdict).map(taskHtml)
+    .concat(old.filter(card => card.mark !== "-" && card.mark !== "-deleted" && (card.mark !== "x" || !(card.proofs || []).length) && !written.has(card.text)).map(card => historical(card, true)));
+  const failing = tasks.filter(task => !task.archived && task.verdict?.exit === 1).map(taskHtml);
+  const passing = tasks.filter(task => !task.archived && task.verdict?.exit === 0).map(taskHtml).concat(old.filter(card => card.mark === "x" && (card.proofs || []).length && !written.has(card.text)).map(card => historical(card, false)));
   const heading = (title, count) => '<div class="task-heading"><h3>' + title + '</h3><span class="task-count">' + (count || "") + '</span></div>';
   // An empty lane is left out (no "None" sections).
   const lane = (title, list) => list.length ? '<section class="task-lane ' + title.toLowerCase() + '">' + heading(title, list.length) +
@@ -572,7 +626,9 @@ function projectTasksHtml(project) {
       esc(taskDrafts.get(project.id)?.text || "") + '</textarea><button type="submit">Add</button></form>' : "") +
     '<p class="delivery-error task-add-error" role="alert">' + esc(error || "") + '</p>' +
     '<div class="task-items">' + inbox.join("") + '</div></section><div class="task-lanes">' +
-    lane("Failing", failing) + lane("Passing", passing) + '</div>';
+    lane("Failing", failing) + lane("Passing", passing) + (archivedCards.length ? '<div class="task-archived"><button type="button" class="quiet" data-show-archived="' +
+      esc(project.id) + '" aria-pressed="' + showArchived.has(project.id) + '">Archived · ' + archivedCards.length + '</button>' +
+      (showArchived.has(project.id) ? '<div class="task-items">' + archivedCards.join("") + '</div>' : "") + '</div>' : "") + '</div>';
 }
 function renderProjectNav(projects, project) {
   const info = P ? briefField("Vision", "vision", P.vision) + briefField("Purpose", "purpose", P.purpose) : "";
@@ -604,7 +660,7 @@ function renderDeliveryBoard() {
   renderProjectDetails();
   const active = document.activeElement;
   const editing = rpm.contains(active) && active.matches(".task-add textarea");
-  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results, [...previewFiles], [...previewSite]]);
+  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results, [...previewFiles], [...previewSite], [...showArchived]]);
   if (signature === deliverySignature) return;
   deliverySignature = signature;
 
@@ -622,7 +678,7 @@ function renderDeliveryBoard() {
     template.innerHTML = html;
     const update = selector => {
       const current = rpm.querySelector(selector), next = template.content.querySelector(selector);
-      if (current && next && !current.querySelector(".inline-input") && current.outerHTML !== next.outerHTML) current.replaceWith(next);
+      if (current && next && !current.querySelector(".inline-input,.row-menu[open]") && current.outerHTML !== next.outerHTML) current.replaceWith(next);
     };
     for (const selector of [".delivery-heading",".project-context",".delivery-board > .delivery-error",".task-lanes"]) update(selector);
     if (editing && P?.editEnabled) {
@@ -653,6 +709,16 @@ rpm.addEventListener("input", e => {
   const form = e.target.closest("form[data-add-task]");
   if (form) taskDrafts.set(form.dataset.addTask, { text: e.target.value });
 });
+// A card's menu opens over the lanes (the Inbox row scrolls sideways and would clip it): placed under its ⋯, right-aligned,
+// and only one is open at a time.
+rpm.addEventListener("toggle", e => {
+  const menu = e.target;
+  if (!menu.matches?.(".card-menu") || !menu.open) return;
+  for (const other of rpm.querySelectorAll(".card-menu[open]")) if (other !== menu) other.open = false;
+  const box = menu.querySelector("summary").getBoundingClientRect(), list = menu.querySelector("div");
+  list.style.top = Math.round(box.bottom + 4) + "px";
+  list.style.left = Math.max(8, Math.round(box.right - list.offsetWidth)) + "px";
+}, true);
 rpm.addEventListener("focusout", e => {
   if (e.target.matches(".task-add textarea")) deliverySignature = "";
 });
@@ -1032,8 +1098,18 @@ function openWatchedTask(project, id) {
 rpm.addEventListener("click", e => {
   if (TASK_BOARD) return;
   // A document preview opens the document when clicked (no separate Read button); its own links still work.
+  // The card's ⋯ menu: its buttons act, the rest of the menu never opens the card.
+  const menuButton = e.target.closest("[data-card-action]");
+  if (menuButton) { e.stopPropagation(); void cardAction(menuButton); return; }
+  if (e.target.closest(".card-menu")) return;
   const control = e.target.closest("button,.board-task-card") || (!e.target.closest("a") && e.target.closest("[data-document-preview]"));
   if (!control) return;
+  if (control.dataset.showArchived) {
+    const id = control.dataset.showArchived;
+    if (showArchived.has(id)) showArchived.delete(id); else showArchived.add(id);
+    renderDeliveryBoard();
+    return;
+  }
   if (control.dataset.writeCheck || control.dataset.writeCard !== undefined) { void writeCheck(control); return; }
   const { taskId, taskProject, legacyTask } = control.dataset;
   if (control.dataset.previewTab) {

@@ -19,6 +19,7 @@ import { applyBoardVerdict, boardTask, runBoardValidation, saveBoardTask, withTa
 import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
+import { boardCardAction, type CardAction } from "../card-actions.ts";
 import { guardedModelFetch, modelErrorMessage } from "./model-fetch.ts";
 
 const RUNTIME_TOOLS: Record<string, string> = {
@@ -70,6 +71,14 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       const id = String(call.args.id ?? "");
       if (readDecision(workspace, id).project !== active) return { content: "This decision is outside the active project.", isError: true };
       return { content: decisionAnswerRead(workspace, id) };
+    }
+    if (call.name === "board_card") {
+      // Owner 7 Dec: the owner asks in chat to delete, archive or restore a card; a watcher only for its own projects.
+      const project = typeof call.args.project === "string" && call.args.project.trim() ? call.args.project.trim() : projectId || activeProject;
+      if (!project) return { content: "Name the project (its ID or result number).", isError: true };
+      if (watch && project !== projectId && !watch.projects.includes(project)) return { content: "Choose a project this agent watches.", isError: true };
+      try { return { content: await boardCardAction(root, ray, project, String(call.args.card ?? ""), String(call.args.action ?? "") as CardAction) }; }
+      catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     if (watch) {
       const selected = typeof call.args.project === "string" && watch.projects.includes(call.args.project) ? call.args.project : "";

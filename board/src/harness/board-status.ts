@@ -22,7 +22,7 @@ export function pendingDecisions(root: string, ray: string) {
 
 export function boardStatus(root: string, ray: string, projectId: string) {
   const project = getBoardProject(root, ray, projectId);
-  const tasks = boardTasks(root, ray, projectId);
+  const tasks = boardTasks(root, ray, projectId), archived = boardTasks(root, ray, projectId, true).filter(task => task.archived);
   const column = (name: string) => tasks.filter(task => taskColumn(task) === name);
   const lines = (list: typeof tasks, detail?: (task: (typeof tasks)[number]) => string) =>
     list.length ? list.map(task => `- ${task.id}: ${firstLine(task.text)}${detail ? detail(task) : ""}`).join("\n") : "None.";
@@ -34,6 +34,7 @@ export function boardStatus(root: string, ray: string, projectId: string) {
     "## Inbox: requirements the board has not checked yet\n" + lines(column("Inbox"), task => task.error ? " (validator: " + firstLine(task.error, 80) + ")" : task.script ? "" : " (validator being prepared)"),
     "## Failing\n" + lines(column("Failing"), task => task.verdict ? " — " + firstLine(task.verdict.output, 120) : ""),
     "## Passing\n" + lines(column("Passing")),
+    archived.length ? "## Archived (hidden from the lanes; board_card restore brings one back)\n" + lines(archived) : "",
     "## Decisions waiting for the owner\n" + ([...mine, ...unassigned].map(d => `- ${d.id}: ${d.title}${d.question ? " — " + firstLine(d.question, 120) : ""}${d.project ? "" : " (workspace)"}`).join("\n") || "None."),
     others.length ? "## Other projects in this workspace\n" + others.map(p => `- ${p.title} (ID ${p.id})`).join("\n") : "",
   ].filter(Boolean).join("\n\n");

@@ -9,9 +9,9 @@ import { watchedContext } from "../agent-watch.ts";
 
 export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", "card_acceptance"]);
 // Owner 6 Dec: the lean tool set is the only one. bash (run) covers reading, listing, writing and fetching files.
-export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", ...CHAT_BOARD_TOOLS]);
+export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", "board_card", ...CHAT_BOARD_TOOLS]);
 
-export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "publish_artifact", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "checkpoint"]);
+export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "publish_artifact", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "checkpoint"]);
 export const WATCH_TOOLS = new Set([...DELIVERY_TOOLS, "project_checkout", "task_info", "task_check", "watched_document"]);
 
 /** Owner 6 Dec: every chat sends the system text, the native tools and ONE user message: the chat's context file and
@@ -37,6 +37,16 @@ export const boardStatusTool = () => jsx("tool", {
   children:[jsx("param", { name:"project", type:"string", children:"Project ID (default: the active project)." })],
 }) as ToolNode;
 
+/** board_card (owner 7 Dec): the owner can ask in chat to delete, archive or restore a card, like the card's ⋯ menu. */
+export const boardCardTool = () => jsx("tool", {
+  name:"board_card", description:"Delete, archive or restore one card on the board, as the owner can from the card's menu. Delete removes the card with its check and run history; archive hides it from the lanes and keeps it; restore brings an archived card back. Only when the owner asks for it.",
+  children:[
+    jsx("param", { name:"project", type:"string", children:"Project ID, or the result number for a numbered project (default: the active project)." }),
+    jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
+    jsx("param", { name:"action", type:"string", required:true, children:"delete, archive or restore" }),
+  ],
+}) as ToolNode;
+
 /** Owner 7 Dec: a turn called tools one at a time where they could run together. Calls sent in one response run in
  * parallel (scheduleTools in project-chat-agent.tsx: reads together, writes in order). */
 export const BATCH_LINE = "Work in few steps. Each response that calls tools sends every call that does not need another call's result, all at once: read several files, list folders, check git status and log, and read the board in one response, not one per step. Calls sent together run in parallel. Join shell commands that must run in order into one run call (cmd1 && cmd2). Wait for a result only when the next call needs it.";
@@ -50,7 +60,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name));
   if (watch) children.push(...(DeliveryTools() as FragmentNode).children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name)));
   if (watch) children.push(boardStatusTool());
-  children.push(checkpointTool());
+  children.push(boardCardTool(), checkpointTool());
   if (watch) {
     const active = selected || chat.projectId;
     const project = active ? getBoardProject(root, ray, active) : undefined;

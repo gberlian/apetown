@@ -4,10 +4,10 @@ import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, proje
 import { ChatError, enableDeliveryAgent, getProjectChat, listProjectChats, pauseDeliveryAgent, projectAgentCheckout, queueProjectChat, recordProbe } from "./harness/project-chats.ts";
 import { archiveSkill, deleteSkill, deliverySkills, installProjectSkill, projectSkillRows, readDeliverySkill, readInstalledSkill, setProjectSkill } from "./harness/skills.ts";
 import { ask, DecisionError } from "./decisions.ts";
-import { repoRowAsync } from "./repos-tab.ts";
+import { repoCommits, repoRowAsync } from "./repos-tab.ts";
 import { gitQueued } from "./git-queue.ts";
 import { readConfig } from "./harness/provider.ts";
-import { addBoardTask, addTaskDetail, applyBoardVerdict, boardTask, boardTasks, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
+import { addBoardTask, addTaskDetail, applyBoardVerdict, archiveBoardTask, boardTask, boardTasks, deleteBoardTask, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
 import { boardQueue, writeBoardCheck } from "./board-validator.ts";
 import { lastTurnChecks } from "./turn-checks.ts";
 import { existsSync } from "node:fs";
@@ -37,12 +37,20 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
   try {
     if (req.method === "GET") {
       if (id && action === "artifacts" && artifact) return openArtifact(root, ray!, id, artifact);
+      if (id && action === "code" && artifact === "commits") {
+        // Load more on the Repo tab (owner 7 Dec): the next 50 commits after the ones shown.
+        getBoardProject(root, ray!, id);
+        const dir = projectCodeRepository(root, ray!, id);
+        return Response.json(dir ? await repoCommits(dir, Number(new URL(req.url).searchParams.get("skip")) || 0) : { commits: [], more: false });
+      }
       if (id && action === "code" && !artifact) {
         getBoardProject(root, ray!, id);
         const dir = projectCodeRepository(root, ray!, id);
         // The Repo tab: where the repository is, its remote, branch, last commit and uncommitted changes (owner 6 Dec).
         const remote = dir ? (await gitQueued(dir, ["remote", "get-url", "origin"])).stdout.trim() : "";
-        return Response.json({ repo: dir ? { ...(await repoRowAsync(dir)), remote } : null });
+        if (!dir) return Response.json({ repo: null });
+        const [row, page] = await Promise.all([repoRowAsync(dir, 1), repoCommits(dir)]);
+        return Response.json({ repo: { ...row, ...page, remote } });
       }
       if (id && action === "skills") {
         getBoardProject(root, ray!, id);
@@ -62,9 +70,9 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       }
       if (!id) {
         const chats = listProjectChats(root, ray!), projects = boardProjects(root, ray!);
-        const tasks = new Map(projects.map(project => [project.id, boardTasks(root, ray!, project.id).map(task =>
+        const tasks = new Map(projects.map(project => [project.id, boardTasks(root, ray!, project.id, true).map(task =>
           ({ ...task, checking: isBoardTaskChecking(root, ray!, project.id, task.id) }))]));
-        const queue = boardQueue(root, ray!, [...tasks.values()].flat());
+        const queue = boardQueue(root, ray!, [...tasks.values()].flat().filter(task => !task.archived));
         return Response.json({ connected: !!readConfig(root, ray!), projects: projects.map(project => {
           const watchers = chats.filter(chat => chat.watchedProjects.includes(project.id))
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -146,6 +154,9 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         return Response.json(task, { status: 201 });
       }
       const input = await req.json().catch(() => ({}));
+      // The card's ⋯ menu (owner 7 Dec): Delete removes the card with its check and runs; Archive hides it, Restore brings it back.
+      if (input?.delete === true) return Response.json(await deleteBoardTask(root, ray!, id, artifact));
+      if (typeof input?.archive === "boolean") return Response.json(await archiveBoardTask(root, ray!, id, artifact, input.archive));
       // Edit: the owner's own script replaces the check and runs at once. Regenerate: the drafter writes a new one from
       // the card's text and runs it (owner 6 Dec).
       if (typeof input?.script === "string") {

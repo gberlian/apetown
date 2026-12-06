@@ -4,7 +4,8 @@
 import { parseGoals } from "./goals.ts";
 import { parseAssignment } from "./pickup.ts";
 
-export type Mark = " " | "x" | "~";
+/** "-" is an archived card (owner 7 Dec): kept in the file, hidden from the lanes until restored. */
+export type Mark = " " | "x" | "~" | "-";
 export type Step = { index: number; mark: Mark; must: boolean; text: string; who: string | null; dur: string | null; owners: string[]; duration: string | null; shared: boolean; raw: string; proof?: string; proofs: string[]; decision?: string; acceptance?: string; check?: string };
 export type RpmResult = { id: string; title: string; result: string; purpose: string; now: string; steps: Step[]; off?: boolean };
 export type Rpm = { name: string; vision: string; purpose: string; roles: string; week: string; results: RpmResult[] };
@@ -17,7 +18,7 @@ const HEADER_LABEL: Record<HeaderKey, RegExp> = {
   roles: /^\s*\*\*Roles:\*\*\s*(.*)$/i,
 };
 const HEADER_WRITE: Record<HeaderKey, string> = { vision: "**Ultimate Vision:**", purpose: "**Ultimate Purpose:**", roles: "**Roles:**" };
-const STEP = /^(\s+[-*+]\s+)\[( |x|X|~)\]\s?(.*)$/;
+const STEP = /^(\s+[-*+]\s+)\[( |x|X|~|-)\]\s?(.*)$/;
 const NUMBERED = /^##\s+(\d+)\s*[.)]\s*(.*?)\s*$/;
 const oneLine = (s: string) => String(s ?? "").replace(/\r/g, "").replace(/\s*\n\s*/g, " ").replace(/\0/g, "").trim();
 
@@ -203,7 +204,7 @@ export function setStepText(md: string, id: string, index: number, raw: string):
 }
 /** Move a card between columns; the plan keeps exactly one [~], so the old one returns to [ ]. */
 export function setStepMark(md: string, id: string, index: number, mark: Mark): string {
-  if (![" ", "x", "~"].includes(mark)) throw new EditError("bad mark");
+  if (![" ", "x", "~", "-"].includes(mark)) throw new EditError("bad mark");
   const l = split(md);
   const { all, line } = stepAt(l, id, index);
   if (mark === "~") for (const i of all) {

@@ -42,6 +42,13 @@ export async function repoRowAsync(dir: string, limit = 8): Promise<RepoRow> {
   const branch = /^(?:No commits yet on |Initial commit on )?(.+?)(?:\.\.\.|$| \[)/.exec(head)?.[1]?.replace(/^HEAD \(no branch\)$/, "") ?? "";
   return { name, path: dir, branch, dirty: lines.length, commits, ...(log.status ? { error: (log.stderr || "git log failed").trim().slice(0, 200) } : {}) };
 }
+/** One page of a repository's history, newest first (the Repo tab's Load more, owner 7 Dec): `more` when older commits remain. */
+export const COMMIT_PAGE = 50;
+export async function repoCommits(dir: string, skip = 0, count = COMMIT_PAGE): Promise<{ commits: RepoCommit[]; more: boolean }> {
+  const log = await gitQueued(dir, ["log", "--skip=" + Math.max(0, Math.floor(skip)), "-" + (count + 1), "--format=%h%x09%cI%x09%s"]);
+  const commits = log.stdout.split(/\r?\n/).filter(Boolean).map((l) => { const [hash, at, ...rest] = l.split("\t"); return { hash, at, subject: rest.join("\t") }; });
+  return { commits: commits.slice(0, count), more: commits.length > count };
+}
 export function projectRepos(raysRoot: string, ray: string, codeRoot = loadConfig().codeRoot, now = Date.now()): RepoRow[] {
   if (!/^[\w-]+$/.test(ray)) return [];
   const key = raysRoot + "|" + ray, hit = cache.get(key);

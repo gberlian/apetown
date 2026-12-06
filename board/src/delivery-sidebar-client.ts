@@ -254,7 +254,9 @@ function projectCodeHtml(project, repo) {
     (repo.commits.length ? '<ul class="detail-list">' + repo.commits.map(commit =>
       '<li class="detail-row"><a data-project-commit title="' + esc(commit.hash) + '" href="/board/diff?' +
       esc(new URLSearchParams({ ray:RAY, project:project.id, hash:commit.hash }).toString()) +
-      '">' + esc(commit.subject) + '</a><small title="' + esc(commit.hash) + '">' + esc(shortDate(commit.at)) + '</small></li>').join("") + '</ul>' :
+      '">' + esc(commit.subject) + '</a><small title="' + esc(commit.hash) + '">' + esc(shortDate(commit.at)) + '</small></li>').join("") + '</ul>' +
+      // Owner 7 Dec: the whole history, 50 commits at a time.
+      (repo.more ? '<button type="button" class="quiet" data-more-commits>' + (repo.loading ? "Loading…" : "Load more") + '</button>' : "") :
       '<p class="mute">No commits yet.</p>');
 }
 function projectSkillsHtml(skills) {
@@ -310,6 +312,12 @@ async function loadProjectDetail(force = false) {
     const response = await fetch(deliveryUrl + "/" + project + "/" + kind, { cache:"no-store", signal:AbortSignal.timeout(8000) });
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Could not load this view.");
+    // A refresh keeps the commits already paged in while the newest one is unchanged.
+    const before = detailCache.get(key)?.repo;
+    if (kind === "code" && data.repo && before?.commits?.length > data.repo.commits.length && before.commits[0]?.hash === data.repo.commits[0]?.hash) {
+      data.repo.commits = before.commits;
+      data.repo.more = before.more;
+    }
     detailCache.set(key, { ...data, at:Date.now() });
   } catch (error) { detailCache.set(key, { error:error.message, at:Date.now() }); }
   finally { detailRequests.delete(key); renderProjectDetails(); }
@@ -347,6 +355,7 @@ projectDetails.onclick = e => {
   if (!target || !project) return;
   const { projectDecision, projectCreate, projectDocument, openArtifact, projectSkill } = target.dataset;
   if (target.dataset.skillArchive || target.dataset.skillDelete) { void skillAction(project, target); return; }
+  if (target.hasAttribute("data-more-commits")) { void loadMoreCommits(project); return; }
   if (projectDecision) void openDecision(RAY, projectDecision);
   else if (projectCreate) openProjectRecordForm(project.id, projectCreate);
   else if (projectDocument) {
@@ -357,6 +366,23 @@ projectDetails.onclick = e => {
   else if (projectSkill) void openProjectText(projectSkill, deliveryUrl + "/" + project.id + "/skills/" + encodeURIComponent(projectSkill), async response => (await response.json()).text);
   else if (target.hasAttribute("data-project-commit")) { e.preventDefault(); openCommitDiff(target); }
 };
+// Repo tab: the next 50 commits are appended to the cached list; the list never jumps back to the top.
+async function loadMoreCommits(project) {
+  const data = detailCache.get(project.id + ":code"), repo = data?.repo;
+  if (!repo || repo.loading) return;
+  repo.loading = true;
+  renderProjectDetails();
+  try {
+    const response = await fetch(deliveryUrl + "/" + project.id + "/code/commits?skip=" + repo.commits.length, { cache:"no-store", signal:AbortSignal.timeout(15000) });
+    const page = await response.json();
+    if (!response.ok) throw Error(page.error || "Could not load more commits.");
+    const seen = new Set(repo.commits.map(commit => commit.hash));
+    repo.commits = repo.commits.concat(page.commits.filter(commit => !seen.has(commit.hash)));
+    repo.more = page.more;
+    repo.error = "";
+  } catch (error) { repo.error = error.message; }
+  finally { repo.loading = false; renderProjectDetails(); }
+}
 // Skills tab: the cached list is updated with each change and marked as rendered, so nothing redraws or moves.
 function updateSkillCache(project, change) {
   const key = project + ":skills", data = detailCache.get(key);

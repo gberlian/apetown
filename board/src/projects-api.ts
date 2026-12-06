@@ -74,8 +74,18 @@ export function applyEdit(md: string, body: Record<string, unknown>): string {
       if (text == null || !Number.isInteger(index)) throw new EditError("bad step edit");
       return setStepText(md, id, index, text);
     case "mark":
-      if (!Number.isInteger(index) || ![" ", "x", "~"].includes(String(body.mark))) throw new EditError("bad mark");
+      if (!Number.isInteger(index) || ![" ", "x", "~", "-"].includes(String(body.mark))) throw new EditError("bad mark");
       return setStepMark(md, id, index, body.mark as Mark);
+    // The owner's card menu (owner 7 Dec): Delete removes the plan line, Archive marks it [-], Restore puts it back to
+    // [ ]. The card's text must still match, so a stale page never removes another line.
+    case "card-delete":
+    case "card-archive": {
+      const step = parseRpm(md, "").results.find(r => r.id === id)?.steps[index];
+      if (!step || text == null || step.text !== text) throw new EditError("This card changed; reload the board.", 409);
+      if (body.op === "card-delete") return setStepText(md, id, index, "");
+      if (body.archive === false && step.mark !== "-") throw new EditError("This card is not archived.", 409);
+      return setStepMark(md, id, index, body.archive === false ? " " : "-");
+    }
     case "add-step":
       if (text == null) throw new EditError("bad step");
       return addStep(md, id, text);
@@ -300,7 +310,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "invalid JSON" }, 400);
     // Browser ownership boundary; retain the existing local programmatic API for agents/tools.
     if ((req.headers.has("origin") || req.headers.has("sec-fetch-site")) &&
-        !(body.op === "workspace-brief" || body.op === "project-brief" || (body.op === "header" && ["vision","purpose"].includes(body.key)) ||
+        !(body.op === "workspace-brief" || body.op === "project-brief" || body.op === "card-delete" || body.op === "card-archive" || (body.op === "header" && ["vision","purpose"].includes(body.key)) ||
           (body.op === "result" && ["result","purpose","off"].includes(body.key))))
       return json({ error: "Execution is owned by the agent; only Result and Purpose are editable here" }, 403);
     const ownerEdits: OwnerEdit[] = [];
