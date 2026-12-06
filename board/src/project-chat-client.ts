@@ -555,7 +555,7 @@ async function sendParallelMessage(id, text, state) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Error(data.error || "Could not send this message.");
   state.retry = null;
-  state.status = "";
+  state.status = data.probe ? "Sent · probe recorded" : "";
   if (activeChat === id) {
     activeChatData = { ...activeChatData, busy: true };
     await loadParallelChat();
@@ -565,9 +565,9 @@ async function sendParallelMessage(id, text, state) {
 async function sendFirstProjectMessage(project, text, state) {
   const message = state.retry?.text === text ? state.retry : { id:crypto.randomUUID(), text };
   state.retry = message;
-  await projectAction(deliveryUrl + "/" + project + "/chat", message);
+  const sent = await projectAction(deliveryUrl + "/" + project + "/chat", message);
   state.retry = null;
-  state.status = "";
+  state.status = sent?.probe ? "Sent · probe recorded" : "";
   if (selectedProject === project && !activeChat && chatText.value === text) chatText.value = "";
   await loadParallelChats();
   void loadDeliveryBoard();

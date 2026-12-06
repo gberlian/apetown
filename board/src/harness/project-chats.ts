@@ -332,7 +332,19 @@ export function projectChatTurnDetails(root: string, ray: string, id: string, tu
   return { ...details, toolExecution:trace?.toolExecution, busy:busy(turn) };
 }
 
+/** scripts/verify-chat.ts sends a probe through the real page ("verify-chat probe <time> <6 hex>"). It travels the
+ * whole send path but is recorded in the workspace's probes.jsonl instead, so it never creates an agent or starts a
+ * turn (each probe cost a turn). Returns true when the text was a probe. */
+export function recordProbe(root: string, ray: string, text: unknown): boolean {
+  if (typeof text !== "string" || !/^verify-chat probe \S+ [0-9a-f]{6}$/.test(text.trim())) return false;
+  const dir = path.join(root, ray, ".board", "harness");
+  mkdirSync(dir, { recursive: true });
+  appendFileSync(path.join(dir, "probes.jsonl"), JSON.stringify({ at: new Date().toISOString(), text: text.trim() }) + "\n");
+  return true;
+}
+
 export function queueProjectChat(root: string, ray: string, id: string, input: { id?: unknown; text?: unknown; source?: Turn["source"]; project?: string }) {
+  if (!input.source && recordProbe(root, ray, input.text)) return { id: typeof input.id === "string" ? input.id : "probe", probe: true };
   const chat = getProjectChat(root, ray, id);
   if (chat.paused && (!projectChatWatch(chat) || input.source)) throw new ChatError("Resume the agent before delivering this message.", 409);
   const cfg = chatConfig(root, ray, chat);

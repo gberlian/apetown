@@ -55,9 +55,9 @@ async function check(): Promise<Result> {
     await page.goto(`${BASE}/board/p/${RAY}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await page.waitForSelector("#chat-text", { visible: true, timeout: 30_000 });
     r.boxMs = Date.now() - t0;
-    // Page ready = the project's result cards are on screen (--no-cards for a project with no results yet).
+    // Page ready = the project board (its task lanes) or an older board's result cards are on screen (--no-cards: none yet).
     if (argv.includes("--no-cards")) r.readyMs = r.boxMs;
-    else try { await page.waitForSelector("details.result", { timeout: 30_000 }); r.readyMs = Date.now() - t0; } catch {}
+    else try { await page.waitForSelector(".task-lanes, details.result", { timeout: 30_000 }); r.readyMs = Date.now() - t0; } catch {}
     await page.type("#chat-text", probe);
     const t1 = Date.now();
     await page.click("#chat-send");

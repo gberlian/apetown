@@ -1,6 +1,6 @@
 import path from "node:path";
 import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
-import { ChatError, enableDeliveryAgent, getProjectChat, listProjectChats, pauseDeliveryAgent, projectAgentCheckout, queueProjectChat, taskReaction } from "./harness/project-chats.ts";
+import { ChatError, enableDeliveryAgent, getProjectChat, listProjectChats, pauseDeliveryAgent, projectAgentCheckout, queueProjectChat, recordProbe, taskReaction } from "./harness/project-chats.ts";
 import { addDeliverySkill, deliverySkills, enabledSkills, readDeliverySkill, skillRead } from "./harness/skills.ts";
 import { ask, DecisionError } from "./decisions.ts";
 import { repoRowAsync } from "./repos-tab.ts";
@@ -85,6 +85,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         throw new DeliveryError("Enter a message of up to 16,000 characters.");
       }
       const project = getBoardProject(root, ray!, id);
+      if (recordProbe(root, ray!, body.text)) return Response.json({ id:"probe", probe:true }, { status:202 });
       const chat = await enableDeliveryAgent(root, ray!, project, true);
       queueProjectChat(root, ray!, chat.id, body);
       return Response.json({ id:chat.id }, { status:202 });
