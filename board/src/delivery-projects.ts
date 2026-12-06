@@ -34,6 +34,9 @@ function initializeProjectRepository(dir: string) {
   mkdirSync(repo, { recursive: true });
   const commands = [
     ["init", "--quiet", "--initial-branch=main"],
+    // A machine-wide core.autocrlf=true (the Git for Windows default) turned delivered LF files into CRLF on checkout:
+    // the project repository keeps files byte for byte as the agent wrote them.
+    ["config", "core.autocrlf", "false"],
     ["-c", "user.name=Apetown", "-c", "user.email=apetown@localhost", "commit", "--quiet", "--allow-empty", "-m", "Initialize project"],
   ];
   for (const args of commands) {

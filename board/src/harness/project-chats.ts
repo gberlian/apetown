@@ -104,6 +104,13 @@ export async function integrateProjectCommit(repo: string, commit: string) {
   }
 }
 
+/** Git prints long Windows paths (C:/Users/name); a workspace under the temp folder may be named by its 8.3 short form
+ * (C:\Users\NAME~1). realpathSync keeps the short form, realpathSync.native expands it. */
+export function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => { const r = realpathSync.native(p); return process.platform === "win32" ? r.toLowerCase() : r; };
+  return norm(a) === norm(b);
+}
+
 export async function createProjectChat(root: string, ray: string, body: { title?: unknown; result?: unknown; index?: unknown; model?: string; watch?: AgentWatch }, project?: DeliveryProject) {
   if (!readConfig(root, ray)) throw new ChatError("Connect an AI account for this workspace first.", 409);
   const source = project && projectRepository(root, ray, project.id) || path.join(root, ray);
@@ -118,7 +125,7 @@ export async function createProjectChat(root: string, ray: string, body: { title
   const title = project?.title ?? (typeof body.title === "string" ? body.title.trim() : card?.title || "");
   if (!title || title.length > 160) throw new ChatError("Enter a chat name of up to 160 characters.");
   const top = await git(source, ["rev-parse", "--show-toplevel"]).catch(() => "");
-  if (!top || realpathSync(top) !== realpathSync(source)) {
+  if (!top || !samePath(top, source)) {
     throw new ChatError("Agent chats need a Git repository in this workspace.", 409);
   }
   const base = await git(source, ["rev-parse", "--verify", "HEAD"]).catch(() => {
