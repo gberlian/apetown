@@ -233,8 +233,9 @@ for (const p of parts) {
   if (md) div.innerHTML = md.render(p.text); else { div.className += " raw"; div.textContent = p.text; }
   // Relative images and links resolve inside the rays root.
   for (const img of div.querySelectorAll("img[src]")) { const s = img.getAttribute("src"); if (!/^(https?:|data:|\\/)/.test(s)) img.src = docHref(join(dirOf(p.rel), s), true); }
-  for (const a of div.querySelectorAll("a[href]")) { const h = a.getAttribute("href"); if (/\\.md(#.*)?$/i.test(h) && !/^(https?:|\\/)/.test(h)) a.href = docHref(join(dirOf(p.rel), h.replace(/#.*$/, "")), false); }
+  for (const a of div.querySelectorAll("a[href]")) { const h = a.getAttribute("href"); if (/\\.md(#.*)?$/i.test(h) && !/^(https?:|\\/)/.test(h)) { a.dataset.ref = h; a.href = docHref(join(dirOf(p.rel), h.replace(/#.*$/, "")), false); } }
   doc.appendChild(div);
+  if (ray && p.rel) wireDocumentLinks(div, "rays:" + p.rel, ray);
   if (ray && p.rel) await renderEmbeds(div, "rays:" + p.rel, ray, md);
 }
 }
@@ -279,6 +280,27 @@ async function renderEmbeds(container, from, ray, md, depth = 0) {
     }
   });
   await Promise.all(jobs);
+}
+// Relative links to documents open through the board's resolver (owner 7 Dec): a link may leave the workspace for a
+// project repository of the workspace (a book's chapters live in their own repository), the same folders embeds reach.
+function wireDocumentLinks(container, from, ray) {
+  for (const a of container.querySelectorAll("a[href]")) {
+    const h = a.dataset.ref || a.getAttribute("href");
+    if (!/\\.(md|markdown|txt)(#.*)?$/i.test(h) || /^([a-z][\\w+.-]*:|\\/|#)/i.test(h) || a.closest(".doc-embed-source")) continue;
+    a.addEventListener("click", async (event) => {
+      if (event.button || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      let ref = h.replace(/#.*$/, "");
+      try { ref = decodeURI(ref); } catch {}
+      try {
+        const r = await fetch("/api/rays/" + encodeURIComponent(ray) + "/embed?" + new URLSearchParams({ from, ref }), { cache: "no-store" });
+        const e = await r.json();
+        if (!r.ok || e.error) throw Error(e.error || "Not found");
+        openEmbedSource(ray, e.source);
+      } catch (error) { a.title = error.message; a.classList.add("broken-link"); }
+    });
+  }
 }
 function openEmbedSource(ray, source, start) {
   if (typeof openSourceInPanel === "function") return openSourceInPanel(source, start);

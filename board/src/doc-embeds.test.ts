@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -16,6 +17,9 @@ function fixture() {
   writeFileSync(path.join(rays, "ws", "docs", "note.md"), "# Note\n\n![[decision.md#Why]]\n");
   writeFileSync(path.join(code, "repo", "src", "a.ts"), "line 1\nline 2\nline 3\nline 4\n");
   writeFileSync(path.join(rays, "ws", ".board", "secret.md"), "no");
+  // repo is the workspace's project 1: only a workspace's own repositories (and granted folders) can be read.
+  execFileSync("git", ["init", "--quiet"], { cwd: path.join(code, "repo") });
+  writeFileSync(path.join(rays, "ws", ".board", "project-repos.json"), JSON.stringify({ "1": path.join(code, "repo") }));
   return { base, roots: { rays, code } };
 }
 
@@ -31,15 +35,15 @@ test("embeds resolve a heading, a phrase and a line range to the source's curren
     assert.equal(heading.kind, "md");
     assert.match((resolveEmbed(roots, "ws", from, 'decision#"Ask only for money"') as any).text, /Ship it/);
     const lines = resolveEmbed(roots, "ws", from, "../../../code/repo/src/a.ts#L2-L3") as any;
-    assert.deepEqual([lines.source, lines.text, lines.label, lines.kind, lines.start], ["code:repo/src/a.ts", "line 2\nline 3", "L2-L3", "code", 2]);
+    assert.deepEqual([lines.source, lines.text, lines.label, lines.kind, lines.start], ["repo:1/src/a.ts", "line 2\nline 3", "L2-L3", "code", 2]);
     // Live: a changed source shows its new text at once.
     writeFileSync(path.join(roots.rays, "ws", "docs", "decision.md"), "# The decision\n\n## Why\n\nBecause tokens cost money.\n");
     assert.match((resolveEmbed(roots, "ws", from, "decision.md#Why") as any).text, /cost money/);
     assert.match((resolveEmbed(roots, "ws", from, "missing.md#Why") as any).error, /not found/);
     assert.match((resolveEmbed(roots, "ws", from, "decision.md#Nowhere") as any).error, /Nowhere|heading/i);
     // Dot folders stay closed.
-    assert.match((resolveEmbed(roots, "ws", from, "../.board/secret.md") as any).error, /not found/);
-    assert.equal(sourceRef(roots, path.join(roots.code, "repo", "src", "a.ts")), "code:repo/src/a.ts");
+    assert.match((resolveEmbed(roots, "ws", from, "../.board/secret.md") as any).error, /outside|not found/);
+    assert.equal(sourceRef(roots, "ws", path.join(roots.code, "repo", "src", "a.ts")), "repo:1/src/a.ts");
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
 

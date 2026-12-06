@@ -278,7 +278,9 @@ export function repositoryPreviews(repo: string, published: string[] = []) {
   // JS walk kept the asked-for spelling.
   let realRepo: string; try { realRepo = realpathSync.native(repo); } catch { return []; }
   const same = (a: string, b: string) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
-  return [...new Set([OUTCOME_PAGE, "index.html", "public/index.html", "README.md", "README.txt", ...published, ...documents("docs")])].flatMap(name => {
+  return [...new Set([OUTCOME_PAGE, "index.html", "public/index.html", "README.md", "README.txt", ...published, ...documents("docs"),
+    // A book's chapters are its documents too (owner 7 Dec: the spec book's chapters live in their own repository).
+    ...documents("chapters")])].flatMap(name => {
     if (!isPreviewPath(name) || (!Object.hasOwn(previewTypes, path.extname(name).toLowerCase()) && !/\.html$/i.test(name))) return [];
     const file = safeUnder(repo, name);
     return file && same(realpathSync.native(file), path.join(realRepo, name)) && statSync(file).isFile()

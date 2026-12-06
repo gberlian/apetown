@@ -463,7 +463,8 @@ function previewHtml(preview, project) {
         // only the board as its parent still loads in it. Its file links open in a new tab.
         preview.key === OUTCOME_KEY ? ' allow-same-origin allow-popups allow-popups-to-escape-sandbox"' : '"') + '></iframe></div>' :
       image ? '<img alt="' + label + '" src="' + href + '">' :
-      '<div class="preview-document board-document" data-document-preview data-document-src="' + href + '" tabindex="0" aria-label="' + label + '">Loading preview…</div>') + '</section>';
+      '<div class="preview-document board-document" data-document-preview data-document-src="' + href + '"' +
+      (project && preview.key.startsWith("repo:") ? ' data-document-ref="' + esc("repo:" + project.id + "/" + preview.name) + '"' : '') + ' tabindex="0" aria-label="' + label + '">Loading preview…</div>') + '</section>';
 }
 async function renderProjectMarkdown(element, text, from) {
   try {
@@ -472,6 +473,7 @@ async function renderProjectMarkdown(element, text, from) {
     // Raw HTML stays off; a line that is only an HTML tag (a README's centred logo) is dropped instead of shown as text.
     element.innerHTML = md.render(text.replace(/^[ \\t]*<\\/?[a-z][^>]*>[ \\t]*$/gim, ""));
     // Embeds show their source's live text; from names the document they are relative to.
+    if (from) wireDocumentLinks(element, from, RAY);
     if (from) await renderEmbeds(element, from, RAY, md);
   } catch { element.textContent = text; }
 }
@@ -481,7 +483,8 @@ async function loadPreviewDocument(preview = rpm.querySelector("[data-document-p
   try {
     const response = await fetch(preview.dataset.documentSrc);
     if (!response.ok) throw Error("The document preview is unavailable.");
-    await renderProjectMarkdown(preview, await response.text());
+    // A repository document names itself (repo:<project>/<path>): its embeds show live and its links open.
+    await renderProjectMarkdown(preview, await response.text(), preview.dataset.documentRef || undefined);
   } catch (error) { preview.textContent = error.message; }
 }
 function taskHtml(task) {

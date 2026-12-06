@@ -4,8 +4,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { buildRepoDocs, checkRepoDocs, docsCli, publishSavedSource, sourceTarget } from "./doc-build.ts";
-import { resolveEmbed, saveSource } from "./doc-embeds.ts";
+import { buildRepoDocs, checkLiveDocs, checkRepoDocs, docsCli, publishSavedSource, sourceTarget, workspaceSourceRoots } from "./doc-build.ts";
+import { readSource, resolveEmbed, saveSource } from "./doc-embeds.ts";
 
 // Owner 7 Dec: a public document's source with embeds lives in the private workspace at docs/projects/<repo>/<path>;
 // the build writes the finished file to the same path in the repository, each embed a plain quote with its source line.
@@ -53,12 +53,12 @@ test("the build writes the finished file into the repository; the check catches 
     assert.equal(await docsCli(["check", ws], () => {}, code), 0);
 
     // Broken embeds fail both.
-    writeFileSync(path.join(ws, "docs", "projects", "book", "README.md"), "# Book\n\n![[@cnc/cad/frame.md#Nowhere]]\n\n![[../../../../../code/cnc/cad/frame.md]]\n\n![[@nope/x.md]]\n");
+    writeFileSync(path.join(ws, "docs", "projects", "book", "README.md"), "# Book\n\n![[@cnc/cad/frame.md#Nowhere]]\n\n![[../../../../../code/other/x.md]]\n\n![[@nope/x.md]]\n");
     const broken = buildRepoDocs(ws, "book", book, { codeRoot: code });
     const errors = broken.problems.map(p => p.error).join("\n");
     assert.equal(broken.problems.length, 3);
     assert.match(errors, /Nowhere|heading/i);
-    assert.match(errors, /outside the workspace/);
+    assert.match(errors, /outside the workspace and its repositories/);
     assert.match(errors, /repository not found: nope/);
     assert.equal(checkRepoDocs(ws, "book", book, { codeRoot: code }).ok, false);
   } finally { rmSync(base, { recursive: true, force: true }); }
@@ -78,8 +78,56 @@ test("saving a source on the board builds and commits its repository file; @repo
     assert.match(readFileSync(path.join(book, "chapters", "01-frame.md"), "utf8"), /40 x 80 mm/);
 
     const r = resolveEmbed({ rays, code }, "ws", "rays:ws/docs/projects/book/chapters/01-frame.md", "@cnc/cad/frame.md#Beam sizes") as any;
-    assert.equal(r.source, "code:cnc/cad/frame.md");
+    assert.equal(r.source, "repo:2/cad/frame.md");
     assert.match(r.text, /40 x 80/);
     assert.match((resolveEmbed({ rays, code }, "ws", "rays:ws/docs/projects/book/chapters/01-frame.md", "@cnc/cad/none.md") as any).error, /not found/);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+// Owner 7 Dec: a book whose chapters live in their own repository quotes a sibling repository of the same workspace
+// live, as md-aio reads it (`../../cnc/...`, granted in the book's .md-aio.json) or as @cnc/...; the board's Documents
+// view shows those quotes and the check proves them. Folders outside the workspace's repositories stay closed.
+test("embeds across a workspace's repositories: relative and @repo forms, md-aio grants, the live check", async () => {
+  const { base, rays, code, ws, book } = fixture();
+  try {
+    mkdirSync(path.join(book, "chapters"), { recursive: true });
+    mkdirSync(path.join(code, "other"), { recursive: true });
+    writeFileSync(path.join(code, "other", "x.md"), "# Other\n\nPrivate.\n");
+    writeFileSync(path.join(book, "chapters", "07-control.md"), "# Control\n\n![[../../cnc/cad/frame.md#Beam sizes]]\n\n![[@cnc/cad/spindle.ts#L2-L3]]\n");
+    const roots = { rays, code };
+    const from = "repo:1/chapters/07-control.md";
+    const relative = resolveEmbed(roots, "ws", from, "../../cnc/cad/frame.md#Beam sizes") as any;
+    assert.deepEqual([relative.source, relative.error], ["repo:2/cad/frame.md", undefined]);
+    assert.match(relative.text, /40 x 80/);
+    assert.equal((resolveEmbed(roots, "ws", from, "@cnc/cad/frame.md#Beam sizes") as any).source, "repo:2/cad/frame.md");
+    assert.equal((resolveEmbed(roots, "ws", "rays:ws/docs/research/notes.md", "../../../../code/cnc/cad/frame.md#Beam sizes") as any).source, "repo:2/cad/frame.md",
+      "a workspace document reaches a project repository by a relative path too");
+    // Not a repository of this workspace: refused, by embed and by reference.
+    assert.match((resolveEmbed(roots, "ws", from, "../../other/x.md") as any).error, /outside the workspace and its repositories/);
+    assert.match((resolveEmbed(roots, "ws", from, "@other/x.md") as any).error, /repository not found/);
+    assert.throws(() => readSource(roots, "ws", "code:other/x.md"), /outside this workspace/);
+    assert.throws(() => readSource(roots, "ws", "repo:2/.git/config"), /outside/);
+    assert.equal(readSource(roots, "ws", "code:cnc/cad/frame.md").title, "Frame", "code: references inside a project repository still open");
+
+    // The live check: the relative quote needs md-aio's grant, the @ form is the board's own.
+    let lines: string[] = [];
+    assert.equal(await docsCli(["check", ws, "book"], line => lines.push(line), code), 1);
+    assert.match(lines.join("\n"), /book\/chapters\/07-control\.md:3: !\[\[\.\.\/\.\.\/cnc\/cad\/frame\.md#Beam sizes\]\] md-aio would refuse it: add "\.\.\/cnc" to sourceRoots/);
+    writeFileSync(path.join(book, ".md-aio.json"), JSON.stringify({ sourceRoots: ["../cnc"] }));
+    assert.deepEqual(checkLiveDocs(ws, book, { codeRoot: code }).problems, []);
+    assert.equal(await docsCli(["build", ws], () => {}, code), 0, "the workspace's own source builds first");
+    lines = [];
+    assert.equal(await docsCli(["check", ws, "book"], line => lines.push(line), code), 0);
+    assert.match(lines.join("\n"), /book: ok, 2 live quotes in 1 document resolve/);
+    // A broken quote fails the check.
+    writeFileSync(path.join(book, "chapters", "08-gone.md"), "# Gone\n\n![[../../cnc/cad/frame.md#Nowhere]]\n");
+    assert.equal(await docsCli(["check", ws, "book"], () => {}, code), 1);
+
+    // A grant opens a folder that is not a project repository, on the board as in md-aio; a grant outside the
+    // workspaces and code roots is ignored.
+    writeFileSync(path.join(ws, ".md-aio.json"), JSON.stringify({ sourceRoots: ["../../code/other", base + "/.."] }));
+    assert.equal((resolveEmbed(roots, "ws", from, "../../other/x.md") as any).source, "code:other/x.md");
+    assert.equal(readSource(roots, "ws", "code:other/x.md").title, "Other");
+    assert.ok(!workspaceSourceRoots(ws, { codeRoot: code }).some(r => r.dir === path.resolve(base, "..")));
   } finally { rmSync(base, { recursive: true, force: true }); }
 });

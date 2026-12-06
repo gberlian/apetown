@@ -6,8 +6,10 @@
  * Documents and sources are named by a source reference, never by a raw path:
  *   rays:<path under the workspaces root>   code:<path under the code root>   repo:<project id>/<path in its repository>
  * Only text files under those roots are read, never a dot-folder (.git, .env, .board) or a file over 2 MB.
- * An embed path is relative to the document, or `@<repo>/<path>` for a file in a repository of the workspace's projects
- * (by folder name, else under the code root): the same forms the public-document build resolves (doc-build.ts).
+ * An embed path is relative to the document (it may reach any project repository of the workspace, or a folder its
+ * .md-aio.json grants, as md-aio reads it), or `@<repo>/<path>` for a file in a repository of the workspace's projects
+ * (by folder name, else a granted folder of that name): the same forms the public-document build resolves (doc-build.ts).
+ * code: files must lie in a project repository of the workspace or a granted folder.
  * Saving a source under <workspace>/docs/projects/<repo>/ builds its finished copy into that repository and commits it.
  *
  *   GET  /api/rays/<ray>/embed?from=<ref>&ref=<embed>   one embed, resolved: {title, label, source, text, kind, lang} or {error}
@@ -18,7 +20,7 @@ import path from "node:path";
 import { extract, firstSourceHeading, hasExtension, isMarkdownPath, languageOf, parseRef } from "./vendor/md-embed.js";
 import { atomicWrite } from "./harness/tasks.ts";
 import { projectCodeRepository } from "./delivery-projects.ts";
-import { publishSavedSource, workspaceRepositories } from "./doc-build.ts";
+import { locate, publishSavedSource, rootOf, workspaceSourceRoots } from "./doc-build.ts";
 
 export type Roots = { rays: string; code?: string };
 export class SourceError extends Error { status: number; constructor(message: string, status = 400) { super(message); this.status = status; } }
@@ -30,7 +32,12 @@ const within = (base: string, abs: string) => {
   return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel) && !rel.split(/[\\/]/).some(part => part.startsWith("."));
 };
 
-/** The absolute file of a source reference, or a plain error. Symlinks must stay inside their root. */
+/** The folders a workspace's documents may read besides the workspaces root: its project repositories and the folders
+ * its .md-aio.json files grant (doc-build.ts workspaceSourceRoots). */
+const allowed = (roots: Roots, ray: string) => workspaceSourceRoots(path.join(roots.rays, ray), { codeRoot: roots.code }).filter(r => r.kind !== "workspace");
+
+/** The absolute file of a source reference, or a plain error. Symlinks must stay inside their root. A code: file must
+ * lie in a project repository of the workspace or a granted folder, never anywhere else under the code root. */
 export function sourceFile(roots: Roots, ray: string, ref: string): string {
   const m = /^(rays|code|repo):(.+)$/.exec(String(ref ?? ""));
   if (!m) throw new SourceError("Unknown source.");
@@ -46,17 +53,20 @@ export function sourceFile(roots: Roots, ray: string, ref: string): string {
   if (!base || /\0/.test(rel) || /^[a-z]:|^[\\/]/i.test(rel)) throw new SourceError("Unknown source.");
   const abs = path.resolve(base, ...rel.split("/"));
   if (!within(path.resolve(base), abs)) throw new SourceError("That file is outside what the board may open.", 403);
+  if (m[1] === "code" && !rootOf(allowed(roots, ray), abs)) throw new SourceError("That file is outside this workspace's repositories.", 403);
   if (!existsSync(abs)) throw new SourceError("File not found.", 404);
   const real = realpathSync.native(abs), realBase = realpathSync.native(base);
   if (!within(realBase, real) && !same(real, abs)) throw new SourceError("That file is outside what the board may open.", 403);
   return abs;
 }
 
-/** The reference of an absolute file: under the workspaces root, else under the code root. */
-export function sourceRef(roots: Roots, abs: string): string | undefined {
-  for (const [kind, base] of [["rays", roots.rays], ["code", roots.code]] as const) {
-    if (base && within(path.resolve(base), path.resolve(abs))) return kind + ":" + posix(path.relative(path.resolve(base), path.resolve(abs)));
-  }
+/** The reference of an absolute file: a project repository of the workspace (repo:<id>/<path>), else the workspaces
+ * root, else a granted folder under the code root; undefined for anything else. */
+export function sourceRef(roots: Roots, ray: string, abs: string): string | undefined {
+  const file = path.resolve(abs), mine = allowed(roots, ray), root = rootOf(mine, file);
+  if (root?.kind === "repo" && root.id) return "repo:" + root.id + "/" + posix(path.relative(root.dir, file));
+  if (within(path.resolve(roots.rays), file)) return "rays:" + posix(path.relative(path.resolve(roots.rays), file));
+  if (root && roots.code && within(path.resolve(roots.code), file)) return "code:" + posix(path.relative(path.resolve(roots.code), file));
   return undefined;
 }
 
@@ -94,16 +104,25 @@ export function resolveEmbed(roots: Roots, ray: string, from: string, ref: strin
   const typed = String(parsed.path).replace(/\\/g, "/");
   const tries = hasExtension(typed) ? [typed] : [typed + ".md", typed];
   let file: string | undefined, target: string | undefined;
-  // @<repo>/<path>: a file in another repository of the workspace, under the code root (doc-build.ts, owner 7 Dec).
-  const at = /^@([\w.-]+)\/(.+)$/.exec(typed);
-  const repoBase = at && at[1] !== "." && at[1] !== ".." ? workspaceRepositories(path.join(roots.rays, ray)).get(process.platform === "win32" ? at[1]!.toLowerCase() : at[1]!)
-    ?? (roots.code ? path.join(roots.code, at[1]!) : undefined) : undefined;
-  if (at && !repoBase) return { error: "repository not found: " + at[1] };
-  for (const t of at ? (hasExtension(at[2]!) ? [at[2]!] : [at[2]! + ".md", at[2]!]) : tries) {
-    const abs = repoBase ? path.resolve(repoBase, ...t.split("/")) : path.resolve(path.dirname(fromFile), t);
-    const candidate = sourceRef(roots, abs);
-    if (!candidate) continue;
-    try { file = sourceFile(roots, ray, candidate); target = candidate; break; } catch { /* next */ }
+  // @<repo>/<path>: a file in a project repository of the workspace (or a granted folder) by folder name, resolved
+  // exactly as the public-document build does (doc-build.ts locate).
+  if (/^@/.test(typed)) {
+    const where = locate(path.join(roots.rays, ray), { codeRoot: roots.code }, fromFile, typed);
+    if ("error" in where) return { error: where.error };
+    target = sourceRef(roots, ray, where.file);
+    if (!target) return { error: "outside this workspace's repositories: " + typed };
+    try { file = sourceFile(roots, ray, target); } catch (error) { return { error: (error as Error).message } }
+  } else {
+    // A path relative to the document (or absolute), as md-aio reads it: it may reach the workspaces root, any project
+    // repository of the workspace (`../../cnc/x.md` from a sibling repository) or a granted folder, nothing else.
+    let outside = false;
+    for (const t of tries) {
+      const abs = /^[a-z]:|^[\\/]/i.test(t) ? path.resolve(t) : path.resolve(path.dirname(fromFile), ...t.split("/"));
+      const candidate = sourceRef(roots, ray, abs);
+      if (!candidate) { outside = true; continue; }
+      try { file = sourceFile(roots, ray, candidate); target = candidate; break; } catch { /* next */ }
+    }
+    if (!file && outside) return { error: "outside the workspace and its repositories: " + typed };
   }
   if (!file || !target) return { error: "file not found: " + typed };
   let text: string;
