@@ -25,7 +25,10 @@ const RUNTIME_TOOLS: Record<string, string> = {
   commandExecution: "Codex shell", fileChange: "Codex file change", webSearch: "Codex web search",
   mcpToolCall: "Codex MCP tool", imageGeneration: "Codex image generation", imageView: "Codex image inspection",
 };
-const READ_TOOLS = new Set(["read_file", "list_dir", "web_fetch", "view_image", "skill_read", "task_info", "watched_document", "decision_answer_read", "board_status"]);
+// Calls sent in one step that may run side by side. Owner 7 Dec: bash (run) is the agent's main tool, so its commands from
+// one step run in parallel too (the prompt asks for independent calls only); board writes, checkpoint and task_check
+// still wait for everything before them.
+const READ_TOOLS = new Set(["run", "read_file", "list_dir", "web_fetch", "view_image", "skill_read", "task_info", "watched_document", "decision_answer_read", "board_status"]);
 
 export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number) => Promise<T>) {
   let write: Promise<unknown> = Promise.resolve();
@@ -303,7 +306,7 @@ if (import.meta.main) {
           }
         },
         callOptions: options,
-        parallelToolCalls: !!watch,
+        parallelToolCalls: true,
         nativeToolExecution: insideCodexTurn,
         maxSteps,
         maxDurationMs: TURN_MS,

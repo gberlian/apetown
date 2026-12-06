@@ -148,3 +148,21 @@ test("independent reads overlap while writes form a barrier between tool substep
   release.get("last")!();
   await Promise.all([first, second, write, last]);
 });
+
+test("commands sent in one step run in parallel; a checkpoint waits for them (owner 7 Dec)", async () => {
+  const started: string[] = [], release = new Map<string, () => void>();
+  const schedule = scheduleTools(async tool => {
+    started.push(tool.id);
+    await new Promise<void>(resolve => release.set(tool.id, resolve));
+  });
+  const run = (id: string, name: string) => schedule({ id, name, args: {} }, 0);
+  const yieldTick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+  const a = run("a", "run"), b = run("b", "run"), c = run("c", "board_status"), save = run("save", "checkpoint");
+  await yieldTick();
+  expect(started).toEqual(["a", "b", "c"]);
+  for (const id of ["a", "b", "c"]) release.get(id)!();
+  await yieldTick();
+  expect(started).toEqual(["a", "b", "c", "save"]);
+  release.get("save")!();
+  await Promise.all([a, b, c, save]);
+});
