@@ -316,11 +316,28 @@ function agentClock(iso) {
   const day = d.toLocaleDateString([], { day:"numeric", month:"short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year:"numeric" }) });
   return d.getFullYear() === new Date().getFullYear() ? day + " " + time : day;
 }
+// Owner 7 Dec: while a working copy is made, the bar above the message box reads "Preparing working copy · 70%".
+const preparingLine = p => "Preparing working copy" + (p && p.percent ? " · " + p.percent + "%" : "");
+async function whilePreparing(project, work) {
+  let done = false;
+  void (async () => {
+    while (!done) {
+      await new Promise(resolve => setTimeout(resolve, 700));
+      try {
+        const data = await (await fetch(chatListUrl, { cache:"no-store" })).json();
+        const el = agentStateEl(), p = data.preparing?.[project];
+        if (!done && el && p && selectedProject === project) { el.hidden = false; el.innerHTML = '<span class="working">' + esc(preparingLine(p)) + '</span>'; }
+      } catch {}
+    }
+  })();
+  try { return await work(); } finally { done = true; }
+}
 function agentStateHtml(data) {
   const turns = data?.turns || [];
   const last = turns.at(-1), finished = [...turns].reverse().find(turn => turn.answer !== undefined || turn.error);
   const reason = text => String(text).split(String.fromCharCode(10))[0].slice(0, 90);
-  const state = data.busy ? '<span class="working">Working on turn ' + esc(data.turnCount || turns.length) + '</span>'
+  const state = data.preparing ? '<span class="working">' + esc(preparingLine(data.preparing)) + '</span>'
+    : data.busy ? '<span class="working">Working on turn ' + esc(data.turnCount || turns.length) + '</span>'
     : data.paused ? '<span class="stopped">Stopped: paused</span>'
     : last?.error ? '<span class="stopped" title="' + esc(last.error) + '">Stopped: ' + esc(reason(last.error)) + '</span>'
     : "Idle";
@@ -508,7 +525,8 @@ parallelLog.onclick = e => {
 async function contextChatId() {
   if (activeChat || TASK_BOARD || !selectedProject) return activeChat;
   // A project without its agent chat yet: create it (no message is sent) so its context file exists.
-  await projectAction(deliveryUrl + "/" + selectedProject + "/enable", { attach:true });
+  const project = selectedProject;
+  await whilePreparing(project, () => projectAction(deliveryUrl + "/" + project + "/enable", { attach:true }));
   await loadParallelChats();
   return activeChat || parallelChats.find(chat => chat.projectId === selectedProject)?.id;
 }
@@ -724,7 +742,7 @@ async function sendParallelMessage(id, text, state) {
 async function sendFirstProjectMessage(project, text, state) {
   const message = state.retry?.text === text ? state.retry : { id:crypto.randomUUID(), text };
   state.retry = message;
-  const sent = await projectAction(deliveryUrl + "/" + project + "/chat", message);
+  const sent = await whilePreparing(project, () => projectAction(deliveryUrl + "/" + project + "/chat", message));
   state.retry = null;
   state.status = sent?.probe ? "Sent · probe recorded" : "";
   if (selectedProject === project && !activeChat && chatText.value === text) chatText.value = "";

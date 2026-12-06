@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleProjectChats } from "../project-chat-routes.ts";
-import { checkoutOfRepository, checkoutPath, contextHeader, createProjectChat, getProjectChat, listProjectChats, prepareProjectCheckout, projectChatView } from "./project-chats.ts";
+import { checkoutOfRepository, checkoutPath, contextHeader, createProjectChat, getProjectChat, listProjectChats, plainGitError, preparingProjects, prepareProjectCheckout, projectChatView } from "./project-chats.ts";
 import { projectChatTools } from "./project-chat-agent.tsx";
 import { projectChatPrompt } from "./project-chat-prompt.ts";
 
@@ -112,6 +112,7 @@ test("a numbered project's agent works in the project's own repository and follo
     writeFileSync(path.join(workspace, ".board", "project-repos.json"), JSON.stringify({ "5": other }));
     await prepareProjectCheckout(root, "museum", chat, "5");
     expect(checkoutOfRepository(checkout, other)).toBe(true);
+    expect(preparingProjects(root, "museum")).toEqual({});
     expect(existsSync(path.join(checkout, "other.html"))).toBe(true);
     // Unchanged repository: the same checkout is kept.
     writeFileSync(path.join(checkout, "work.md"), "mine");
@@ -120,4 +121,10 @@ test("a numbered project's agent works in the project's own repository and follo
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("git's raw output never reaches the page: one plain line (owner 7 Dec)", () => {
+  const raw = "Preparing worktree (new branch 'x')\nUpdating files:  28% (1057/3658)\rUpdating files:  70% (2561/3658)\nfatal: could not create directory 'C:/x'\n";
+  expect(plainGitError(raw, "Could not prepare the working copy")).toBe("Could not prepare the working copy: could not create directory 'C:/x'");
+  expect(plainGitError("Updating files:  28% (1057/3658)")).toBe("Git command failed.");
 });

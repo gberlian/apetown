@@ -1,7 +1,7 @@
 import { validName } from "./projects.ts";
 import { randomUUID } from "node:crypto";
 import { answerByRevision } from "./conditional.ts";
-import { ChatError, createProjectChat, listProjectChats, pauseWatcher, projectChatContext, projectChatRevision, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, updateProjectChatModel } from "./harness/project-chats.ts";
+import { ChatError, createProjectChat, listProjectChats, pauseWatcher, preparingProjects, projectChatContext, projectChatRevision, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, updateProjectChatModel } from "./harness/project-chats.ts";
 import { projectModelOptions } from "./harness-routes.ts";
 import { readConfig } from "./harness/provider.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
@@ -19,7 +19,7 @@ export async function handleProjectChats(req: Request, root: string, names: stri
     if (req.method === "GET") {
       if (!id) {
         const choices = new URL(req.url).searchParams.has("choices") ? agentChoices(root, ray) : undefined;
-        return Response.json({ enabled: !!cfg, chats: listProjectChats(root, ray), choices });
+        return Response.json({ enabled: !!cfg, chats: listProjectChats(root, ray), choices, preparing: preparingProjects(root, ray) });
       }
       // Polled every 2 s by an open project page: an unchanged chat is a 304, built from file stamps only.
       if (!section) return await answerByRevision(req, "chat:" + ray + ":" + id, projectChatRevision(root, ray, id), () => projectChatView(root, ray, id));

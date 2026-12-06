@@ -6,6 +6,7 @@ import { getBoardProject, projectCodeRepository, projectRepository, type Deliver
 import type { AgentWatch } from "../agent-watch.ts";
 import { parseRpm } from "../rpm.ts";
 import { CLAUDE_DEFAULT, CODEX_DEFAULT, readConfig } from "./provider.ts";
+import { spawn } from "node:child_process";
 import { spawnAsync } from "./tasks.ts";
 import { modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
@@ -74,10 +75,50 @@ function entries(dir: string): string[] {
   try { return readdirSync(dir); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
 }
+/** Owner 7 Dec: git's raw output (progress such as "Updating files: 28% (1057/3658)", hints) never reaches the page.
+ * A failure reads as one plain line: what failed, and git's own fatal or error line when it gave one. */
+export function plainGitError(stderr: string, what = "Git command failed") {
+  const line = stderr.split(/[\r\n]+/).map(l => l.trim()).filter(l => /^(fatal|error):/i.test(l)).at(-1);
+  return line ? what + ": " + line.replace(/^(fatal|error):\s*/i, "") : what + ".";
+}
 async function git(dir: string, args: string[]) {
   const r = await spawnAsync("git", args, { cwd: dir, timeout: 30_000, max: 3000 });
-  if (r.status !== 0) throw new ChatError(r.error?.message || r.stderr.trim() || "Git command failed", 409);
+  if (r.status !== 0) throw new ChatError(r.error ? "Git did not finish in time." : plainGitError(r.stderr), 409);
   return r.stdout.trim();
+}
+
+const preparingDir = (root: string, ray: string) => path.join(root, ray, ".board", "harness", "preparing");
+/** Working copies being made right now, by project (or chat) ID, with git's progress in percent. */
+export function preparingProjects(root: string, ray: string): Record<string, { percent: number; at: string }> {
+  const out: Record<string, { percent: number; at: string }> = {};
+  for (const name of entries(preparingDir(root, ray))) {
+    if (!name.endsWith(".json")) continue;
+    const item = read<{ percent: number; at: string }>(path.join(preparingDir(root, ray), name));
+    if (item && Date.now() - Date.parse(item.at) < 30 * 60_000) out[name.slice(0, -5)] = item;
+  }
+  return out;
+}
+/** git worktree add, reporting its progress ("Updating files: 70%") in .board/harness/preparing/<key>.json, which the
+ * page shows as "Preparing working copy · 70%". A large repository may take minutes. */
+async function addWorktree(root: string, ray: string, key: string, repo: string, args: string[]) {
+  const file = path.join(preparingDir(root, ray), key + ".json"), at = new Date().toISOString();
+  mkdirSync(path.dirname(file), { recursive: true });
+  save(file, { percent: 0, at });
+  let percent = 0, stderr = "";
+  try {
+    const status = await new Promise<number | null>(resolve => {
+      const child = spawn("git", ["worktree", "add", ...args], { cwd: repo, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+      const timer = setTimeout(() => { child.kill("SIGKILL"); resolve(null); }, 15 * 60_000);
+      child.stderr.on("data", (chunk: Buffer) => {
+        stderr = (stderr + chunk.toString("utf8")).slice(-4000);
+        const all = [...stderr.matchAll(/(\d{1,3})%/g)], next = all.length ? Math.min(100, Number(all.at(-1)![1])) : percent;
+        if (next !== percent) { percent = next; try { save(file, { percent, at }); } catch {} }
+      });
+      child.once("error", () => { clearTimeout(timer); resolve(null); });
+      child.once("close", code => { clearTimeout(timer); resolve(code); });
+    });
+    if (status !== 0) throw new ChatError(plainGitError(stderr, "Could not prepare the working copy"), 409);
+  } finally { rmSync(file, { force: true }); }
 }
 
 /** The repository a project's agent works in: the project's own (a delivery project's repository, or a numbered
@@ -144,7 +185,7 @@ export async function prepareProjectCheckout(root: string, ray: string, chat: Pr
     mkdirSync(path.dirname(checkout), { recursive: true });
     const branch = projectAgentBranch(chat, project);
     const exists = await git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch]).then(() => true, () => false);
-    await git(repo, exists ? ["worktree", "add", checkout, branch] : ["worktree", "add", "-b", branch, checkout, head]);
+    await addWorktree(root, ray, project, repo, exists ? [checkout, branch] : ["-b", branch, checkout, head]);
     if (chat.projectId === project) {
       // The chat's Review changes compares against this repository now.
       const file = path.join(directory(root, ray, chat.id), "chat.json"), saved = read<ProjectChat>(file);
@@ -202,7 +243,7 @@ export async function createProjectChat(root: string, ray: string, body: { title
   try {
     try { writeFileSync(path.join(chatRoot(root, ray), ".gitignore"), "*\n", { flag: "wx" }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
-    await git(repository, ["worktree", "add", "-b", branch, checkout, base]);
+    await addWorktree(root, ray, project?.id ?? id, repository, ["-b", branch, checkout, base]);
     const chat: ProjectChat = { id, title, createdAt: new Date().toISOString(), branch, base, card, model: body.model, projectId: project?.id, watch: body.watch };
     save(path.join(dir, "chat.json"), chat);
     return chat;
@@ -447,6 +488,7 @@ export function projectChatRevision(root: string, ray: string, id: string): stri
   const parts = [stampOf(path.join(dir, "chat.json")), stampOf(path.join(root, ray, ".board", "harness.json")),
     headFromFiles(checkoutPath(root, ray, id)) ?? "t" + Math.floor(Date.now() / 15_000)];
   for (const file of entries(turns).sort()) parts.push(file + "@" + stampOf(path.join(turns, file)));
+  for (const file of entries(preparingDir(root, ray)).sort()) parts.push("prep:" + file + "@" + stampOf(path.join(preparingDir(root, ray), file)));
   for (const turn of getTurns(dir)) if (turn.answer === undefined) parts.push(turn.id + (busy(turn) ? ":busy" : ":ended"));
   return parts.join("|");
 }
@@ -460,6 +502,8 @@ export async function projectChatView(root: string, ray: string, id: string) {
     ...chat, watch:projectChatWatch(chat), provider:readConfig(root, ray)?.provider, checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length,
     // The context file's size in estimated tokens, shown on the Context button (owner 7 Dec).
     contextTokens:(() => { try { return Math.ceil(statSync(contextPath(dir)).size / 4); } catch { return undefined; } })(),
+    // A working copy being made for this chat's project, shown as "Preparing working copy · 70%" (owner 7 Dec).
+    preparing:(() => { const all = preparingProjects(root, ray); return all[projectChatActiveProject(chat) ?? ""] ?? all[id]; })(),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
     turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source }) => {
       const trace = read<ChatTrace>(traceFile(dir, id));
