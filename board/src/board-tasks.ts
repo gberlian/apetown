@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import path from "node:path";
 import { DELIVERY_ID, DeliveryError, deliveryProjectFolder, deliveryStore, getBoardProject, projectCodeRepository } from "./delivery-projects.ts";
 import { atomicWrite, spawnAsync } from "./harness/tasks.ts";
+import { laneTitle, taskLane } from "./card-lane.ts";
 
 export type TaskVerdict = { at: string; exit: number; output: string; agent?: string; commit?: string; ms?: number };
 export type BoardTask = {
@@ -116,7 +117,7 @@ export function addTaskDetail(task: BoardTask, value: unknown): BoardTask {
 }
 
 export function taskColumn(task: BoardTask) {
-  return task.verdict?.exit === 0 ? "Passing" : task.verdict?.exit === 1 ? "Failing" : "Inbox";
+  return laneTitle(taskLane(task));
 }
 
 function alive(pid: number) {

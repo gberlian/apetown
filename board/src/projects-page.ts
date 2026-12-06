@@ -4,6 +4,7 @@ import { PROJECT_CHAT_CLIENT } from "./project-chat-client.ts";
 import { DOC_STYLE, DOC_RENDER_JS } from "./docs-page.ts";
 import { DELIVERY_BOARD_CLIENT, DELIVERY_BOARD_CSS, DELIVERY_DIALOG } from "./delivery-board-client.ts";
 import { DELIVERY_SIDEBAR_CLIENT } from "./delivery-sidebar-client.ts";
+import { CARD_LANE_JS } from "./card-lane.ts";
 /** HTML for /board/projects and /board/p/<ray>. Same palette and type as /board: dense, few words. */
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
@@ -700,6 +701,7 @@ ${DELIVERY_DIALOG}
 const TASK_BOARD = ${taskBoard} || location.hash.startsWith("#card");
 var VIEW = ${JSON.stringify(place || "project")};
 ${SHARED_JS}
+${CARD_LANE_JS}
 let DECISION_TOKEN = ${JSON.stringify(decisionToken).replace(/</g, "\\u003c")};
 ${DOC_RENDER_JS}
 ${PROJECT_JS}</script></body></html>`;
@@ -819,10 +821,11 @@ function colOf(resultId, c, task = linkedTask(c)) {
   if (task && TASK_LIVE.includes(task.status)) return "running";
   if (c.mark !== "x" && (cardDecisionOpen(c) || c.mark === "~" && c.who === "owner" && !c.decision)) return "waiting";
   if (task?.status === "planned") return "planned";
-  if (task?.recheck && task.recheck.exit !== 0) return "failing";
-  if (task?.status === "failed") return task.recheck?.exit === 0 ? "done" : "failing";
-  if ((task?.status === "done" || task?.status === "applied") && c.column === "running") return "done";
-  if (c.column === "done") return "done";
+  // Passing ("done") only when the card's own check ran and passed (cardLane, the same rule as the project board and
+  // the agent's board_status, owner 7 Dec). A tick, a proof or an applied job alone leaves it queued, "Done · no check".
+  const lane = cardLane(c);
+  if (lane === "failing" || task?.recheck && task.recheck.exit !== 0 || task?.status === "failed") return "failing";
+  if (lane === "passing") return "done";
   if (parallelChats.some(chat => chat.running && chat.card?.result === resultId && chat.card.title === c.text)) return "running";
   if (c.cause?.kind === "active" && c.jobs?.some(job => job.name === c.cause.job && job.state === "running")) return "running";
   if (!task && !c.acceptance && c.cause?.kind === "failed") return "failing";
@@ -836,7 +839,7 @@ function cardHtml(r, c, state) {
   const waitingForCheck = state === "planned" && c.acceptance && c.proof && !linkedTask(c);
   return '<div class="card" data-id="' + esc(r.id) + '" data-i="' + c.index + '">' +
     '<span class="t">' + esc(c.text) + '</span>' +
-    (waitingForCheck ? '<small class="card-note">Needs verification</small>' : "") + '</div>';
+    (waitingForCheck ? '<small class="card-note">Needs verification</small>' : state === "planned" && cardLaneWord(c) ? '<small class="card-note">' + esc(cardLaneWord(c)) + '</small>' : "") + '</div>';
 }
 function checkLight(r) {
   const state = r.checkState === "pass" || r.checkState === "fail" ? r.checkState : "stale";

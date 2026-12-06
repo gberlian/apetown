@@ -606,15 +606,18 @@ function projectTasksHtml(project) {
   const written = new Set(tasks.map(task => task.text));
   const historical = (card, inbox) => '<div role="button" tabindex="0" class="board-task-card" data-legacy-task="' + esc(card.index) + '" data-task-project="' + esc(project.id) + '">' +
     cardMenu(' data-card-ref="' + esc(card.index) + '" data-task-project="' + esc(project.id) + '"', card.text, card.mark === "-") +
-    '<span class="task-card-title">' + esc(card.text) + '</span>' + (inbox && P?.editEnabled ? '<button type="button" class="quiet" data-write-card="' +
+    '<span class="task-card-title">' + esc(card.text) + '</span>' + (inbox && cardLaneWord(card) ? '<small>' + esc(cardLaneWord(card)) + '</small>' : "") +
+    (inbox && P?.editEnabled ? '<button type="button" class="quiet" data-write-card="' +
     esc(card.index) + '" data-task-project="' + esc(project.id) + '">Write check</button>' : "") + '</div>';
   // Archived cards (task archived, or a plan line marked [-]) leave the lanes; the Archived filter shows them with Restore.
   const archivedCards = tasks.filter(task => task.archived).map(taskHtml)
     .concat(old.filter(card => card.mark === "-" && !written.has(card.text)).map(card => historical(card, false)));
-  const inbox = tasks.filter(task => !task.archived && !task.verdict).map(taskHtml)
-    .concat(old.filter(card => card.mark !== "-" && card.mark !== "-deleted" && (card.mark !== "x" || !(card.proofs || []).length) && !written.has(card.text)).map(card => historical(card, true)));
-  const failing = tasks.filter(task => !task.archived && task.verdict?.exit === 1).map(taskHtml);
-  const passing = tasks.filter(task => !task.archived && task.verdict?.exit === 0).map(taskHtml).concat(old.filter(card => card.mark === "x" && (card.proofs || []).length && !written.has(card.text)).map(card => historical(card, false)));
+  // Lanes come from taskLane and cardLane (card-lane.ts), the server's own rule: Passing only when the card's check ran
+  // and passed; a tick without a check stays in the Inbox as "Done · no check" (owner 7 Dec).
+  const live = tasks.filter(task => !task.archived), plan = old.filter(card => card.mark !== "-" && card.mark !== "-deleted" && !written.has(card.text));
+  const laneOf = lane => live.filter(task => taskLane(task) === lane).map(taskHtml)
+    .concat(plan.filter(card => cardLane(card) === lane).map(card => historical(card, lane === "inbox")));
+  const inbox = laneOf("inbox"), failing = laneOf("failing"), passing = laneOf("passing");
   const heading = (title, count) => '<div class="task-heading"><h3>' + title + '</h3><span class="task-count">' + (count || "") + '</span></div>';
   // An empty lane is left out (no "None" sections).
   const lane = (title, list) => list.length ? '<section class="task-lane ' + title.toLowerCase() + '">' + heading(title, list.length) +

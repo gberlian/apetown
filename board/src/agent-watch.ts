@@ -3,7 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { boardProjects, DeliveryError, listArtifacts } from "./delivery-projects.ts";
 import { DecisionService, type InboxItem } from "./decisions.ts";
-import { boardTasks } from "./board-tasks.ts";
+import { boardTasks, taskColumn } from "./board-tasks.ts";
 import { docsList } from "./docs-list.ts";
 import { safeUnder } from "./docs-page.ts";
 import { enabledSkills, projectSkillRows, projectSkillsOn, readInstalledSkill } from "./harness/skills.ts";
@@ -73,7 +73,7 @@ export function watchedContext(root: string, ray: string, watch: AgentWatch) {
     ...project.expectations,
     // Skills switched on for the project (Skills tab); skill_read opens one.
     ...projectSkillRows(root, ray, project.id, watch.skills).filter(skill => skill.on).map(skill => "- Skill: " + skill.name + " — " + skill.description.slice(0, 300)),
-    ...boardTasks(root, ray, project.id).slice(-24).map(task => "- " + (task.verdict?.exit === 0 ? "Passing" : task.verdict?.exit === 1 ? "Failing" : "Inbox") + " " + task.id + " " + task.text.slice(0, 700)),
+    ...boardTasks(root, ray, project.id).slice(-24).map(task => "- " + taskColumn(task) + " " + task.id + " " + task.text.slice(0, 700)),
     ...listArtifacts(root, ray, project.id).filter(note => note.kind === "note").slice(-6)
       .map(note => "Note: " + note.title + "\n" + note.text.slice(0, 1000)),
   ].join("\n"));

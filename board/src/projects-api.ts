@@ -23,7 +23,7 @@ import { renderDoc, safeUnder, serveDocAsset, DOC_STYLE } from "./docs-page.ts";
 import { builtPdf, primeProjectFiles } from "./library.ts";
 import { connectPage, projectsPage, projectPage, decisionInboxPage } from "./projects-page.ts";
 import { parseGoals, readRayGoals } from "./goals.ts";
-import { CheckService } from "./checks.ts";
+import { CheckService, cardCheckStatus } from "./checks.ts";
 import { EDIT_LOG, type OwnerEdit } from "./edits-summary.ts";
 import { hasDeliveryProjects } from "./delivery-projects.ts";
 import { readConfig } from "./harness/provider.ts";
@@ -186,8 +186,10 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     } catch(e) { return json({error: e instanceof Error ? e.message : String(e)},400); }
   }
   if (p === "/api/board/projects") {
+    const listChecks = checkService ?? new CheckService(config.raysRoot, config.dataDir, Date.now);
     if (req.method === "GET")
-      return json({ projects: listProjects(config.raysRoot, running, await sessions(), Date.now(), url.searchParams.get("hidden") === "1"), editEnabled: canEdit, fleetLimit });
+      return json({ projects: listProjects(config.raysRoot, running, await sessions(), Date.now(), url.searchParams.get("hidden") === "1",
+        (ray, result, step) => cardCheckStatus(listChecks, ray, result, step)), editEnabled: canEdit, fleetLimit });
     if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
     const denied = writeGuard(req, config, true);
     if (denied) return denied;
@@ -389,7 +391,9 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     const goal = goals.find(g => g.id === r.id);
     const checkResult = goal ? checks.light(ray, goal) : null;
     const checkState = checkResult?.state === "pass" || checkResult?.state === "fail" ? checkResult.state : "stale";
-    return { ...r, check:goal?.check ?? "", checkState, checkResult };
+    // Each card carries its own check's last status, the input of cardLane (Passing only when that check ran and passed).
+    const cards = r.cards.map(card => ({ ...card, checkStatus: cardCheckStatus(checks, ray, r.id, card) }));
+    return { ...r, cards, check:goal?.check ?? "", checkState, checkResult };
   }) });
 }
 

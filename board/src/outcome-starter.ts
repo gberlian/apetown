@@ -14,7 +14,8 @@ import { OUTCOME_PAGE, OUTCOME_POLICY, getBoardProject, projectCodeRepository, p
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 function state(task: BoardTask & { checking?: boolean }) {
-  if (task.verdict) return taskColumn(task) === "Passing" ? "Passing" : "Failing";
+  const lane = taskColumn(task);
+  if (lane !== "Inbox") return lane;
   if (task.question) return "Needs detail";
   if (task.error) return "Check failed to write";
   return "Waiting for a check";

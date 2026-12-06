@@ -33,6 +33,8 @@ export type CheckResult = {
   at: string | null; lastLine: string | null; output: string | null; firstOutput?: string;
   durationMs: number | null; source: CheckRecord["source"] | null;
   running: boolean;
+  /** The last run's own result, kept when the light has gone stale (card lanes: a pass that ran is still a pass). */
+  status?: CheckRecord["status"] | null;
 };
 type History = { version: 1; attempts: Record<string, number>; goals: Record<string, CheckRecord[]> };
 const emptyHistory = (): History => ({ version: 1, attempts: Object.create(null), goals: Object.create(null) });
@@ -43,6 +45,10 @@ const keyFor = (ray: string, goal: string) => `${ray}/${goal}`;
  * the key alone; the same key as ray-board). */
 export const cardCheckId = (result: string, text: string) =>
   `card:${result}:${createHash("sha1").update(text.trim().replace(/^\*\s*/, "")).digest("hex").slice(0, 12)}`;
+/** The last run's status of a GOALS.md card's own check ("pass", "fail", or null when it has none or never ran); the
+ * input of cardLane. */
+export const cardCheckStatus = (checks: Pick<CheckService, "lightOf">, ray: string, result: string, card: { text: string; check?: string }) =>
+  card.check ? checks.lightOf(ray, cardCheckId(result, card.text), card.check).status ?? null : null;
 const inside = (base: string, target: string) => {
   const rel = path.relative(base, target);
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
@@ -389,7 +395,7 @@ export class CheckService {
       this.clock() - Date.parse(latest.at) >= STALE_AFTER_MS ? "stale" : latest.status;
     return { state, kind: spec?.kind ?? null, at: latest?.at ?? null, lastLine: latest?.lastLine ?? null,
       output: latest?.output ?? null, durationMs: latest?.durationMs ?? null, firstOutput: latest?.firstOutput,
-      source: latest?.source ?? null, running: this.pending.has(key) };
+      source: latest?.source ?? null, running: this.pending.has(key), status: spec ? latest?.status ?? null : null };
   }
   /** Run a declared check now and record it under id (a result id or a card's cardCheckId); the turn-end checks use it. */
   runSpec(ray: string, id: string, spec: CheckSpec): Promise<CheckRecord> {
