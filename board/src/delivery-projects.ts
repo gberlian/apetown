@@ -13,6 +13,9 @@ export const deliveryProjectFolder = (root: string, ray: string, id: string) => 
 
 export function projectRepository(root: string, ray: string, id: string) {
   if (!DELIVERY_ID.test(id)) return;
+  // A project chose its repository when it was made (project-repository.ts): a new one, a folder, or a GitHub clone.
+  const chosen = read<{ repository?: string }>(path.join(deliveryProjectFolder(root, ray, id), "project.json"))?.repository;
+  if (chosen && existsSync(path.join(chosen, ".git"))) return chosen;
   const repo = path.join(deliveryProjectFolder(root, ray, id), "repo");
   if (existsSync(path.join(repo, ".git"))) return repo;
 }
@@ -69,6 +72,8 @@ export class DeliveryError extends Error {
 
 export type DeliveryProject = {
   id: string;
+  /** The project's own repository folder when it is not the default <project>/repo. */
+  repository?: string;
   title: string;
   expectations: string[];
   purpose?: string;
@@ -120,7 +125,7 @@ export function hasDeliveryProjects(root: string, ray: string) {
     || /^\d{1,12}$/.test(id) && existsSync(path.join(dir, id, "tasks")));
 }
 
-function projectBrief(input: Record<string, unknown>) {
+export function projectBrief(input: Record<string, unknown>) {
   const title = typeof input.title === "string" ? input.title.trim() : "";
   const expectations = typeof input.expectations === "string"
     ? input.expectations.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
@@ -134,7 +139,7 @@ function projectBrief(input: Record<string, unknown>) {
   return { title, expectations, purpose };
 }
 
-export function createDeliveryProject(root: string, ray: string, input: Record<string, unknown>) {
+export function createDeliveryProject(root: string, ray: string, input: Record<string, unknown>, repository?: string) {
   const { id } = input;
   if (typeof id !== "string" || !DELIVERY_ID.test(id)) throw new DeliveryError("Invalid project ID.");
   const { title, expectations, purpose } = projectBrief(input);
@@ -144,11 +149,11 @@ export function createDeliveryProject(root: string, ray: string, input: Record<s
     if (existing.title === title && (existing.purpose || "") === purpose && JSON.stringify(existing.expectations) === JSON.stringify(expectations)) return existing;
     throw new DeliveryError("This project ID already exists.", 409);
   }
-  const project: DeliveryProject = { id, title, expectations, ...(purpose ? { purpose } : {}), createdAt: new Date().toISOString() };
+  const project: DeliveryProject = { id, title, expectations, ...(purpose ? { purpose } : {}), ...(repository ? { repository } : {}), createdAt: new Date().toISOString() };
   mkdirSync(dir, { recursive: true });
   try { writeFileSync(path.join(deliveryStore(path.join(root, ray)), ".gitignore"), "*\n", { flag: "wx" }); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
-  initializeProjectRepository(dir);
+  if (!repository && !existsSync(path.join(dir, "repo", ".git"))) initializeProjectRepository(dir);
   atomicWrite(file, JSON.stringify(project, null, 2) + "\n");
   return project;
 }
@@ -253,6 +258,10 @@ const webTypes: Record<string, string> = {
   ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2",
 };
 const previewPolicy = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; font-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'";
+/** The project's outcome page (owner 6 Dec): .apetown/index.html in its repository, kept up to date by its agent. It may
+ * embed the live site and screenshots, so it may frame and show web addresses; scripts stay sandboxed. */
+export const OUTCOME_PAGE = ".apetown/index.html";
+const outcomePolicy = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data: http: https:; frame-src http: https:; font-src 'self'; media-src 'self' http: https:; base-uri 'none'; form-action 'none'";
 
 export function repositoryPreviews(repo: string, published: string[] = []) {
   const documents = (dir: string) => {
@@ -266,7 +275,7 @@ export function repositoryPreviews(repo: string, published: string[] = []) {
   // JS walk kept the asked-for spelling.
   let realRepo: string; try { realRepo = realpathSync.native(repo); } catch { return []; }
   const same = (a: string, b: string) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
-  return [...new Set(["index.html", "public/index.html", "README.md", "README.txt", ...published, ...documents("docs")])].flatMap(name => {
+  return [...new Set([OUTCOME_PAGE, "index.html", "public/index.html", "README.md", "README.txt", ...published, ...documents("docs")])].flatMap(name => {
     if (!isPreviewPath(name) || (!Object.hasOwn(previewTypes, path.extname(name).toLowerCase()) && !/\.html$/i.test(name))) return [];
     const file = safeUnder(repo, name);
     return file && same(realpathSync.native(file), path.join(realRepo, name)) && statSync(file).isFile()
@@ -277,20 +286,25 @@ export function repositoryPreviews(repo: string, published: string[] = []) {
 export function selectProjectPreview(project: DeliveryProject, artifacts: Artifact[], files: ReturnType<typeof repositoryPreviews>, port?: number, url?: string) {
   const published = [...artifacts].reverse().flatMap(item =>
     item.kind === "file" && /\.(html|md|txt|png|jpe?g|gif|webp)$/i.test(item.filename) ? [item] : []);
+  // The outcome is the project's own summary page first, then its live site, then its files (README last resort).
+  const outcome = files.some(file => file.name === OUTCOME_PAGE) ? [{ key:"repo:" + OUTCOME_PAGE, description:"Outcome page" }] : [];
   const options = [
+    ...outcome,
     ...(url ? [{ key:"live", description:"Live site " + url }] : port ? [{ key:"live", description:"Live service on port " + port }] : []),
     ...published.map(item => ({
       key:"file:" + item.id,
       description:(files.some(file => file.name === item.source) ? "Repository file " : "Published file ") + item.source,
     })),
-    ...files.filter(file => !published.some(item => item.source === file.name))
+    ...files.filter(file => file.name !== OUTCOME_PAGE && !published.some(item => item.source === file.name))
       .map(file => ({ key:"repo:" + file.name, description:"Repository file " + file.name })),
   ];
   return options.find(option => option.key === project.previewSource) ?? options[0];
 }
 
 function isPreviewPath(relativePath: string) {
-  return relativePath.split("/").every(part => part && !part.startsWith(".") && part !== "node_modules") && !relativePath.includes("\\");
+  // Dot folders stay closed except .apetown, where the outcome page and its images live.
+  const parts = relativePath.split("/"), rest = parts[0] === ".apetown" && parts.length > 1 ? parts.slice(1) : parts;
+  return rest.every(part => part && !part.startsWith(".") && part !== "node_modules") && !relativePath.includes("\\");
 }
 
 export function openRepositoryPreview(root: string, ray: string, id: string, relativePath: string) {
@@ -302,7 +316,7 @@ export function openRepositoryPreview(root: string, ray: string, id: string, rel
   const file = candidate && realpathSync(candidate) === path.join(realpathSync(repo!), relativePath) ? candidate : null;
   if (!file || !statSync(file).isFile() || statSync(file).size > 25 * 1024 * 1024) throw new DeliveryError("Preview file not found.", 404);
   return new Response(readFileSync(file), { headers: {
-    "Content-Type": type!, "Content-Security-Policy": previewPolicy, "X-Content-Type-Options": "nosniff",
+    "Content-Type": type!, "Content-Security-Policy": relativePath.startsWith(".apetown/") ? outcomePolicy : previewPolicy, "X-Content-Type-Options": "nosniff",
     "Cache-Control": "private, no-store",
   } });
 }

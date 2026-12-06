@@ -1,9 +1,11 @@
 import path from "node:path";
-import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, projectPreviewUrl, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
+import { parseRepositoryChoice, provisionRepository } from "./project-repository.ts";
+import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, projectBrief, projectRepository, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, projectPreviewUrl, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
 import { ChatError, enableDeliveryAgent, getProjectChat, listProjectChats, pauseDeliveryAgent, projectAgentCheckout, queueProjectChat, recordProbe, taskReaction } from "./harness/project-chats.ts";
 import { archiveSkill, deleteSkill, deliverySkills, installProjectSkill, projectSkillRows, readDeliverySkill, readInstalledSkill, setProjectSkill } from "./harness/skills.ts";
 import { ask, DecisionError } from "./decisions.ts";
 import { repoRowAsync } from "./repos-tab.ts";
+import { gitQueued } from "./git-queue.ts";
 import { readConfig } from "./harness/provider.ts";
 import { addBoardTask, applyBoardVerdict, boardTask, boardTasks, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
 import { boardQueue, writeBoardCheck } from "./board-validator.ts";
@@ -30,7 +32,9 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       if (id && action === "code" && !artifact) {
         getBoardProject(root, ray!, id);
         const dir = projectCodeRepository(root, ray!, id);
-        return Response.json({ repo: dir ? await repoRowAsync(dir) : null });
+        // The Repo tab: where the repository is, its remote, branch, last commit and uncommitted changes (owner 6 Dec).
+        const remote = dir ? (await gitQueued(dir, ["remote", "get-url", "origin"])).stdout.trim() : "";
+        return Response.json({ repo: dir ? { ...(await repoRowAsync(dir)), remote } : null });
       }
       if (id && action === "skills") {
         getBoardProject(root, ray!, id);
@@ -80,7 +84,13 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
     } else if (!id) {
       const body = await req.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
-      const project = createDeliveryProject(root, ray!, body);
+      // One project, one repository (owner 6 Dec): a new one, an existing folder, or a GitHub clone, never shared.
+      const choice = parseRepositoryChoice(body.repository);
+      projectBrief(body);
+      if (typeof body.id !== "string" || !DELIVERY_ID.test(body.id)) throw new DeliveryError("Invalid project ID.");
+      const existing = choice.kind === "new" ? undefined : projectRepository(root, ray!, body.id);
+      const repository = existing ?? await provisionRepository(root, ray!, body.id, String(body.title ?? ""), choice);
+      const project = createDeliveryProject(root, ray!, body, repository);
       if (readConfig(root, ray!)) await enableDeliveryAgent(root, ray!, project, true).catch(error => {
         console.error("Project agent:", error);
       });

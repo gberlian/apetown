@@ -61,6 +61,10 @@ export const DELIVERY_BOARD_CSS = `
 .project-details .repo-path { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:0 0 12px; }
 .project-details .repo-path code { min-width:0; overflow:auto; white-space:nowrap; text-overflow:ellipsis; color:var(--mute); }
 .project-details .repo-path button { flex:none; }
+.project-details .repo-facts { display:grid; gap:4px; margin:0 0 14px; }
+.project-details .repo-fact { display:grid; grid-template-columns:96px minmax(0,1fr); gap:8px; align-items:baseline; }
+.project-details .repo-fact span { color:var(--mute); }
+.project-details .repo-fact code { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .delivery-layout .chat.has-project-details :is(.agent-status,.agent-menu-trigger) { display:none !important; }
 .delivery-layout .chat.has-project-details > :is(.agent-tabs,#no-project-agent,#parallel-meta,#parallel-log,#chat-compose) { display:none !important; }
 .project-detail-actions { display:flex; justify-content:flex-end; margin-bottom:10px; }
@@ -274,6 +278,9 @@ export const DELIVERY_DIALOG = `<dialog id="delivery-dialog" aria-labelledby="de
 <label>Project name<input name="title" maxlength="160" required autofocus></label>
 <label>Objective<textarea name="expectations" rows="2" maxlength="8000" required placeholder="What should this project deliver?"></textarea></label>
 <label>Purpose <small>Optional</small><textarea name="purpose" rows="2" maxlength="4000" placeholder="Why does this project matter?"></textarea></label>
+<label>Repository<select name="repoKind"><option value="new" selected>New repository</option><option value="folder">Existing folder</option><option value="github">GitHub repository</option></select></label>
+<label data-repo-field="folder" hidden>Folder<input name="repoPath" placeholder="C:/Code/my-app"></label>
+<label data-repo-field="github" hidden>GitHub<input name="repoUrl" placeholder="owner/name"></label>
 <output class="delivery-error" aria-live="polite"></output>
 <div class="delivery-actions"><button type="button" data-cancel>Cancel</button><button type="submit">Create project</button></div>
 </form></dialog>`;
@@ -305,8 +312,17 @@ function selectBoardProject(id) {
   try { sessionStorage.setItem("board-project-" + RAY, id); } catch {}
   syncProjectChat();
 }
+function syncRepoFields() {
+  const kind = deliveryForm.elements.repoKind.value;
+  for (const field of deliveryForm.querySelectorAll("[data-repo-field]")) {
+    field.hidden = field.dataset.repoField !== kind;
+    field.querySelector("input").required = !field.hidden;
+  }
+}
+deliveryForm.elements.repoKind.onchange = syncRepoFields;
 function showDeliveryForm() {
   deliveryForm.reset();
+  syncRepoFields();
   deliveryDraft = crypto.randomUUID();
   deliveryForm.querySelector("output").textContent = "";
   deliveryDialog.showModal();
@@ -329,7 +345,9 @@ deliveryForm.onsubmit = async e => {
   const output = deliveryForm.querySelector("output");
   output.textContent = "";
   try {
-    const fields = { title:form.get("title"), expectations:form.get("expectations"), purpose:form.get("purpose") };
+    const kind = form.get("repoKind") || "new";
+    const repository = kind === "folder" ? { kind, path:form.get("repoPath") } : kind === "github" ? { kind, url:form.get("repoUrl") } : { kind:"new" };
+    const fields = { title:form.get("title"), expectations:form.get("expectations"), purpose:form.get("purpose"), repository };
     const project = await projectAction(deliveryUrl, { id:deliveryDraft, ...fields });
     await loadDeliveryBoard();
     if (!deliveryData?.projects.some(item => item.id === project.id)) await loadDeliveryBoard();
@@ -372,16 +390,18 @@ function previewOptions(project) {
   const live = named ? [{ key:"live", title:named.host, name:"index.html", href:named.href, named:true }]
     : project.previewPort ? [{ key:"live", title:"Live site", name:"index.html",
       href:"http://" + location.hostname + ":" + project.previewPort + "/", microphone:project.previewMicrophone }] : [];
-  return [...live, ...artifacts, ...repository.filter(file => !sources.has(file.name))];
+  const outcome = repository.filter(file => file.key === OUTCOME_KEY).map(file => ({ ...file, title:"Outcome" }));
+  return [...outcome, ...live, ...artifacts, ...repository.filter(file => file.key !== OUTCOME_KEY && !sources.has(file.name))];
 }
-// Projects whose outcome shows its files instead of the live site (the Files tab).
-const previewFiles = new Set();
+// The outcome shows the project's own outcome page first (.apetown/index.html), else its live site, else its files.
+// A tab the owner pressed (Site or the other one) is remembered per project.
+const previewFiles = new Set(), previewSite = new Set();
+const OUTCOME_KEY = "repo:.apetown/index.html";
 function projectPreview(project) {
   const options = previewOptions(project);
-  if (previewFiles.has(project.id)) {
-    const files = options.filter(preview => preview.key !== "live");
-    return files.find(preview => preview.key === project.previewKey) || files[0] || options[0];
-  }
+  const files = options.filter(preview => preview.key !== "live");
+  if (previewSite.has(project.id)) return options.find(preview => preview.key === "live") || options[0];
+  if (previewFiles.has(project.id)) return files.find(preview => preview.key === project.previewKey) || files.find(preview => preview.key === OUTCOME_KEY) || files[0] || options[0];
   return options.find(preview => preview.key === project.previewKey) || options[0];
 }
 function previewTabs(project, preview) {
@@ -389,7 +409,7 @@ function previewTabs(project, preview) {
   if (!options.some(item => item.key === "live") || !options.some(item => item.key !== "live")) return "";
   const tab = (key, label) => '<button type="button" class="preview-tab" data-preview-tab="' + key + '" aria-pressed="' +
     ((key === "live") === (preview.key === "live")) + '">' + label + '</button>';
-  return '<span class="preview-tabs">' + tab("live", "Site") + tab("files", "Files") + '</span>';
+  return '<span class="preview-tabs">' + tab("live", "Site") + tab("files", options.some(item => item.key === OUTCOME_KEY) ? "Outcome" : "Files") + '</span>';
 }
 function previewHtml(preview, project) {
   if (!preview) return '<section class="delivery-preview" data-preview-key=""></section>';
@@ -397,7 +417,7 @@ function previewHtml(preview, project) {
   const website = /\\.html$/i.test(preview.name), image = /\\.(png|jpe?g|gif|webp)$/i.test(preview.name);
   const microphone = preview.key === "live" && preview.microphone && new URL(preview.href).origin !== location.origin;
   return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + (microphone ? ' microphone' : '') + '">' +
-    '<div class="delivery-artifact-caption">' + previewTabs(project, preview) + '<span>' + (preview.key === "live" ? label : esc(preview.name)) + '</span>' +
+    '<div class="delivery-artifact-caption">' + previewTabs(project, preview) + '<span>' + (preview.key === "live" ? label : preview.key === OUTCOME_KEY ? "Outcome" : esc(preview.name)) + '</span>' +
     (website ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open site ↗</a>' :
       image ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open image ↗</a>' :
       '') + '</div>' +
@@ -565,7 +585,7 @@ function renderDeliveryBoard() {
   renderProjectDetails();
   const active = document.activeElement;
   const editing = rpm.contains(active) && active.matches(".task-add textarea");
-  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results, [...previewFiles]]);
+  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results, [...previewFiles], [...previewSite]]);
   if (signature === deliverySignature) return;
   deliverySignature = signature;
 
@@ -938,7 +958,9 @@ rpm.addEventListener("click", e => {
   if (control.dataset.writeCheck || control.dataset.writeCard !== undefined) { void writeCheck(control); return; }
   const { taskId, taskProject, legacyTask } = control.dataset;
   if (control.dataset.previewTab) {
-    if (control.dataset.previewTab === "files") previewFiles.add(selectedProject); else previewFiles.delete(selectedProject);
+    const files = control.dataset.previewTab === "files";
+    if (files) { previewFiles.add(selectedProject); previewSite.delete(selectedProject); }
+    else { previewSite.add(selectedProject); previewFiles.delete(selectedProject); }
     renderDeliveryBoard();
     return;
   }

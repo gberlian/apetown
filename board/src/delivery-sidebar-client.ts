@@ -242,8 +242,14 @@ async function openSourceInPanel(source, start) {
 }
 function projectCodeHtml(project, repo) {
   if (!repo) return '<p class="mute">No repository for this project.</p>';
-  const branch = repo.branch?.startsWith("apetown-chat/") ? "" : repo.branch;
-  return (branch ? '<div class="repo-path"><code title="' + esc(repo.path) + '">' + esc(branch) + '</code></div>' : "") +
+  // The Repo tab (owner 6 Dec): where the repository is, its remote, branch, last commit and uncommitted changes.
+  const last = repo.commits[0];
+  const fact = (label, value) => '<div class="repo-fact"><span>' + label + '</span><code title="' + esc(value) + '">' + esc(value) + '</code></div>';
+  const facts = '<div class="repo-facts">' + fact("Folder", repo.path) + (repo.remote ? fact("Remote", repo.remote) : "") +
+    (repo.branch ? fact("Branch", repo.branch) : "") +
+    (last ? fact("Last commit", last.subject + " · " + shortDate(last.at)) : "") +
+    fact("Changes", repo.dirty ? repo.dirty + " uncommitted file" + (repo.dirty === 1 ? "" : "s") : "None uncommitted") + '</div>';
+  return facts +
     (repo.error ? '<p class="bad">' + esc(repo.error) + '</p>' : "") +
     (repo.commits.length ? '<ul class="detail-list">' + repo.commits.map(commit =>
       '<li class="detail-row"><a data-project-commit href="/board/diff?' +
