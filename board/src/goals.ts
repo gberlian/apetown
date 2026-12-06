@@ -80,6 +80,8 @@ export function parseGoals(markdown: string, ray: string): RayGoals {
     if (/^\s*#{1,3}\s/.test(line) || (!goal && line.trim())) { field = null; continue; }
     if (!goal) continue;
     if (/^\s*[-*+]\s+\*\*Off:\*\*\s*(?:yes|true|on)\s*$/i.test(line)) { goal.off = true; field = null; continue; }
+    // A card's own check line belongs to its card, never to the result's Check (port of ray-board).
+    if (field === "plan" && /^\s+check:/i.test(line)) continue;
     // A machine-readable declaration is a Check continuation, not another Check label.
     if (field === "check" && /^\s+(?:[-*]\s+)?check:\s+\S/i.test(line)) {
       goal.checkDeclarations ??= [];

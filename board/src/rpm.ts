@@ -5,7 +5,7 @@ import { parseGoals } from "./goals.ts";
 import { parseAssignment } from "./pickup.ts";
 
 export type Mark = " " | "x" | "~";
-export type Step = { index: number; mark: Mark; must: boolean; text: string; who: string | null; dur: string | null; owners: string[]; duration: string | null; shared: boolean; raw: string; proof?: string; proofs: string[]; decision?: string; acceptance?: string };
+export type Step = { index: number; mark: Mark; must: boolean; text: string; who: string | null; dur: string | null; owners: string[]; duration: string | null; shared: boolean; raw: string; proof?: string; proofs: string[]; decision?: string; acceptance?: string; check?: string };
 export type RpmResult = { id: string; title: string; result: string; purpose: string; now: string; steps: Step[]; off?: boolean };
 export type Rpm = { name: string; vision: string; purpose: string; roles: string; week: string; results: RpmResult[] };
 export type HeaderKey = "vision" | "purpose" | "roles";
@@ -48,7 +48,8 @@ function sections(lines: string[]): { id: string; start: number; end: number }[]
   if (out.length && out.at(-1)!.end < 0) out.at(-1)!.end = lines.length;
   return out;
 }
-export const stepMetadata = /^\s+(proof|decision|acceptance):\s*(\S.*)$/i;
+// A card may carry its own '    check: run ...' line, the same grammar as a result's check.
+export const stepMetadata = /^\s+(proof|decision|acceptance|check):\s*(\S.*)$/i;
 const decisionId = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 function metadataEnd(lines: string[], line: number): number {
   let end = line + 1;
@@ -82,6 +83,7 @@ export function parseRpm(md: string, ray: string): Rpm {
         }
         if (key!.toLowerCase() === "acceptance") step.acceptance = [step.acceptance, value!.trim()].filter(Boolean).join("\n");
         if (key!.toLowerCase() === "decision" && decisionId.test(value!.trim())) step.decision = value!.trim();
+        if (key!.toLowerCase() === "check" && !step.check) step.check = "check: " + value!.trim();
       }
       return step;
     }) : [];

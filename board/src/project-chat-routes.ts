@@ -4,6 +4,7 @@ import { ChatError, createProjectChat, listProjectChats, pauseWatcher, projectCh
 import { projectModelOptions } from "./harness-routes.ts";
 import { readConfig } from "./harness/provider.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
+import { yieldToOwner } from "./turn-checks.ts";
 import { agentChoices, collectAgentEvents, validateAgentWatch } from "./agent-watch.ts";
 
 export const PROJECT_CHAT_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chats(?:\/([a-z0-9-]+)(?:\/(context|model|turns|reset|pause|harness)(?:\/([a-z0-9-]+))?)?)?$/;
@@ -28,7 +29,11 @@ export async function handleProjectChats(req: Request, root: string, names: stri
     if (id && section === "reset" && !turnId) return Response.json(resetDeliveryChat(root, ray, id));
     const input = await req.json().catch(() => null);
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new ChatError("Invalid request.");
-    if (id && !section) return Response.json(queueProjectChat(root, ray, id, { id: input.id, text: input.text }), { status: 202 });
+    if (id && !section) {
+      // The owner's message always has priority: an automatic check turn still running stops for it.
+      if (typeof input.text === "string" && !/^verify-chat probe \S+ [0-9a-f]{6}$/.test(input.text.trim())) await yieldToOwner(root, ray, id);
+      return Response.json(queueProjectChat(root, ray, id, { id: input.id, text: input.text }), { status: 202 });
+    }
     if (id && section === "harness" && !turnId && typeof input.lean === "boolean") return Response.json(setProjectChatHarness(root, ray, id, input.lean));
     if (id && section === "pause" && !turnId && typeof input.paused === "boolean") return Response.json(pauseWatcher(root, ray, id, input.paused));
     if (section && (section !== "model" || !id || turnId)) throw new ChatError("Not found.", 404);

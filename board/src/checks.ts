@@ -6,6 +6,7 @@
 import { runCollectOff } from "./off-thread.ts";
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.ts";
 import { readRayGoals, type Goal, type RayGoals } from "./goals.ts";
@@ -38,6 +39,10 @@ const emptyHistory = (): History => ({ version: 1, attempts: Object.create(null)
 const validRay = (s: string) => /^[a-zA-Z0-9][\w.-]*$/.test(s) && s.length <= 100;
 const validGoal = (s: string) => /^\d{1,12}$/.test(s);
 const keyFor = (ray: string, goal: string) => `${ray}/${goal}`;
+/** A card's own check is stored like a result's, keyed by its result and its text (marks, proofs and reordering leave
+ * the key alone; the same key as ray-board). */
+export const cardCheckId = (result: string, text: string) =>
+  `card:${result}:${createHash("sha1").update(text.trim().replace(/^\*\s*/, "")).digest("hex").slice(0, 12)}`;
 const inside = (base: string, target: string) => {
   const rel = path.relative(base, target);
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
@@ -375,6 +380,27 @@ export class CheckService {
       });
       return result;
     } finally { release(); }
+  }
+  /** The light of any recorded check id (a card's own check: cardCheckId). */
+  lightOf(ray: string, id: string, declaration: string | undefined): CheckResult {
+    const spec = parseCheckDeclaration(declaration ?? "");
+    const key = keyFor(ray, id), latest = this.read().goals[key]?.at(-1);
+    const state: CheckLight = !spec ? "never" : !latest ? spec.kind === "manual" ? "manual" : "never" :
+      this.clock() - Date.parse(latest.at) >= STALE_AFTER_MS ? "stale" : latest.status;
+    return { state, kind: spec?.kind ?? null, at: latest?.at ?? null, lastLine: latest?.lastLine ?? null,
+      output: latest?.output ?? null, durationMs: latest?.durationMs ?? null, firstOutput: latest?.firstOutput,
+      source: latest?.source ?? null, running: this.pending.has(key) };
+  }
+  /** Run a declared check now and record it under id (a result id or a card's cardCheckId); the turn-end checks use it. */
+  runSpec(ray: string, id: string, spec: CheckSpec): Promise<CheckRecord> {
+    if (spec.kind === "manual") throw new CheckError(409, "manual_check");
+    if (this.demo) throw new CheckError(403, "demo_read_only");
+    const key = keyFor(ray, id), inflight = this.pending.get(key);
+    if (inflight) return inflight;
+    const task = this.runTask(ray, id, spec, false, false);
+    this.pending.set(key, task);
+    void task.finally(() => this.pending.delete(key)).catch(() => {});
+    return task;
   }
   run(ray: string, id: string, scheduled = false, owner = false): Promise<CheckRecord> {
     const goal = this.goal(ray, id);

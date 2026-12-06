@@ -22,6 +22,7 @@ import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts
 import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
 import { startBoardValidator } from './board-validator.ts';
 import { startAgentWatches } from './agent-watch.ts';
+import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
 import { handleThemes, readThemes, injectTheme } from './themes.ts';
 import { injectLocale } from './locale.ts';
@@ -50,6 +51,8 @@ startHarness(s.root);
 startServiceManager(s.root,config.features);
 startBoardValidator(s.root);
 startAgentWatches(s.root);
+// Owner 6 Dec: every project's checks run after each agent turn; a failure starts the next turn.
+startTurnChecks(s.root,checks);
 }
 const routeCache=new RouteCache({dir:path.join(installDir(),'route-cache'),build:async(q,remote)=>(await handleProjects(q,config,[],async()=>({}),remote,decisions,checks))??new Response('not found',{status:404})});
 if(process.env.NODE_ENV!=='test'){routeCache.preload();if(config.integrations.handoffQueues.enabled)startJobScanStore(installDir());setInterval(()=>void routeCache.warm(2*60_000),20_000).unref?.();}
