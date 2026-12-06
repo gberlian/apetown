@@ -72,36 +72,3 @@ test("a finished project (no open card, no task) wakes once a day for the Next d
   collectEvents(root, "alpha", t0 + 183 * 60_000);
   assert.equal(pending(root, "alpha").filter((i) => i.kind === "wake").length, 0, "later hourly wakes that day are skipped");
 });
-
-test("wake filter is on when harness.json leaves it unset: an unchanged project wakes again after 2 h, then 4 h, then 8 h", () => {
-  const root = project(GOALS), t0 = Date.parse("2026-12-01T10:00:00Z"), H = 60 * 60_000;
-  const wakes = (at: number) => { collectEvents(root, "alpha", at); const n = pending(root, "alpha").filter((i) => i.kind === "wake").length; drain(root, "alpha"); settle(root, "alpha"); return n; };
-  collectEvents(root, "alpha", t0);
-  assert.deepEqual([1, 2, 3, 4, 5, 7, 8, 11, 15, 19].map((h) => wakes(t0 + h * H + 60_000)), [1, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
-  const log = readFileSync(path.join(root, "alpha", ".board", "harness", "wake-gate.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.ok(log.some((l) => l.reason === "backoff" && l.mode === "on"));
-});
-
-test("a changed card wakes at once even inside the wait; wakePrecheck off wakes every hour", () => {
-  const root = project(GOALS), t0 = Date.parse("2026-12-01T10:00:00Z"), H = 60 * 60_000, goals = path.join(root, "alpha", "GOALS.md");
-  const wakes = (at: number) => { collectEvents(root, "alpha", at); const n = pending(root, "alpha").filter((i) => i.kind === "wake").length; drain(root, "alpha"); settle(root, "alpha"); return n; };
-  collectEvents(root, "alpha", t0);
-  assert.equal(wakes(t0 + H + 60_000), 1);
-  writeFileSync(goals, GOALS.replace("[ ] Write docs", "[x] Write docs"));
-  collectEvents(root, "alpha", t0 + 90 * 60_000);
-  assert.ok(pending(root, "alpha").some((i) => i.kind === "note"), "a moved card wakes the project at once");
-  drain(root, "alpha"); settle(root, "alpha");
-  assert.equal(wakes(t0 + 2 * H + 120_000), 1, "changed since the last wake: no wait");
-  const off = project(GOALS);
-  writeFileSync(path.join(off, "alpha", ".board", "harness.json"), JSON.stringify({ provider: "claude", auth: "relay", model: "m", wakeMinutes: 60, wakePrecheck: "off" }));
-  const wakesOff = (at: number) => { collectEvents(off, "alpha", at); const n = pending(off, "alpha").filter((i) => i.kind === "wake").length; drain(off, "alpha"); settle(off, "alpha"); return n; };
-  collectEvents(off, "alpha", t0);
-  assert.deepEqual([1, 2, 3].map((h) => wakesOff(t0 + h * H + 60_000)), [1, 1, 1]);
-});
-
-test("open cards that all wait on the owner, with no task running, do not wake the project every hour", () => {
-  const root = project(["## 1. R", "- **Plan:**", "  - [ ] Approve the plan (owner, 10m)", ""].join("\n")), t0 = Date.parse("2026-12-01T10:00:00Z");
-  collectEvents(root, "alpha", t0);
-  for (const h of [1, 2, 3]) collectEvents(root, "alpha", t0 + h * 61 * 60_000);
-  assert.equal(pending(root, "alpha").filter((i) => i.kind === "wake").length, 0);
-});

@@ -6,7 +6,6 @@ import { readConfig } from "./provider.ts";
 import { atomicWrite, listTasks, taskDir, type Task } from "./tasks.ts";
 import { buildProposalDecision, buildResearchDecision, hasDecisionTitle, publishDecision, RESEARCH_TITLE } from "../onboarding-decisions.ts";
 import { hasDeliveryProjects } from "../delivery-projects.ts";
-import { admitWake, logWakeDecision, nextGateState, wakeMode, type WakeGateState } from "./wake-gate.ts";
 
 /** Pause stops harness wake ticks (Claude Code's .no-wake is separate). */
 export const pausedFile = (raysRoot: string, ray: string) => path.join(raysRoot, ray, ".board", "harness-paused");
@@ -112,25 +111,14 @@ export function collectProjectEvents(raysRoot: string, ray: string, now = Date.n
       // Demo fleet 2 Dec: finished projects woke every hour only to repeat "done, waiting on your Next direction answer"
       // (about 20k tokens each). With no open card and no task running, only the wake that asks the day's question runs;
       // the owner's answer wakes the project by itself.
-      let idle = false, proposal = false;
+      let idle = false;
       if (goals !== null && cards?.open === 0) {
         const day = at.slice(0, 10);
         if (seen.lastProposalDay !== day) {
           const draft = buildProposalDecision(goals, day);
           if (!hasDecisionTitle(rayDir, draft.title)) publishDecision(rayDir, draft);
-          seen.lastProposalDay = day; proposal = true;
+          seen.lastProposalDay = day;
         } else idle = !Object.values(tasks).some((s) => ["planned", "running", "validating", "fixing"].includes(s));
-      }
-      // Wake filter (ray-board 5 Dec, on by default): 43 of 54 hourly turns in one day ended with no tool call. A tick
-      // wakes only when the cards or tasks changed since the last wake, or a card can be worked on, and the same
-      // unchanged state wakes less and less often. A finished task always wakes.
-      const mode = wakeMode(cfg.wakePrecheck);
-      if (!idle && mode !== "off" && !finished && !proposal) {
-        const active = Object.values(tasks).filter((s) => ["planned", "running", "validating", "fixing"].includes(s)).length;
-        const decision = admitWake({ actionable: cards?.actionable ?? 0, activeTasks: active, cards: cardMarks(raysRoot, ray), tasks }, seen.wakeGate ?? {}, now);
-        logWakeDecision(harnessDir(raysRoot, ray), mode, decision, now);
-        seen.wakeGate = nextGateState(seen.wakeGate ?? {}, decision, now);
-        if (mode === "on" && !decision.admit) idle = true;
       }
       if (!idle) enqueue(raysRoot, ray, { at, kind: "wake", text: describeWake(tasks, cards) });
     }
