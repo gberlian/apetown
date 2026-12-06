@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDeliveryProject, deliveryContext, deliveryProjectFolder, listArtifacts, openArtifact, publishArtifact, readDeliveryPreviews } from "./delivery-projects.ts";
 import { createNewProject } from "./new-project.ts";
-import { checkoutPath, createProjectChat, projectChatContext, readChatMemory, resetDeliveryChat, setProjectChatHarness, writeChatMemory } from "./harness/project-chats.ts";
+import { checkoutPath, checkpointChatContext, createProjectChat, projectChatContext, readChatContext, readChatMemory, resetDeliveryChat, saveChatContext, writeChatMemory } from "./harness/project-chats.ts";
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
 import { applyEdit } from "./projects-api.ts";
 import { parseRpm } from "./rpm.ts";
@@ -40,10 +40,18 @@ test("manual projects keep their expectations and delivered snapshots when the p
     const turn = { id: randomUUID(), at: new Date().toISOString(), text: "A previous message", answer: "The reply" };
     const turnDir = path.join(checkout, "..", "turns");
     writeFileSync(path.join(turnDir, turn.id + ".json"), JSON.stringify(turn));
-    expect((await projectChatContext(root, ray, id)).history).toHaveLength(2);
+    // The first read writes the context file from the stored turns.
+    const seeded = await projectChatContext(root, ray, id);
+    expect(seeded.turnRecords).toBe(1);
+    expect(seeded.context).toContain("> A previous message");
+    expect(seeded.context).toContain("**Reply:**\n> The reply");
+    expect(seeded.raw.messages).toHaveLength(1);
+    expect(seeded.raw.messages[0]?.content).toStartWith(seeded.context.trim());
+    expect(seeded.raw.messages[0]?.content).toEndWith("# New message from the owner\n\n(your next message)");
     resetDeliveryChat(root, ray, id);
     const context = await projectChatContext(root, ray, id);
-    expect(context.history).toEqual([]);
+    expect(context.turnRecords).toBe(0);
+    expect(context.context).toStartWith("# Brief\n\nChat: Club guide");
     expect(context.system).toContain(deliveryContext(root, ray, id));
     expect(context.raw.system).toBe(context.system);
     expect(context.raw.tools.find(tool => tool.name === "task_info")?.parameters.required).toContain("project");
@@ -84,17 +92,23 @@ test("manual projects keep their expectations and delivered snapshots when the p
     }), root, [ray], true);
     expect((await projectChatContext(root, ray, id)).system).toContain("Current preview: Live service on port 47758");
 
-    expect(setProjectChatHarness(root, ray, id, true)).toEqual({ harness:"lean" });
     writeChatMemory(root, ray, id, "The guide uses the main entrance.");
-    const lean = await projectChatContext(root, ray, id);
-    expect(lean.toolList.map(tool => tool.name)).toContain("checkpoint");
-    expect(lean.toolList.map(tool => tool.name)).not.toContain("read_file");
-    expect(lean.raw.messages[0]?.content).toContain("The guide uses the main entrance.");
-    expect(lean.raw.tools.find(tool => tool.name === "run")?.parameters.properties?.timeout_ms?.type).toBe("number");
-    expect(lean.raw.tools.some(tool => tool.name === "task_check")).toBe(true);
+    const withMemory = await projectChatContext(root, ray, id);
+    expect(withMemory.toolList.map(tool => tool.name)).toEqual(expect.arrayContaining(["checkpoint", "read_file", "task_check"]));
+    expect(withMemory.context).toContain("# Working memory\n\nThe guide uses the main entrance.");
+    expect(withMemory.raw.messages[0]?.content).toContain("The guide uses the main entrance.");
+    expect(withMemory.raw.tools.find(tool => tool.name === "run")?.parameters.properties?.timeout_seconds?.type).toBe("number");
+    // The owner's edit is what the next request sends.
+    saveChatContext(root, ray, id, withMemory.context.replace("Chat: Club guide", "Chat: Club guide\n\nAlways answer in one paragraph."));
+    expect((await projectChatContext(root, ray, id)).raw.messages[0]?.content).toContain("Always answer in one paragraph.");
+    expect(() => saveChatContext(root, ray, id, 42)).toThrow("text");
+    // checkpoint: the agent replaces its memory and compacts older turn records.
+    const { summary } = checkpointChatContext(root, ray, id, { memory:"Entrance is on the east side.", keep_recent_turns:0, turns_summary:"Nothing yet." });
+    expect(summary).toContain("working memory saved");
+    expect(readChatMemory(root, ray, id)).toBe("Entrance is on the east side.");
+    expect(readChatContext(root, ray, id)).toContain("# Earlier\n\nNothing yet.");
     resetDeliveryChat(root, ray, id);
     expect(readChatMemory(root, ray, id)).toBe("");
-    expect(setProjectChatHarness(root, ray, id, false)).toEqual({ harness:"standard" });
 
     const response = await handleDeliveryProjects(new Request("http://localhost/api/rays/demo/projects", {
       method: "POST", body: JSON.stringify({ ...brief, id: randomUUID() }),

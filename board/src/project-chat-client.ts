@@ -155,6 +155,9 @@ function paintComposer() {
     const ready = !!activeChat || !!selectedProject && !!deliveryData?.connected;
     compose.hidden = !P?.editEnabled || !ready || !!(activeChatData?.paused && !activeChatData.watch);
     noProjectAgent.hidden = ready;
+    // Owner 6 Dec: the message box stays at the bottom of an empty chat, and Context is there before the first message.
+    parallelLog.hidden = !activeChat && !ready;
+    contextButton.hidden = !activeChat && !ready;
     agentMenuTrigger.hidden = !activeChatData;
     const status = activeChatData?.paused ? "Paused" : "";
     agentStatus.textContent = status;
@@ -292,9 +295,7 @@ function drawParallelChat(data) {
   const automatic = watched ? '<button type="button" data-watch-pause>' + (data.paused ? "Resume automatic work" : "Pause automatic work") + '</button>' :
     data.projectId && deliveryData?.connected ? '<button type="button" data-enable-project-agent>Enable automatic work</button>' : "";
   if (!TASK_BOARD) {
-    const harness = P?.editEnabled && watch ? '<button type="button" data-chat-harness' + (data.busy ? ' disabled' : '') + '>' +
-      (data.harness === "lean" ? "Use standard harness" : "Use Lean harness") + '</button>' : "";
-    const actions = (P?.editEnabled ? automatic : "") + harness + review;
+    const actions = (P?.editEnabled ? automatic : "") + review;
     if (agentMenuActions.innerHTML !== actions) agentMenuActions.innerHTML = actions;
   }
   const metadata = brief + (watch?.role && watch.role.toLowerCase() !== data.title.toLowerCase() ? '<strong>' + esc(watch.role) + '</strong>' : "") +
@@ -304,7 +305,7 @@ function drawParallelChat(data) {
   replaceScrollContent(parallelMeta, metadata);
   parallelMeta.hidden = !metadata;
   parallelMeta.querySelector("[data-open-chat-card]")?.addEventListener("click", () => openCard(data.card.result, card.index));
-  replaceScrollContent(parallelLog, (TASK_BOARD ? "" : earlierHtml(!data.turns.length)) + (data.turns.map(turn => {
+  replaceScrollContent(parallelLog, (data.turns.map(turn => {
     const live = data.busy && turn === data.turns.at(-1);
     const starts = turn.events.filter(event => event.kind === "start");
     let tools = "";
@@ -339,7 +340,6 @@ function drawParallelChat(data) {
       (turn.error ? '<p class="bad" role="status">' + esc(plainStop(turn.error)) + '</p>' +
         (turn === data.turns.at(-1) && !data.busy && P?.editEnabled ? '<button type="button" class="quiet" data-continue-turn>Continue</button><output class="mute" aria-live="polite"></output>' : "") : "") + '</div></div>';
   }).join("") || '<p class="mute">' + (data.card ? "Tell the chat how you’d like it to work on this card." : "Send a message to start this chat.") + '</p>'));
-  parallelLog.querySelector("details.earlier")?.addEventListener("toggle", event => { earlierOpen = event.currentTarget.open; });
   if (nearBottom) parallelLog.scrollTop = parallelLog.scrollHeight;
 }
 // Owner 6 Dec: a reply that stopped early says plainly what happened (older turns kept the agent's own wording) and
@@ -358,30 +358,6 @@ parallelLog.addEventListener("click", async event => {
   try { await sendParallelMessage(activeChat, "Continue where you stopped.", composerState(activeChat)); }
   catch (error) { button.disabled = false; button.textContent = "Continue"; if (out) out.textContent = error.message; }
 });
-// Owner 6 Dec: the workspace's earlier conversation (one agent for the whole workspace) stays readable above each
-// project's own chat: loaded once per page, read-only, open while the project chat has nothing yet.
-let earlierTurns = null, earlierOpen = null, earlierLoading = false;
-function loadEarlier() {
-  if (earlierLoading || earlierTurns) return;
-  earlierLoading = true;
-  fetch("/api/board/project/" + encodeURIComponent(RAY) + "/chat?earlier=1", { cache:"no-store" })
-    .then(response => response.ok ? response.json() : { turns: [] })
-    .catch(() => ({ turns: [] }))
-    .then(data => {
-      earlierTurns = data.turns || [];
-      if (earlierTurns.length && activeChatData && !TASK_BOARD) { chatSignature = ""; drawParallelChat(activeChatData); }
-    });
-}
-function earlierHtml(empty) {
-  if (!earlierTurns) { loadEarlier(); return ""; }
-  if (!earlierTurns.length) return "";
-  const open = earlierOpen ?? empty;
-  const when = at => { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleDateString([], { day:"numeric", month:"short" }) + " " + d.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }); };
-  return '<details class="earlier"' + (open ? " open" : "") + '><summary>Earlier conversation</summary>' + earlierTurns.map(turn =>
-    '<div class="ex">' + (turn.owner ? '<div class="turn owner"><div class="msg">' + chatMd(turn.owner) + '</div></div>' : "") +
-    '<div class="turn session"><div class="agent-turn-activity"><time datetime="' + esc(turn.at) + '">' + esc(when(turn.at)) + '</time></div>' +
-    '<div class="msg">' + chatMd(turn.answer) + '</div></div></div>').join("") + '</details>';
-}
 function agentEventHtml(turn) {
   if (turn.source === "task") {
     const lines = turn.text.split(String.fromCharCode(10));
@@ -432,31 +408,44 @@ parallelLog.onclick = e => {
     wireCopyReference("Message in " + RAY + " at " + plainTime(data.at));
   });
 };
-contextButton.onclick = () => {
+// Owner 6 Dec: Context shows the chat's context file, the exact Markdown sent with every new message, for the owner
+// to edit and save; the next turn uses the saved text. The last request as it was sent stays readable below.
+async function contextChatId() {
+  if (activeChat || TASK_BOARD || !selectedProject) return activeChat;
+  // A project without its agent chat yet: create it (no message is sent) so its context file exists.
+  await projectAction(deliveryUrl + "/" + selectedProject + "/enable", { attach:true });
+  await loadParallelChats();
+  return activeChat || parallelChats.find(chat => chat.projectId === selectedProject)?.id;
+}
+contextButton.onclick = async () => {
   if (!TASK_BOARD) agentMenu.hidePopover();
-  openChatInspection("Chat context", thisChatUrl(activeChat) + "/context", data => {
-    const history = data.history.map(m => (m.role === "user" ? "You" : "Chat") + ": " + m.content).join(String.fromCharCode(10,10));
-    const tools = data.toolList.map(tool => tool.name + " · " + tool.description).join(String.fromCharCode(10));
-    const raw = JSON.stringify(data.raw, null, 2);
-    pbody.innerHTML = '<div class="pcard trace"><h2>Chat context</h2><p class="trace-meta">' + esc(data.model + (data.harness === "lean" ? " · Lean harness" : "")) + '</p>' +
-      '<div class="watch-switcher" role="group" aria-label="Context display">' +
-      '<button type="button" data-context-mode="overview" aria-pressed="true">Overview</button>' +
-      '<button type="button" data-context-mode="raw" aria-pressed="false">Raw context</button></div>' +
-      '<div data-context-view="overview">' +
-      tracePayload("Instructions", data.system) + tracePayload("Tools (" + data.toolList.length + ")", tools) +
-      (data.memory ? tracePayload("Working memory", data.memory) : "") +
-      tracePayload("Conversation (" + data.history.length + " messages)", history || null, "The chat is empty.") + '</div>' +
-      '<div data-context-view="raw" hidden><p class="trace-meta">Current context assembled for the chat. Open a message timestamp to see that turn’s recorded requests.</p>' +
-      tracePayload("JSON", raw) + '<button class="trace-copy" type="button" data-copy-context>Copy JSON</button></div>' +
-      '</div>';
-    for (const button of pbody.querySelectorAll("[data-context-mode]")) button.onclick = () => {
-      for (const choice of pbody.querySelectorAll("[data-context-mode]")) choice.setAttribute("aria-pressed", String(choice === button));
-      for (const view of pbody.querySelectorAll("[data-context-view]")) view.hidden = view.dataset.contextView !== button.dataset.contextMode;
-    };
-    const copy = pbody.querySelector("[data-copy-context]");
-    copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(raw); copy.textContent = "Copied"; }
-      catch { copy.textContent = "Copy unavailable"; }
+  let id;
+  try { id = await contextChatId(); } catch (error) { contextButton.textContent = error.message; return; }
+  if (!id) return;
+  openChatInspection("Context", thisChatUrl(id) + "/context", data => {
+    const last = data.lastRequest;
+    const when = last ? new Date(last.at).toLocaleString([], { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }) : "";
+    pbody.innerHTML = '<div class="pcard trace"><h2>Context</h2><p class="trace-meta">' +
+      esc([data.model, data.turnRecords + (data.turnRecords === 1 ? " turn" : " turns"), Math.round(data.chars / 1000) + "k characters"].join(" · ")) + '</p>' +
+      '<form data-context-form><textarea name="context" aria-label="Context" spellcheck="false" maxlength="400000"' + (P?.editEnabled ? "" : " readonly") +
+      ' style="display:block;width:100%;box-sizing:border-box;min-height:52vh;resize:vertical;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;font:13px/1.5 ui-monospace,Consolas,monospace">' +
+      esc(data.context) + '</textarea>' +
+      (P?.editEnabled ? '<div class="compose-bar"><output class="mute" aria-live="polite"></output><button type="submit" disabled>Save</button></div>' : "") + '</form>' +
+      '<details><summary>' + (last ? "Last request as sent · " + esc(when) : "Next request") + '</summary>' +
+      tracePayload("JSON", last ? last.json : JSON.stringify(data.raw, null, 2)) + '</details></div>';
+    const form = pbody.querySelector("[data-context-form]");
+    const area = form.elements.context, save = form.querySelector("button"), out = form.querySelector("output");
+    if (!save) return;
+    let saved = area.value;
+    area.oninput = () => { save.disabled = area.value === saved; out.textContent = ""; };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      save.disabled = true; out.textContent = "Saving…";
+      try {
+        const result = await projectAction(thisChatUrl(id) + "/context", { text:area.value });
+        saved = area.value;
+        out.textContent = "Saved · the next message uses it (" + Math.round(result.chars / 1000) + "k characters)";
+      } catch (error) { save.disabled = false; out.textContent = error.message; }
     };
   });
 };
@@ -619,14 +608,6 @@ async function sendFirstProjectMessage(project, text, state) {
   void loadDeliveryBoard();
 }
 function projectAgentAction(e) {
-  const harness = e.target.closest("[data-chat-harness]");
-  if (harness && activeChatData) {
-    harness.disabled = true;
-    void projectAction(thisChatUrl(activeChat) + "/harness", { lean:activeChatData.harness !== "lean" })
-      .then(() => { agentMenu.hidePopover(); return loadParallelChat(); })
-      .catch(error => { harness.disabled = false; harness.textContent = error.message; });
-    return;
-  }
   const enable = e.target.closest("[data-enable-project-agent]");
   if (enable) {
     const project = deliveryData?.projects.find(item => item.id === activeChatData?.projectId);

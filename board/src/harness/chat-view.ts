@@ -227,22 +227,3 @@ export function harnessChat(raysRoot: string, ray: string, limit = 200) {
   return { ray, turns: shown, start: turns.length - shown.length, end: turns.length, total: turns.length, before: null,
     session: "harness", activity, usage, harness: true };
 }
-
-/** Owner 6 Dec: each project of a workspace now has its own agent chat, which starts empty, while the workspace's
- * earlier conversation (one agent for the whole workspace) stays on disk in turns.jsonl. The board shows it read-only:
- * only the turns that answered something (the owner's messages and the agent's replies), newest last, without tools. */
-export type EarlierTurn = { at: string; owner: string; answer: string };
-export function earlierConversation(raysRoot: string, ray: string, limit = 80): { turns: EarlierTurn[]; total: number } {
-  const f = turnsFile(raysRoot, ray);
-  if (!existsSync(f)) return { turns: [], total: 0 };
-  const out: EarlierTurn[] = [];
-  for (const line of readFileSync(f, "utf8").split(/\r?\n/)) {
-    if (!line || !line.includes('"answer"')) continue;
-    let t: any; try { t = JSON.parse(line); } catch { continue; }
-    if (t.error || t.reason === "error") continue;
-    const answer = stripFooter(t.answer);
-    if (!answer) continue;
-    out.push({ at: String(t.at ?? ""), owner: /^## From the owner/m.test(String(t.message ?? "")) ? splitMessage(t.message).text : "", answer });
-  }
-  return { turns: out.slice(-limit), total: out.length };
-}

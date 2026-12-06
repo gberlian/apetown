@@ -36,6 +36,12 @@ test("tools stay inside the project and its repos", async () => {
   assert.ok(((await call("edit_file", { path: "notes/a.txt", old: "hello", new: "bye" })).content).includes("edited"));
   assert.ok(((await call("read_file", { path: "notes/a.txt" })).content).includes("bye"));
   assert.match((await call("run", { command:"sleep 1", timeout_ms:100 })).content, /exit 124/);
+  // Owner 6 Dec: the model picks the timeout in seconds; the result gives the elapsed time and names a timeout as one.
+  const slow = await call("run", { command:"sleep 2", timeout_seconds:0.3 });
+  assert.equal(slow.isError, true);
+  assert.match(slow.content, /^exit 124 · timed out after \d+\.\d s: the command reached its 0\.3 s timeout/);
+  assert.match((await call("run", { command:"echo hi", timeout_seconds:30 })).content, /^exit 0 · \d+\.\d s\nhi/);
+  assert.match((await call("run", { command:"echo hi", timeout_seconds:3600 })).content, /timeout_seconds must be a positive number up to 1800/);
 });
 
 test("commands the harness runs do not inherit its jsx-ai settings", async () => {

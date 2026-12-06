@@ -113,7 +113,6 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
   // chat
   if (!harness || url.searchParams.get("legacy") === "1") return null;
   if (req.method === "GET") {
-    if (url.searchParams.has("earlier")) { const { earlierConversation } = await import("./harness/chat-view.ts"); return json(earlierConversation(root, ray)); }
     const { harnessChat } = await import("./harness/chat-view.ts");
     const { withDecisions } = await import("./chat-decisions.ts");
     return json(withDecisions(harnessChat(root, ray), decisions?.list([ray]) ?? []));

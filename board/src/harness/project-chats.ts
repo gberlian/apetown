@@ -9,23 +9,26 @@ import { CLAUDE_DEFAULT, CODEX_DEFAULT, readConfig } from "./provider.ts";
 import { spawnAsync } from "./tasks.ts";
 import { turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
+import { appendTurnRecord, contextHistory, parseContextFile, replaceContextSection, compactTurnRecords, extract } from "jsx-ai";
+import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Card = { project: string; result: string; title: string; acceptance?: string };
 export type ProjectChat = {
   id: string; title: string; createdAt: string; branch: string; base: string; card?: Card; model?: string;
-  projectId?: string; paused?: boolean; started?: boolean; watch?: AgentWatch; harness?: "lean";
+  projectId?: string; paused?: boolean; started?: boolean; watch?: AgentWatch;
+  /** Older chats saved a "lean" harness choice; every chat now uses the context file, so it is ignored. */
+  harness?: "lean";
 };
 type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; endedAt?: string; source?: "task" | "document" | "decision"; project?: string };
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
   ms?: number; usage?: TurnRecord["usage"];
-  harness?: ProjectChat["harness"];
   toolExecution?: "inside-codex-turn" | "after-runtime-response";
   steps: { index: number; ms?: number; responseText?: string; capture: RuntimeCapture }[];
 };
 export type ChatEvent =
   | { kind: "start"; id: string; at?: string; name: string; input: unknown; step?: number; title?: string }
-  | { kind: "end"; id: string; at?: string; durationMs?: number; output: string; failed: boolean };
+  | { kind: "end"; id: string; at?: string; durationMs?: number; output: string; failed: boolean; /** full output length */ size?: number };
 
 export class ChatError extends Error {
   readonly status: number;
@@ -55,7 +58,6 @@ export const checkoutPath = (root: string, ray: string, id: string) => path.join
 const turnFile = (dir: string, id: string) => path.join(dir, "turns", id + ".json");
 const eventFile = (dir: string, id: string) => path.join(dir, "turns", id + ".jsonl");
 const traceFile = (dir: string, id: string) => path.join(dir, "turns", id + ".trace.json");
-const memoryFile = (root: string, ray: string, id: string) => path.join(directory(root, ray, id), "working-memory.json");
 function read<T>(file: string): T | undefined {
   try { return JSON.parse(readFileSync(file, "utf8")); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -162,25 +164,65 @@ export function updateProjectChatModel(root: string, ray: string, id: string, mo
   return { model };
 }
 
-export function setProjectChatHarness(root: string, ray: string, id: string, lean: boolean) {
+/** The workspace's old one-agent conversation, folded into each chat's first context file (owner 6 Dec). */
+export const oldConversationFile = (root: string, ray: string) => path.join(root, ray, ".board", "harness", "turns.jsonl");
+
+function chatTurnRecords(dir: string) {
+  return getTurns(dir).filter(turn => !busy(turn)).map(turn => storedTurnRecord(turn, readEvents(dir, turn.id), read<ChatTrace>(traceFile(dir, turn.id))));
+}
+
+/** The chat's context file: the one Markdown document the model sees with each new message. Written from the chat's
+ * stored turns (and the workspace's old conversation) the first time it is read. */
+export function readChatContext(root: string, ray: string, id: string) {
   const chat = getProjectChat(root, ray, id);
-  if (!projectChatWatch(chat)) throw new ChatError("Lean harness is available on project and watching chats.");
   const dir = directory(root, ray, id);
-  if (getTurns(dir).some(busy)) throw new ChatError("Wait for the current reply before changing the harness.", 409);
-  chat.harness = lean ? "lean" : undefined;
-  save(path.join(dir, "chat.json"), chat);
-  return { harness:chat.harness ?? "standard" };
+  return ensureChatContext(dir, () => seedFromChat(dir, chat, chatTurnRecords(dir), oldConversation(oldConversationFile(root, ray))));
+}
+
+export function saveChatContext(root: string, ray: string, id: string, value: unknown) {
+  getProjectChat(root, ray, id);
+  if (typeof value !== "string" || value.includes("\0")) throw new ChatError("Send the context as text.");
+  if (value.length > CONTEXT_MAX_CHARS) throw new ChatError("Keep the context under " + CONTEXT_MAX_CHARS.toLocaleString("en") + " characters.");
+  const text = value.replace(/\r\n/g, "\n").trimEnd() + "\n";
+  writeContext(directory(root, ray, id), text);
+  return { chars: text.length };
 }
 
 export function readChatMemory(root: string, ray: string, id: string) {
-  return read<{ text: string }>(memoryFile(root, ray, id))?.text ?? "";
+  return parseContextFile(readChatContext(root, ray, id)).memory;
 }
 
 export function writeChatMemory(root: string, ray: string, id: string, value: unknown) {
   if (typeof value !== "string" || value.length > 12000 || value.includes("\0")) throw new ChatError("Write up to 12,000 characters of memory.");
   const text = value.trim();
-  save(memoryFile(root, ray, id), { text });
+  writeContext(directory(root, ray, id), replaceContextSection(readChatContext(root, ray, id), "memory", text));
   return text;
+}
+
+/** checkpoint: the agent rewrites its working memory and compacts older turn records of its own context file. */
+export function checkpointChatContext(root: string, ray: string, id: string, args: Record<string, unknown>) {
+  let text = readChatContext(root, ray, id);
+  const done: string[] = [];
+  if (args.memory !== undefined) {
+    const memory = writeChatMemory(root, ray, id, args.memory);
+    text = readChatContext(root, ray, id);
+    done.push("working memory saved (" + memory.length + " characters)");
+  }
+  if (args.keep_recent_turns !== undefined) {
+    const keep = Number(args.keep_recent_turns);
+    if (!Number.isInteger(keep) || keep < 0 || keep > 200) throw new ChatError("keep_recent_turns must be a whole number from 0 to 200.");
+    const summary = typeof args.turns_summary === "string" ? args.turns_summary.slice(0, 12000) : undefined;
+    const before = parseContextFile(text).turns.length;
+    text = compactTurnRecords(text, { keep, summary });
+    done.push((before - parseContextFile(text).turns.length) + " older turn records moved into Earlier");
+  }
+  if (typeof args.earlier === "string") {
+    if (args.earlier.length > 12000) throw new ChatError("Write up to 12,000 characters for Earlier.");
+    text = replaceContextSection(text, "earlier", args.earlier);
+    done.push("Earlier rewritten");
+  }
+  writeContext(directory(root, ray, id), text);
+  return { text, summary: (done.length ? done.join("; ") : "nothing changed") + ". Context file: " + text.length + " characters, " + parseContextFile(text).turns.length + " turn records." };
 }
 
 const enabling = new Map<string, Promise<ProjectChat>>();
@@ -230,10 +272,11 @@ export function resetDeliveryChat(root: string, ray: string, id: string) {
   if (!chat.projectId && !chat.watch) throw new ChatError("This chat has no project agent.", 404);
   const dir = directory(root, ray, id);
   if (getTurns(dir).some(busy)) throw new ChatError("Wait for the current reply before resetting the chat.", 409);
-  const turns = path.join(dir, "turns");
-  if (entries(turns).length) renameSync(turns, path.join(dir, "history-" + randomUUID()));
+  const turns = path.join(dir, "turns"), history = path.join(dir, "history-" + randomUUID());
+  if (entries(turns).length) renameSync(turns, history);
   mkdirSync(turns, { recursive: true });
-  rmSync(memoryFile(root, ray, id), { force:true });
+  if (existsSync(contextPath(dir))) { mkdirSync(history, { recursive: true }); renameSync(contextPath(dir), path.join(history, "context.md")); }
+  writeContext(dir, renderFresh(chat));
   return { ok: true };
 }
 export function pauseWatcher(root: string, ray: string, id: string, paused: boolean) {
@@ -308,26 +351,28 @@ export async function projectChatView(root: string, ray: string, id: string) {
   };
 }
 
-function turnHistory(turns: Turn[]) {
-  return turns.flatMap(t => [
-    { role: "user" as const, content: t.text },
-    ...(t.answer ? [{ role: "assistant" as const, content: t.answer }] : []),
-  ]);
-}
+const renderFresh = (chat: ProjectChat) => buildChatContext({ brief: chatBrief(chat), own: [] });
 
+/** The Context view: the exact context file, the fixed system text and tools, and the last request as it was sent. */
 export async function projectChatContext(root: string, ray: string, id: string) {
   const chat = getProjectChat(root, ray, id);
   const cfg = chatConfig(root, ray, chat);
   const { projectChatPrompt, projectChatRequest } = await import("./project-chat-prompt.ts");
-  const { extract } = await import("jsx-ai");
   const project = projectChatActiveProject(chat);
   const checkout = project ? projectAgentCheckout(root, ray, chat, project) : checkoutPath(root, ray, id);
   const { system, toolList, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, project);
-  const turns = getTurns(directory(root, ray, id));
-  const history = turnHistory(turns);
-  const memory = chat.harness === "lean" ? readChatMemory(root, ray, id) : "";
-  const raw = { model:cfg.model, ...extract(projectChatRequest(system, tools, history, memory)) };
-  return { model:cfg.model, harness:chat.harness, system, toolList, history, memory, raw, busy:busy(turns.at(-1)) };
+  const dir = directory(root, ray, id);
+  const turns = getTurns(dir);
+  const context = readChatContext(root, ray, id);
+  let lastRequest: { at: string; json: string } | null = null;
+  for (const turn of [...turns].reverse()) {
+    const steps = read<ChatTrace>(traceFile(dir, turn.id))?.steps ?? [];
+    const json = steps.map(step => step.capture.request).filter(Boolean).at(-1);
+    if (json) { lastRequest = { at: turn.at, json }; break; }
+  }
+  const next = { model:cfg.model, ...extract(projectChatRequest(system, tools, context, "(your next message)")) };
+  return { model:cfg.model, system, toolList, context, chars:context.length, turnRecords:parseContextFile(context).turns.length,
+    raw:next, lastRequest, busy:busy(turns.at(-1)) };
 }
 
 export function projectChatTurnDetails(root: string, ray: string, id: string, turnId: string) {
@@ -354,7 +399,7 @@ export function projectChatTurnDetails(root: string, ray: string, id: string, tu
   const details = turnDetails({ at: turn.at, model: trace?.model ?? turn.model ?? "", provider: trace?.provider ?? "", auth: trace?.auth,
     ms: trace?.ms, usage: trace?.usage, message: turn.text, answer: turn.answer ?? "", error: turn.error,
     steps: recorded.map(step => ({ ...step, ms: step.ms ?? 0 })) }, recorded.map(step => step.capture));
-  return { ...details, harness:trace?.harness, toolExecution:trace?.toolExecution, busy:busy(turn) };
+  return { ...details, toolExecution:trace?.toolExecution, busy:busy(turn) };
 }
 
 /** scripts/verify-chat.ts sends a probe through the real page ("verify-chat probe <time> <6 hex>"). It travels the
@@ -398,7 +443,8 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
 
 export async function runProjectChatTurn(
   root: string, ray: string, id: string, turnId: string,
-  reply: (input: { history: ReturnType<typeof turnHistory>; model?: string; project?: string; record: (event: ChatEvent) => void; recordTrace: (trace: ChatTrace) => void }) => Promise<string>,
+  reply: (input: { context: string; message: string; heading: string; history: ReturnType<typeof contextHistory>; model?: string; project?: string;
+    record: (event: ChatEvent) => void; recordTrace: (trace: ChatTrace) => void }) => Promise<string>,
 ) {
   const dir = directory(root, ray, id), file = turnFile(dir, turnId);
   let turn = read<Turn>(file);
@@ -408,13 +454,35 @@ export async function runProjectChatTurn(
     turn = read<Turn>(file);
   }
   if (turn?.pid !== process.pid || !busy(turn)) return;
-  const history = turnHistory(getTurns(dir));
+  const context = readChatContext(root, ray, id), heading = messageHeading(turn.source);
+  let traced: ChatTrace | undefined;
   try {
-    const answer = await reply({ history, model: turn.model, project: turn.project,
+    const answer = await reply({ context, message: turn.text, heading, history: contextHistory(context, turn.text, heading), model: turn.model, project: turn.project,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
-      recordTrace: trace => save(traceFile(dir, turnId), trace) });
-    save(file, { ...turn, answer, endedAt: new Date().toISOString() });
+      recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); } });
+    turn = { ...turn, answer, endedAt: new Date().toISOString() };
   } catch (error) {
-    save(file, { ...turn, error: (error as Error).message || "The chat ended before it replied.", endedAt: new Date().toISOString() });
+    turn = { ...turn, error: (error as Error).message || "The chat ended before it replied.", endedAt: new Date().toISOString() };
   }
+  // Fold the finished turn into the context file before the board sees it finished, so the next turn reads it.
+  try { foldChatTurn(dir, turn, readEvents(dir, turnId), traced ?? read<ChatTrace>(traceFile(dir, turnId))); }
+  catch (error) { console.error("Could not fold the turn into the context file:", error); }
+  save(file, turn);
 }
+
+/** Appends a finished turn's record to the context file (re-read now: the agent or the owner may have edited it). */
+export function foldChatTurn(dir: string, turn: StoredTurn, events: ChatEvent[], trace?: ChatTrace) {
+  const current = existsSync(contextPath(dir)) ? readFileSync(contextPath(dir), "utf8") : "";
+  writeContext(dir, autoCompact(appendTurnRecord(current, storedTurnRecord(turn, events, trace))));
+}
+
+/** A project's agent chat carries the project's current title (the board can rename or replace projects). */
+export function syncProjectChatTitle(root: string, ray: string, id: string, title: string) {
+  const chat = getProjectChat(root, ray, id);
+  if (!title || chat.title === title) return false;
+  save(path.join(directory(root, ray, id), "chat.json"), { ...chat, title });
+  return true;
+}
+
+/** The chat folder, for tools that back up or migrate its files. */
+export const projectChatFolder = directory;

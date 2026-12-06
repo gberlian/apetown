@@ -205,11 +205,11 @@ export function HarnessTools() {
         <param name="name" type="string" required>Skill name</param>
         <param name="file" type="string">A file of the skill, as listed (default SKILL.md)</param>
       </tool>
-      <tool name="run" description="Run bash from the selected checkout or an allowed directory. Returns the exit code and output tail.">
+      <tool name="run" description="Run bash from the selected checkout or an allowed directory. Returns the exit code, the elapsed time and the output tail.">
         <param name="description" type="string" required>{DESCRIBE}</param>
         <param name="command" type="string" required>The command line</param>
         <param name="cwd" type="string">Working folder (default: the project folder)</param>
-        <param name="timeout_ms" type="number">Command timeout in milliseconds. Defaults to 120000, with a maximum of 600000 and the enclosing turn deadline.</param>
+        <param name="timeout_seconds" type="number">Seconds to wait before stopping the command. You choose it: 120 by default, up to 1800 (30 minutes) for builds, installs or long tests. The result reports the elapsed time and says plainly when the limit stopped the command.</param>
       </tool>
     </>
   );

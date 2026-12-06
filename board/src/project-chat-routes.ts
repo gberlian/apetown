@@ -1,13 +1,13 @@
 import { validName } from "./projects.ts";
 import { randomUUID } from "node:crypto";
-import { ChatError, createProjectChat, listProjectChats, pauseWatcher, projectChatContext, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, setProjectChatHarness, updateProjectChatModel } from "./harness/project-chats.ts";
+import { ChatError, createProjectChat, listProjectChats, pauseWatcher, projectChatContext, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, updateProjectChatModel } from "./harness/project-chats.ts";
 import { projectModelOptions } from "./harness-routes.ts";
 import { readConfig } from "./harness/provider.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
 import { yieldToOwner } from "./turn-checks.ts";
 import { agentChoices, collectAgentEvents, validateAgentWatch } from "./agent-watch.ts";
 
-export const PROJECT_CHAT_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chats(?:\/([a-z0-9-]+)(?:\/(context|model|turns|reset|pause|harness)(?:\/([a-z0-9-]+))?)?)?$/;
+export const PROJECT_CHAT_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chats(?:\/([a-z0-9-]+)(?:\/(context|model|turns|reset|pause)(?:\/([a-z0-9-]+))?)?)?$/;
 
 export async function handleProjectChats(req: Request, root: string, names: string[], trusted: boolean) {
   const [, ray, id, section, turnId] = PROJECT_CHAT_ROUTE.exec(new URL(req.url).pathname)!;
@@ -24,7 +24,12 @@ export async function handleProjectChats(req: Request, root: string, names: stri
       if (!section) return Response.json(await projectChatView(root, ray, id));
       throw new ChatError("Not found.", 404);
     }
-    if (id && section === "context" && !turnId) return Response.json(await projectChatContext(root, ray, id));
+    if (id && section === "context" && !turnId) {
+      // POST {} reads the Context view; POST { text } saves the owner's edit of the context file.
+      const input = await req.json().catch(() => ({}));
+      if (input && typeof input === "object" && typeof input.text === "string") return Response.json(saveChatContext(root, ray, id, input.text));
+      return Response.json(await projectChatContext(root, ray, id));
+    }
     if (id && section === "turns" && turnId) return Response.json(projectChatTurnDetails(root, ray, id, turnId));
     if (id && section === "reset" && !turnId) return Response.json(resetDeliveryChat(root, ray, id));
     const input = await req.json().catch(() => null);
@@ -34,7 +39,6 @@ export async function handleProjectChats(req: Request, root: string, names: stri
       if (typeof input.text === "string" && !/^verify-chat probe \S+ [0-9a-f]{6}$/.test(input.text.trim())) await yieldToOwner(root, ray, id);
       return Response.json(queueProjectChat(root, ray, id, { id: input.id, text: input.text }), { status: 202 });
     }
-    if (id && section === "harness" && !turnId && typeof input.lean === "boolean") return Response.json(setProjectChatHarness(root, ray, id, input.lean));
     if (id && section === "pause" && !turnId && typeof input.paused === "boolean") return Response.json(pauseWatcher(root, ray, id, input.paused));
     if (section && (section !== "model" || !id || turnId)) throw new ChatError("Not found.", 404);
     if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
