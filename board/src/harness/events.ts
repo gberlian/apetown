@@ -18,7 +18,6 @@ type Seen = {
   onboarding?: { ids: string[]; mission: string; researchAsked?: boolean };
   lastProposalDay?: string;
   cards?: Record<string, string>;
-  wakeGate?: WakeGateState;
 };
 
 const COL: Record<string, string> = { " ": "planned", "~": "running", x: "done" };
