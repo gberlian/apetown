@@ -52,7 +52,10 @@ test("manual projects keep their expectations and delivered snapshots when the p
     resetDeliveryChat(root, ray, id);
     const context = await projectChatContext(root, ray, id);
     expect(context.turnRecords).toBe(0);
-    expect(context.context).toStartWith("Workspace: demo · Project: Club guide (ID " + id + ")\n\n# Brief\n\nChat: Club guide");
+    // Owner 7 Dec: the second line names the repository, branch and folder the agent works in.
+    expect(context.context).toStartWith("Workspace: demo · Project: Club guide (ID " + id + ")\nRepository: ");
+    expect(context.context).toContain(" · Branch: apetown-chat/" + id + " · Checkout: ");
+    expect(context.context).toContain("\n\n# Brief\n\nChat: Club guide");
     expect(context.system).toContain(deliveryContext(root, ray, id));
     expect(context.raw.system).toBe(context.system);
     expect(context.raw.tools.find(tool => tool.name === "task_info")?.parameters.required).toContain("project");

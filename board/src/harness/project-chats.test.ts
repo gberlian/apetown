@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleProjectChats } from "../project-chat-routes.ts";
-import { checkoutPath, createProjectChat, listProjectChats, projectChatView } from "./project-chats.ts";
+import { checkoutOfRepository, checkoutPath, contextHeader, createProjectChat, getProjectChat, listProjectChats, prepareProjectCheckout, projectChatView } from "./project-chats.ts";
 import { projectChatTools } from "./project-chat-agent.tsx";
 import { projectChatPrompt } from "./project-chat-prompt.ts";
 
@@ -63,6 +63,60 @@ test("parallel chats branch from the same commit, retain their own edits, and st
     expect(privateWrite.isError).toBeUndefined();
     expect(readFileSync(path.join(checkout, "notes.md"), "utf8")).toBe("Audio guide draft");
     expect(() => readFileSync(path.join(workspace, "notes.md"))).toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a numbered project's agent works in the project's own repository and follows it when it changes (7 Dec)", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "apetown-project-repo-"));
+  const workspace = path.join(root, "museum");
+  const git = (dir: string, ...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe" }).toString().trim();
+  const repo = (dir: string, file: string) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, file), file);
+    git(dir, "init", "-q"); git(dir, "config", "user.name", "T"); git(dir, "config", "user.email", "t@localhost");
+    git(dir, "add", "."); git(dir, "commit", "-qm", "start");
+  };
+  try {
+    mkdirSync(path.join(workspace, ".board"), { recursive: true });
+    writeFileSync(path.join(workspace, ".board", "harness.json"), JSON.stringify({ provider: "codex", auth: "oauth" }));
+    repo(workspace, "GOALS.md");
+    const site = path.join(root, "site"), other = path.join(root, "other");
+    repo(site, "site.html"); repo(other, "other.html");
+    // An existing chat for project 5 whose checkout was made from the workspace repository (the 7 Dec bug).
+    const made = await createProjectChat(root, "museum", { title: "Site" });
+    const file = path.join(root, "museum", ".board", "harness", "chats", made.id, "chat.json");
+    const chat = { ...made, projectId: "5" };
+    writeFileSync(file, JSON.stringify(chat));
+    const checkout = checkoutPath(root, "museum", made.id);
+    const kept = path.join(root, "kept");
+    mkdirSync(kept); writeFileSync(path.join(kept, "x"), "x");
+    symlinkSync(kept, path.join(checkout, "node_modules"), "junction");
+    writeFileSync(path.join(checkout, "draft.md"), "unsaved");
+    writeFileSync(path.join(workspace, ".board", "project-repos.json"), JSON.stringify({ "5": site }));
+
+    expect(await prepareProjectCheckout(root, "museum", chat, "5")).toBe(checkout);
+    expect(checkoutOfRepository(checkout, site)).toBe(true);
+    expect(existsSync(path.join(checkout, "site.html"))).toBe(true);
+    expect(git(checkout, "branch", "--show-current")).toBe(chat.branch);
+    const aside = readdirSync(path.dirname(checkout)).find(name => name.startsWith("checkout-old-"))!;
+    expect(readFileSync(path.join(path.dirname(checkout), aside, "draft.md"), "utf8")).toBe("unsaved");
+    expect(checkoutOfRepository(path.join(path.dirname(checkout), aside), workspace)).toBe(true);
+    expect(readFileSync(path.join(kept, "x"), "utf8")).toBe("x");
+    const header = contextHeader(root, "museum", getProjectChat(root, "museum", made.id));
+    expect(header).toContain("Repository: " + site.replaceAll(path.sep, "/") + " · Branch: " + chat.branch);
+    expect(getProjectChat(root, "museum", made.id).base).toBe(git(site, "rev-parse", "HEAD"));
+
+    // The project's repository changes: the next turn's checkout comes from the new one, no restart.
+    writeFileSync(path.join(workspace, ".board", "project-repos.json"), JSON.stringify({ "5": other }));
+    await prepareProjectCheckout(root, "museum", chat, "5");
+    expect(checkoutOfRepository(checkout, other)).toBe(true);
+    expect(existsSync(path.join(checkout, "other.html"))).toBe(true);
+    // Unchanged repository: the same checkout is kept.
+    writeFileSync(path.join(checkout, "work.md"), "mine");
+    await prepareProjectCheckout(root, "museum", chat, "5");
+    expect(readFileSync(path.join(checkout, "work.md"), "utf8")).toBe("mine");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -14,7 +14,7 @@ import { cardCheckId, parseCheckDeclaration, type CheckService, type CheckSpec }
 import { projectCodeRepository } from "./delivery-projects.ts";
 import { readRayGoals } from "./goals.ts";
 import { atomicWrite } from "./harness/tasks.ts";
-import { CHAT_ID, checkoutPath, getProjectChat, listProjectChats, projectChatActiveProject, projectChatWatch } from "./harness/project-chats.ts";
+import { CHAT_ID, getProjectChat, listProjectChats, prepareProjectCheckout, projectAgentCheckout, projectChatActiveProject, projectChatWatch } from "./harness/project-chats.ts";
 import { projectNames } from "./projects.ts";
 import { parseRpm } from "./rpm.ts";
 
@@ -135,7 +135,9 @@ export function startTurnChecks(root: string, checks: CheckService, intervalMs =
   const handle = async (ray: string, id: string, turn: Turn, prev: TurnCheckState) => {
     const chat = getProjectChat(root, ray, id), project = projectChatActiveProject(chat);
     if (!project || chat.paused) { writeState(root, ray, id, { ...prev, checked: turn.id }); return; }
-    const requirements = projectRequirements(root, ray, project, checks, { id, checkout: checkoutPath(root, ray, id) });
+    // The checks run in the agent's own checkout of the project's repository (made or re-made here when it changed).
+    const checkout = await prepareProjectCheckout(root, ray, chat, project).catch(() => projectAgentCheckout(root, ray, chat, project));
+    const requirements = projectRequirements(root, ray, project, checks, { id, checkout });
     writeState(root, ray, id, recordOutcomes(prev, turn.id, await runRequirements(requirements)));
   };
   const tick = () => {

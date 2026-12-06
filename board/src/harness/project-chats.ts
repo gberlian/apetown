@@ -78,20 +78,76 @@ async function git(dir: string, args: string[]) {
   return r.stdout.trim();
 }
 
+/** The repository a project's agent works in: the project's own (a delivery project's repository, or a numbered
+ * project's entry in .board/project-repos.json), else the workspace. Any project ID, numbered or not (7 Dec: project 5's
+ * agent got a checkout of the workspace while its repository was C:/Code/arpe-site). */
+export function projectAgentRepository(root: string, ray: string, project: string) {
+  return projectCodeRepository(root, ray, project);
+}
+
 export function projectAgentCheckout(root: string, ray: string, chat: ProjectChat, project: string) {
-  return CHAT_ID.test(project) && projectCodeRepository(root, ray, project) && chat.projectId !== project
+  return projectAgentRepository(root, ray, project) && chat.projectId !== project
     ? path.join(directory(root, ray, chat.id), "projects", project) : checkoutPath(root, ray, chat.id);
 }
 
+export const projectAgentBranch = (chat: ProjectChat, project?: string) =>
+  !project || chat.projectId === project ? chat.branch : chat.branch + "-" + project;
+
+/** The shared Git folder (.git of the main working tree) behind a working tree, read from files: a worktree's .git file
+ * points at <repo>/.git/worktrees/<name>, whose commondir names the shared folder. */
+export function gitCommonDir(dir: string): string | undefined {
+  try {
+    const dotGit = path.join(dir, ".git");
+    if (statSync(dotGit).isDirectory()) return realpathSync.native(dotGit);
+    const gitdir = path.resolve(dir, /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"))![1]!.trim());
+    let common = gitdir;
+    try { common = path.resolve(gitdir, readFileSync(path.join(gitdir, "commondir"), "utf8").trim()); } catch {}
+    return realpathSync.native(common);
+  } catch { return undefined; }
+}
+
+/** Whether a checkout belongs to a repository (the same shared Git folder). */
+export function checkoutOfRepository(checkout: string, repo: string) {
+  const a = gitCommonDir(checkout), b = gitCommonDir(repo);
+  const norm = (p: string) => process.platform === "win32" ? p.toLowerCase() : p;
+  return !!a && !!b && norm(a) === norm(b);
+}
+
+/** Moves a checkout aside by renaming it; it stays a working tree of its old repository with its branch and uncommitted
+ * edits. Never `git worktree remove --force`, which follows junctions such as node_modules (23 Nov: it wiped the live proxy). */
+export async function setCheckoutAside(checkout: string) {
+  const backup = checkout + "-old-" + new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "");
+  const common = gitCommonDir(checkout);
+  const main = common && path.basename(common) === ".git" ? path.dirname(common) : undefined;
+  if (main && !samePath(main, checkout)) {
+    try { await git(main, ["worktree", "move", checkout, backup]); return backup; } catch {}
+  }
+  renameSync(checkout, backup);
+  if (main && !samePath(main, backup)) await git(main, ["worktree", "repair", backup]).catch(() => {});
+  return backup;
+}
+
 export async function prepareProjectCheckout(root: string, ray: string, chat: ProjectChat, project: string) {
-  const repo = CHAT_ID.test(project) ? projectCodeRepository(root, ray, project) : undefined;
+  const repo = projectAgentRepository(root, ray, project);
   const checkout = projectAgentCheckout(root, ray, chat, project);
-  if (!repo) return checkout;
+  // A delivery project made before repositories were provisioned works in the chat's own checkout.
+  if (!repo || existsSync(checkout) && samePath(repo, checkout)) return checkout;
   const head = await git(repo, ["rev-parse", "HEAD"]);
+  if (existsSync(checkout) && !checkoutOfRepository(checkout, repo)) {
+    // The project's repository changed, or the checkout was made from the workspace (7 Dec): set the old checkout aside
+    // and make a new one from the project's repository before this turn, with no restart.
+    await setCheckoutAside(checkout);
+  }
   if (!existsSync(path.join(checkout, ".git"))) {
     mkdirSync(path.dirname(checkout), { recursive: true });
-    const branch = chat.projectId === project ? chat.branch : chat.branch + "-" + project;
-    await git(repo, ["worktree", "add", "-b", branch, checkout, head]);
+    const branch = projectAgentBranch(chat, project);
+    const exists = await git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch]).then(() => true, () => false);
+    await git(repo, exists ? ["worktree", "add", checkout, branch] : ["worktree", "add", "-b", branch, checkout, head]);
+    if (chat.projectId === project) {
+      // The chat's Review changes compares against this repository now.
+      const file = path.join(directory(root, ray, chat.id), "chat.json"), saved = read<ProjectChat>(file);
+      if (saved) save(file, { ...saved, base: exists ? await git(checkout, ["rev-parse", "HEAD"]) : head });
+    }
   } else if (!(await git(checkout, ["status", "--porcelain"]))) {
     // The chat may already have its own commits. Keep them when it needs to rebase.
     await git(checkout, ["merge", "--ff-only", head]).catch(() => {});
@@ -119,6 +175,8 @@ export function samePath(a: string, b: string): boolean {
 export async function createProjectChat(root: string, ray: string, body: { title?: unknown; result?: unknown; index?: unknown; model?: string; watch?: AgentWatch }, project?: DeliveryProject) {
   if (!readConfig(root, ray)) throw new ChatError("Connect an AI account for this workspace first.", 409);
   const source = project && projectRepository(root, ray, project.id) || path.join(root, ray);
+  // The agent's checkout comes from the project's own repository (numbered projects map theirs in project-repos.json).
+  const repository = project && projectAgentRepository(root, ray, project.id) || source;
   let card: Card | undefined;
   if (body.result !== undefined || body.index !== undefined) {
     const rpm = parseRpm(readFileSync(path.join(source, "GOALS.md"), "utf8"), ray);
@@ -129,11 +187,11 @@ export async function createProjectChat(root: string, ray: string, body: { title
   }
   const title = project?.title ?? (typeof body.title === "string" ? body.title.trim() : card?.title || "");
   if (!title || title.length > 160) throw new ChatError("Enter a chat name of up to 160 characters.");
-  const top = await git(source, ["rev-parse", "--show-toplevel"]).catch(() => "");
-  if (!top || !samePath(top, source)) {
+  const top = await git(repository, ["rev-parse", "--show-toplevel"]).catch(() => "");
+  if (!top || !samePath(top, repository)) {
     throw new ChatError("Agent chats need a Git repository in this workspace.", 409);
   }
-  const base = await git(source, ["rev-parse", "--verify", "HEAD"]).catch(() => {
+  const base = await git(repository, ["rev-parse", "--verify", "HEAD"]).catch(() => {
     throw new ChatError("Make the first Git commit in this workspace before starting an agent chat.", 409);
   });
   const id = project && CHAT_ID.test(project.id) ? project.id : randomUUID(), branch = "apetown-chat/" + id;
@@ -142,13 +200,14 @@ export async function createProjectChat(root: string, ray: string, body: { title
   try {
     try { writeFileSync(path.join(chatRoot(root, ray), ".gitignore"), "*\n", { flag: "wx" }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
-    await git(source, ["worktree", "add", "-b", branch, checkout, base]);
+    await git(repository, ["worktree", "add", "-b", branch, checkout, base]);
     const chat: ProjectChat = { id, title, createdAt: new Date().toISOString(), branch, base, card, model: body.model, projectId: project?.id, watch: body.watch };
     save(path.join(dir, "chat.json"), chat);
     return chat;
   } catch (error) {
-    await git(source, ["worktree", "remove", "--force", checkout]).catch(() => {});
-    await git(source, ["branch", "-D", branch]).catch(() => {});
+    // The checkout was just made and is clean: a plain remove, never --force (junctions).
+    await git(repository, ["worktree", "remove", checkout]).catch(() => {});
+    await git(repository, ["branch", "-D", branch]).catch(() => {});
     rmSync(dir, { recursive: true, force: true });
     throw error;
   }
@@ -190,7 +249,13 @@ export function contextHeader(root: string, ray: string, chat: ProjectChat) {
   const id = projectChatActiveProject(chat);
   let project = "";
   if (id) { try { const p = getBoardProject(root, ray, id); project = "Project: " + p.title + " (ID " + p.id + ")"; } catch {} }
-  return ["Workspace: " + ray, project || "Chat: " + chat.title].join(" · ");
+  // Owner 7 Dec: the header also names the repository, branch and folder the agent works in.
+  const repo = id ? projectAgentRepository(root, ray, id) : undefined;
+  const slash = (p: string) => p.replace(/\\/g, "/");
+  const where = id && repo ? ["Repository: " + slash(repo), "Branch: " + projectAgentBranch(chat, id),
+    "Checkout: " + slash(projectAgentCheckout(root, ray, chat, id))] : [];
+  const first = ["Workspace: " + ray, project || "Chat: " + chat.title].join(" · ");
+  return where.length ? first + "\n" + where.join(" · ") : first;
 }
 
 export function saveChatContext(root: string, ray: string, id: string, value: unknown) {

@@ -1,4 +1,4 @@
-import { projectChatWatch, type ProjectChat } from "./project-chats.ts";
+import { projectAgentBranch, projectAgentRepository, projectChatWatch, type ProjectChat } from "./project-chats.ts";
 import { contextPrompt, type CallOptions, type ExtractedMessage, type FragmentNode, type ToolNode } from "jsx-ai";
 import { jsx } from "jsx-ai/jsx-runtime";
 import { callOptions, CLAUDE_CODE_LINE, type HarnessConfig } from "./provider.ts";
@@ -37,6 +37,10 @@ export const boardStatusTool = () => jsx("tool", {
   children:[jsx("param", { name:"project", type:"string", children:"Project ID (default: the active project)." })],
 }) as ToolNode;
 
+/** Owner 7 Dec: a turn called tools one at a time where they could run together. Calls sent in one response run in
+ * parallel (scheduleTools in project-chat-agent.tsx: reads together, writes in order). */
+export const BATCH_LINE = "Work in few steps. Each response that calls tools sends every call that does not need another call's result, all at once: read several files, list folders, check git status and log, and read the board in one response, not one per step. Calls sent together run in parallel. Join shell commands that must run in order into one run call (cmd1 && cmd2). Wait for a result only when the next call needs it.";
+
 export const CONTEXT_LINE = "Your context file comes first in the user message: the workspace and project you work in, the owner's brief, your working memory, a summary of earlier turns, and a record of each previous turn with its tools, durations, output sizes and tokens. The new message follows it. Use checkpoint to rewrite your working memory or compact old turn records; the rewritten file is sent from your next turn. A runtime meter after tool results reports this turn's usage. The run tool takes timeout_seconds (up to 1800) for long commands.";
 
 export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, selected?: string) {
@@ -53,7 +57,8 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
     const system = [
       cfg.provider === "claude" ? CLAUDE_CODE_LINE : "",
       "You are an independent Apetown agent. Work according to the owner's brief and role in your context file. This chat may receive board task or document events, and other agents may receive the same events.",
-      "Use bash (run) for files and commands in your own checkout, choosing a timeout for long commands. When the owner asks about the inbox, cards, checks or decisions, they mean the Apetown board: read it with board_status, not files in the checkout. Send independent tool calls together.",
+      "Use bash (run) for files and commands in your own checkout, choosing a timeout for long commands. When the owner asks about the inbox, cards, checks or decisions, they mean the Apetown board: read it with board_status, not files in the checkout.",
+      BATCH_LINE,
       "Each new project has its own Git repository. If work targets a different project than the active one, call project_checkout before using file or command tools. After switching, use the returned checkout as your working directory.",
       "The live project requirements below are authoritative. For a failing requirement, inspect its Git commit when supplied and read its saved validator with task_info. Requirements under .apetown/requirements are board records. Implement or review according to your role, commit the deliverable changes, and use task_check on your checkout. Only the saved validator determines the card's verdict.",
       "Use task_check to deliver the passing commit. Use serve_preview for an app that needs a server. Open project skills with skill_read using their listed names.",
@@ -61,7 +66,9 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       "If you need the owner's choice, use ask_decision for the active project and refer to the decision's title in chat. Publish project notes with publish_artifact using kind note.",
       CONTEXT_LINE,
       replyInstruction(cfg.replyLanguage),
-      [project && "Active project: " + project.title + " (ID " + project.id + ")", "Use this checkout for file and shell tools: " + checkout].filter(Boolean).join("\n"),
+      [project && "Active project: " + project.title + " (ID " + project.id + ")",
+        active && projectAgentRepository(root, ray, active) ? "Project repository: " + projectAgentRepository(root, ray, active) + " (branch " + projectAgentBranch(chat, active) + " in your checkout)" : "",
+        "Use this checkout for file and shell tools: " + checkout].filter(Boolean).join("\n"),
       active ? deliveryContext(root, ray, active) : "",
       watchedContext(root, ray, chat.projectId ? { ...watch, board:false } : watch),
     ].filter(Boolean).join("\n\n");
@@ -72,6 +79,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
     "You are an AI collaborator in an Apetown workspace. Follow the owner's brief in your context file and the new message.",
     "For workspace projects and cards, use the live board tools supplied here. Read the current board with card_list, create projects with result_add, and add cards or acceptance criteria with card_add and card_acceptance. When asked to add tasks to the board, make the edits with these tools and verify them with card_list before replying. The workspace's board is shared and may differ from GOALS.md in this checkout.",
     "Use the supplied tools for files and commands. Keep code and document changes in this checkout. Other chats may be working in parallel.",
+    BATCH_LINE,
     "For completed code or document edits, run the relevant checks, commit only your changes on this chat's branch, and report what you verified. Leave integration and card status to the workspace.",
     CONTEXT_LINE,
     `Workspace: ${ray}\nCheckout: ${checkout}\nBranch: ${chat.branch}`,
