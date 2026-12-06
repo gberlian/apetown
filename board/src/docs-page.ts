@@ -21,7 +21,9 @@ export function safeUnder(root: string, rel: string): string | null {
   const base = path.resolve(root) + path.sep;
   if (!abs.startsWith(base)) return null;
   try {
-    const actual = realpathSync(abs), realRoot = realpathSync(root);
+    // Native realpath: one system call where the JS walk lstats every path part (8x slower, 6 Dec profile: the
+    // biggest single cost of the board's polling).
+    const actual = realpathSync.native(abs), realRoot = realpathSync.native(root);
     const relative = path.relative(realRoot, actual);
     return relative && !relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative) ? abs : null;
   } catch { return null; }

@@ -11,6 +11,7 @@ import { atomicWrite } from "./harness/tasks.ts";
 import { checkoutPath, getProjectChat, listProjectChats, projectChatWatch, queueProjectChat, type ProjectChat } from "./harness/project-chats.ts";
 import { projectNames } from "./projects.ts";
 import { parseRpm } from "./rpm.ts";
+import { ChangeGate, children, fingerprint, taskFolders } from "./change-gate.ts";
 
 export type AgentWatch = {
   role: string; system: string; projects: string[]; documents: string[]; skills: string[];
@@ -137,13 +138,26 @@ export function collectAgentEvents(root: string, ray: string, chat: ProjectChat,
 export function startAgentWatches(root: string) {
   if (!process.versions.bun) return;
   const decisions = new DecisionService(root);
+  // A project is re-read only when one of its task, decision or chat folders (or a watched document) changed, or
+  // every rescan: a failed task, an answer or a finished turn is a rename in one of those folders.
+  const gate = new ChangeGate(), documents = new Map<string, string[]>();
   const tick = () => {
+    const now = Date.now();
     for (const ray of projectNames(root)) {
+      const chats = path.join(root, ray, ".board", "harness", "chats"), ids = children(chats);
+      if (!ids.length) continue;
+      const sig = fingerprint([
+        ...taskFolders(root, ray), chats, ...ids.flatMap(id => [path.join(chats, id), path.join(chats, id, "turns")]),
+        ...["decisions", "decisions/pending", "decisions/answered"].map(dir => path.join(root, ray, dir)), ...documents.get(ray) ?? [],
+      ]);
+      if (!gate.changed(ray, sig, now)) continue;
       const watchers = listProjectChats(root, ray).filter(chat => chat.watching);
-      if (!watchers.length) continue;
-      const items = decisions.list([ray]);
+      documents.set(ray, []);
+      if (!watchers.length) { gate.mark(ray, sig, now); continue; }
+      const items = decisions.list([ray]), watched = new Set<string>();
       for (const summary of watchers) {
         const chat = getProjectChat(root, ray, summary.id);
+        for (const doc of projectChatWatch(chat)?.documents ?? []) { const file = documentPath(root, ray, doc); if (file) watched.add(file); }
         const state = collectAgentEvents(root, ray, chat, items);
         if (summary.busy || chat.paused || !state.pending.length) continue;
         const [next, ...rest] = state.pending;
@@ -154,6 +168,8 @@ export function startAgentWatches(root: string) {
           if ((error as { status?: number }).status !== 409) throw error;
         }
       }
+      documents.set(ray, [...watched]);
+      gate.mark(ray, sig, now);
     }
   };
   const timer = setInterval(() => { try { tick(); } catch (error) { console.error("Agent watches:", error); } }, 1500);

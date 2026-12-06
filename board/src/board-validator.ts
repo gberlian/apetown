@@ -4,6 +4,7 @@ import { applyBoardVerdict, boardTasks, runBoardValidation, saveBoardTask, withT
 import { boardProjects, getBoardProject, projectCodeRepository } from "./delivery-projects.ts";
 import { callOptions, CLAUDE_CODE_LINE, readConfig } from "./harness/provider.ts";
 import { projectNames } from "./projects.ts";
+import { ChangeGate, fingerprint, taskFolders } from "./change-gate.ts";
 
 export async function draftBoardValidator(root: string, ray: string, task: BoardTask) {
   const cfg = readConfig(root, ray);
@@ -57,14 +58,26 @@ export async function prepareBoardTask(root: string, ray: string, project: strin
 export function startBoardValidator(root: string) {
   if (!process.versions.bun) return;
   let active = false;
+  // Each project's oldest unchecked task, re-read only when its task folders changed (or every rescan).
+  const gate = new ChangeGate(), oldest = new Map<string, BoardTask | undefined>();
   const tick = () => {
     if (active) return;
     let candidate: { ray: string; task: BoardTask } | undefined;
-    for (const ray of projectNames(root)) {
-      for (const project of boardProjects(root, ray)) {
-        const task = boardTasks(root, ray, project.id).find(task => !task.verdict && !task.error);
-        if (task && (!candidate || task.at < candidate.task.at)) candidate = { ray, task };
+    const now = Date.now(), names = projectNames(root);
+    for (const ray of [...oldest.keys()]) if (!names.includes(ray)) oldest.delete(ray);
+    for (const ray of names) {
+      const sig = fingerprint(taskFolders(root, ray));
+      if (gate.changed(ray, sig, now)) {
+        let first: BoardTask | undefined;
+        for (const project of boardProjects(root, ray)) {
+          const task = boardTasks(root, ray, project.id).find(task => !task.verdict && !task.error);
+          if (task && (!first || task.at < first.at)) first = task;
+        }
+        oldest.set(ray, first);
+        gate.mark(ray, sig, now);
       }
+      const task = oldest.get(ray);
+      if (task && (!candidate || task.at < candidate.task.at)) candidate = { ray, task };
     }
     if (!candidate) return;
     const { ray, task } = candidate;

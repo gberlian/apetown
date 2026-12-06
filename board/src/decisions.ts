@@ -244,8 +244,12 @@ function parseItem(folder: string, area: "pending" | "answered", id: string, raw
 }
 
 type Cached = { mtimeMs: number; ctimeMs: number; size: number; value?: Decision; error?: string };
+const LIST_MS = process.env.NODE_ENV === "test" ? 0 : 2_000;
 export class DecisionService {
   private files = new Map<string, Cached>();
+  // 6 Dec: the all-projects list is asked for by every page build and poll (about 50 ms of file reads); one result
+  // is kept 2 s (off in tests) and dropped when this service records an answer.
+  private full?: { at: number; items: InboxItem[] };
   private tokens = new Map<string, number>();
   readonly root: string;
   private readonly clock: () => number;
@@ -270,10 +274,13 @@ export class DecisionService {
     return entry;
   }
   list(only?: readonly string[], ids?: readonly string[]): InboxItem[] {
+    const all = !only && !ids, now = Date.now();
+    if (all && LIST_MS > 0 && this.full && now - this.full.at < LIST_MS) return [...this.full.items];
     const items: InboxItem[] = [], present = new Set<string>();
+    // Names from projectNames are listed already: checking each against a fresh listing made this O(n²), 0.5 s.
     for (const ray of only ?? projectNames(this.root)) {
       let folder: string;
-      try { folder = rayFolder(this.root, ray, !!only); }
+      try { folder = rayFolder(this.root, ray, true); }
       catch (e) { items.push({ ray, id: "folder", folder: "pending", state: "error", error: (e as Error).message }); continue; }
       const cards = new Map<string, NonNullable<InboxItem["card"]>>();
       try {
@@ -320,14 +327,18 @@ export class DecisionService {
         }
       }
     }
-    for (const f of this.files.keys()) if (!present.has(f)) this.files.delete(f);
-    return items.sort((a, b) => {
+    // Prune only after a full listing: a one-project list (the agent watches, every 1.5 s) dropped every other
+    // project's parsed decisions, so the next full list parsed them all again.
+    if (all) for (const f of this.files.keys()) if (!present.has(f)) this.files.delete(f);
+    const sorted = items.sort((a, b) => {
       const rank = (x: InboxItem) => x.state === "pending" ? 0 : x.state === "error" ? 1 : 2;
       if (rank(a) !== rank(b)) return rank(a) - rank(b);
       const aTime = Date.parse(a.decision?.createdAt ?? "") || 0;
       const bTime = Date.parse(b.decision?.createdAt ?? "") || 0;
       return a.state === "answered" ? bTime - aTime : aTime - bTime;
     });
+    if (all && LIST_MS > 0) this.full = { at: now, items: [...sorted] };
+    return sorted;
   }
   summary(list: InboxItem[] = this.list()) {
     const pending = list.filter((x) => x.state === "pending" || x.applicationPending);
@@ -338,6 +349,7 @@ export class DecisionService {
   }
   answer(ray: string, id: string, key: string | Record<string, QuestionAnswer>, note: string, change = false, allowUnlisted = false): DecisionAnswer {
     if (!ID.test(id)) issue("invalid decision id");
+    this.full = undefined;
     const folder = rayFolder(this.root, ray, allowUnlisted);
     const legacy = path.join(folder,"decisions");
     const archived = !existsSync(path.join(legacy, "pending", `${id}.json`)) && isOnboardingId(id) && existsSync(path.join(legacy, "answered", `${id}.json`));

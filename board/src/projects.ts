@@ -249,7 +249,7 @@ const FOLDER_MEMO_MS = process.env.NODE_ENV === "test" ? 0 : 20_000;
 // walks the folders.
 const folderMemo = new Map<string, { at: number; value: unknown; rebuilding?: boolean }>();
 /** Any write may change a folder listing: the board clears the memo on every POST. */
-export function clearFolderMemo(): void { folderMemo.clear(); }
+export function clearFolderMemo(): void { folderMemo.clear(); nameChecks.clear(); }
 function memo<T>(key: string, build: () => T): T {
   if (FOLDER_MEMO_MS <= 0) return build();
   const hit = folderMemo.get(key);
@@ -362,8 +362,23 @@ export const validName = (name: string) => /^[a-z][a-z0-9-]{0,63}$/.test(name) &
 /** The folder name a typed project name becomes: "My Project_2" -> "my-project-2". */
 export const projectSlug = (typed: string) => typed.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
   .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/^[0-9-]+/, "").slice(0, 64).replace(/-+$/, "");
+// 6 Dec: projectNames runs on every request and timer, and each name's check is a realpath walk of several lstat
+// calls: about 10 ms a call over 41 projects, 0.5 s inside the all-projects decision list. A name's check is kept
+// 2 s (off in tests); the root folder is read on every call, so a new or removed project shows at once.
+const NAME_CHECK_MS = process.env.NODE_ENV === "test" ? 0 : 2_000;
+const nameChecks = new Map<string, { at: number; ok: boolean }>();
 export function projectNames(root: string): string[] {
-  try { return readdirSync(root,{withFileTypes:true}).filter(e=>e.isDirectory() && validName(e.name) && safeGoals(root,e.name)).map(e=>e.name).sort(); } catch { return []; }
+  try {
+    const now = Date.now();
+    return readdirSync(root,{withFileTypes:true}).filter(e=>{
+      if (!e.isDirectory() || !validName(e.name)) return false;
+      const key = root + "\0" + e.name, hit = nameChecks.get(key);
+      if (hit && now - hit.at < NAME_CHECK_MS) return hit.ok;
+      const ok = !!safeGoals(root,e.name);
+      if (NAME_CHECK_MS > 0) nameChecks.set(key, { at: now, ok });
+      return ok;
+    }).map(e=>e.name).sort();
+  } catch { return []; }
 }
 function safeGoals(root:string, name:string): string|null {
   if (!validName(name)) return null;
