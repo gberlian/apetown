@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { listProjects, projectDetail, projectRays, writeGoals, jobTexts, validRayName, validName, projectSlug, syncProject, type SessionInfo } from "./projects.ts";
 import { makeRayCard } from "./ray-goals-api.ts";
-import { EditError, newProjectFiles, setHeader, setResultField, setStepText, setStepMark, addStep, addResult, reorderResults, type Mark, parseRpm, newestResults } from "./rpm.ts";
+import { EditError, newProjectFiles, setHeader, setWorkspaceTitle, setResultField, setStepText, setStepMark, addStep, addResult, reorderResults, type Mark, parseRpm, newestResults } from "./rpm.ts";
 import { artifactResponse, returnedArtifacts, localJobGuard, rescueJob, readFleetLimit, setFleetLimit, writeFloor, validLimit, validFleetLimit, safeArtifact, artifactHref, queueAttachments } from "./project-arpe.ts";
 import { overlayDiff } from "./diff-page.ts";
 import { parseUnifiedDiff, renderDiffHtml } from "./diff-view.ts";
@@ -25,6 +25,8 @@ import { connectPage, projectsPage, projectPage } from "./projects-page.ts";
 import { parseGoals, readRayGoals } from "./goals.ts";
 import { CheckService } from "./checks.ts";
 import { EDIT_LOG, type OwnerEdit } from "./edits-summary.ts";
+import { hasDeliveryProjects } from "./delivery-projects.ts";
+import { readConfig } from "./harness/provider.ts";
 
 const noStore = { "cache-control": "no-store" };
 const json = (v: unknown, status = 200) => Response.json(v, { status, headers: noStore });
@@ -42,6 +44,22 @@ export function applyEdit(md: string, body: Record<string, unknown>): string {
   const index = Number(body.index);
   const text = str(body.text);
   switch (body.op) {
+    case "workspace-brief": {
+      const title = str(body.title, 160), vision = str(body.vision), purpose = str(body.purpose);
+      if (body.title !== undefined && title == null || body.vision !== undefined && vision == null ||
+          body.purpose !== undefined && purpose == null) throw new EditError("Enter valid workspace details.");
+      const withTitle = title == null ? md : setWorkspaceTitle(md, title);
+      const withVision = vision == null ? withTitle : setHeader(withTitle, "vision", vision);
+      return purpose == null ? withVision : setHeader(withVision, "purpose", purpose);
+    }
+    case "project-brief": {
+      const title = str(body.title, 160), objective = str(body.expectations), purpose = str(body.purpose);
+      if (!/^\d+$/.test(id) || body.title !== undefined && title == null || body.expectations !== undefined && objective == null ||
+          body.purpose !== undefined && purpose == null) throw new EditError("Enter valid project details.");
+      const withTitle = title == null ? md : setResultField(md, id, "title", title);
+      const withObjective = objective == null ? withTitle : setResultField(withTitle, id, "result", objective);
+      return purpose == null ? withObjective : setResultField(withObjective, id, "purpose", purpose);
+    }
     case "header": {
       const key = body.key;
       if (key !== "vision" && key !== "purpose" && key !== "roles" || text == null) throw new EditError("bad header edit");
@@ -124,7 +142,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     let ray: string;
     try { ray = decodeURIComponent(page[1]!); } catch { return new Response("invalid encoding", {status:400}); }
     if (!validRayName(ray) || !projectRays(config.raysRoot).includes(ray)) return new Response("not found", { status: 404 });
-    return html(projectPage(ray, decisions.issueToken()));
+    return html(projectPage(ray, decisions.issueToken(), "", url.searchParams.get("tasks") === "1"));
   }
   // Owner 2 Dec: the shared places open as board-wide pages; the switcher keeps the project the owner came from.
   const place = /^\/board\/(skills|workers|code|services|docs|decisions|settings)$/.exec(p);
@@ -134,7 +152,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     const from = url.searchParams.get("p") ?? (library ? url.searchParams.get("project") ?? url.searchParams.get("ray") : null) ?? "";
     const ray = validRayName(from) && rays.includes(from) ? from : library ? undefined : rays.includes("coordinator") ? "coordinator" : rays[0];
     if (!ray) return Response.redirect(new URL("/board/projects", url).toString(), 302);
-    return html(projectPage(ray, decisions.issueToken(), place[1]));
+    return html(projectPage(ray, decisions.issueToken(), place[1], url.searchParams.get("tasks") === "1" || place[1] === "workers"));
   }
   if (p === "/board/connect" && req.method === "GET") return html(connectPage());
   if (p === "/api/projects/providers") {
@@ -277,29 +295,36 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "invalid JSON" }, 400);
     // Browser ownership boundary; retain the existing local programmatic API for agents/tools.
     if ((req.headers.has("origin") || req.headers.has("sec-fetch-site")) &&
-        !((body.op === "header" && ["vision","purpose"].includes(body.key)) ||
+        !(body.op === "workspace-brief" || body.op === "project-brief" || (body.op === "header" && ["vision","purpose"].includes(body.key)) ||
           (body.op === "result" && ["result","purpose","off"].includes(body.key))))
       return json({ error: "Execution is owned by the agent; only Result and Purpose are editable here" }, 403);
-    let ownerEdit: OwnerEdit | undefined;
+    const ownerEdits: OwnerEdit[] = [];
     try {
       writeGoals(config.raysRoot, ray, (md) => {
         const updated = applyEdit(md, body as Record<string, unknown>);
         const key = body.key;
-        if (body.op === "result" && (key === "result" || key === "purpose")) {
+        if (body.op === "project-brief" || body.op === "result" && (key === "result" || key === "purpose")) {
           const id = String(body.id);
-          const field = (text: string) => parseGoals(text, ray).goals.find(g => g.id === id)?.[key] ?? "";
-          const old = field(md), next = field(updated);
-          if (old !== next) ownerEdit = { ts: Date.now(), id, key, old, new: next };
-        } else if (body.op === "header" && (key === "vision" || key === "purpose")) {
-          const old = parseRpm(md, ray)[key], next = parseRpm(updated, ray)[key];
-          if (old !== next) ownerEdit = { ts: Date.now(), scope: "header", key, old, new: next };
+          const prior = parseGoals(md, ray).goals.find(goal => goal.id === id);
+          const current = parseGoals(updated, ray).goals.find(goal => goal.id === id);
+          for (const field of ["result", "purpose"] as const) {
+            if (body.op === "result" && key !== field) continue;
+            const old = prior?.[field] ?? "", next = current?.[field] ?? "";
+            if (old !== next) ownerEdits.push({ ts:Date.now(), id, key:field, old, new:next });
+          }
+        } else if (body.op === "workspace-brief" || body.op === "header" && (key === "vision" || key === "purpose")) {
+          const prior = parseRpm(md, ray), current = parseRpm(updated, ray);
+          for (const field of ["vision", "purpose"] as const) {
+            if (body.op === "header" && key !== field) continue;
+            if (prior[field] !== current[field]) ownerEdits.push({ ts:Date.now(), scope:"header", key:field, old:prior[field], new:current[field] });
+          }
         }
         return updated;
       });
     } catch (e) { return json({ error: (e as Error).message }, e instanceof EditError ? e.status : 400); }
     // HEAD has no owner-edit journal yet. Log only committed changes to human-owned fields.
-    if (ownerEdit) {
-      try { appendFileSync(path.join(config.raysRoot, ray, EDIT_LOG), JSON.stringify(ownerEdit) + "\n", { mode: 0o600 }); }
+    if (ownerEdits.length) {
+      try { appendFileSync(path.join(config.raysRoot, ray, EDIT_LOG), ownerEdits.map(entry => JSON.stringify(entry) + "\n").join(""), { mode: 0o600 }); }
       catch { return json({ error: "GOALS.md saved, but owner-edit log could not be written" }, 500); }
     }
     return json({ ok: true });
@@ -344,7 +369,8 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   const checks = checkService ?? new CheckService(config.raysRoot, config.dataDir ?? path.join(config.raysRoot, ".checks-data"), Date.now,
     process.env.RAY_BOARD_DEMO === "1" || process.env.RAY_BOARD_DEMO === "true");
   const goals = readRayGoals(config.raysRoot, ray).goals;
-  return json({ ...detail, usageEnabled:config.integrations.usageProxy.enabled, resultOrder: newestResults(detail.results).map(r => r.id), results: detail.results.map(r => {
+  const deliveryWorkflow = readConfig(config.raysRoot, ray)?.workflow === "delivery" || hasDeliveryProjects(config.raysRoot, ray);
+  return json({ ...detail, deliveryWorkflow, usageEnabled:config.integrations.usageProxy.enabled, resultOrder: newestResults(detail.results).map(r => r.id), results: detail.results.map(r => {
     const goal = goals.find(g => g.id === r.id);
     const checkResult = goal ? checks.light(ray, goal) : null;
     const checkState = checkResult?.state === "pass" || checkResult?.state === "fail" ? checkResult.state : "stale";

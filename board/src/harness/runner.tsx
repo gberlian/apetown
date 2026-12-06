@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statS
 import path from "node:path";
 import { extract, runAgent, type CanonicalToolCall, type ExtractedMessage } from "jsx-ai";
 import { replyInstruction } from "./reply-language.ts";
+import { hasDeliveryProjects } from "../delivery-projects.ts";
 import { boardContext } from "./context.ts";
 import { combine, drain, enqueue, harnessDir, inflightToolsFile, pending, recoverInflight, settle } from "./inbox.ts";
 import { callOptions, CLAUDE_CODE_LINE, readConfig, type HarnessConfig } from "./provider.ts";
@@ -140,7 +141,8 @@ const lastTurn = (raysRoot: string, ray: string, from: number): TurnRecord | nul
 };
 export async function runTurn(raysRoot: string, ray: string): Promise<TurnRecord | null> {
   if (process.env.HARNESS_TURN_CHILD === "1" || process.env.HARNESS_INLINE === "1") return runTurnHere(raysRoot, ray);
-  if (!readConfig(raysRoot, ray) || running.has(ray)) return null;
+  const cfg = readConfig(raysRoot, ray);
+  if (!cfg || cfg.workflow === "delivery" || running.has(ray) || hasDeliveryProjects(raysRoot, ray)) return null;
   recoverInflight(raysRoot, ray);
   if (!pending(raysRoot, ray).length) return null;
   running.add(ray); runningSince.set(ray, Date.now());
@@ -168,7 +170,7 @@ export async function runTurn(raysRoot: string, ray: string): Promise<TurnRecord
 
 async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | null> {
   const cfg = readConfig(raysRoot, ray);
-  if (!cfg || running.has(ray)) return null;
+  if (!cfg || cfg.workflow === "delivery" || running.has(ray) || hasDeliveryProjects(raysRoot, ray)) return null;
   const items = drain(raysRoot, ray);
   if (!items.length) return null;
   running.add(ray); runningSince.set(ray, Date.now());
@@ -303,7 +305,8 @@ export function startHarnessLoop(raysRoot: string): void {
     let names: string[] = [];
     try { names = readdirSync(raysRoot).filter((n) => /^[\w-]+$/.test(n) && existsSync(path.join(raysRoot, n, ".board", "harness.json")) && !existsSync(path.join(raysRoot, n, ".board", "hidden"))) /* owner 2 Dec: a switched-off project does no work */; } catch {}
     for (const ray of names) {
-      try { collectEvents(raysRoot, ray); if (!running.has(ray)) recoverInflight(raysRoot, ray); if (!running.has(ray) && pending(raysRoot, ray).length) void runTurn(raysRoot, ray);
+      try { if (readConfig(raysRoot, ray)?.workflow === "delivery" || hasDeliveryProjects(raysRoot, ray)) continue;
+        collectEvents(raysRoot, ray); if (!running.has(ray)) recoverInflight(raysRoot, ray); if (!running.has(ray) && pending(raysRoot, ray).length) void runTurn(raysRoot, ray);
         startExecutor(raysRoot, ray, () => wakeNow(raysRoot, ray)); }
       catch (e) { process.stdout.write(`harness ${ray}: ${String(e).slice(0, 200)}\n`); }
     }

@@ -133,4 +133,4 @@ export async function main(args:string[]){const s=settings();const [cmd,n,...res
   case 'restore':if(n)throw new Error('Usage: arpe restore');await restore(s);break;
   default:throw new Error('Usage: arpe new|open|stop|board|list|restore|share|note');}
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});
+if(process.argv[1]&&existsSync(process.argv[1])&&realpathSync(process.argv[1])===realpathSync(fileURLToPath(import.meta.url)))main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});

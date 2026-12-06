@@ -5,6 +5,7 @@ import { enqueue, harnessDir, pending } from "./inbox.ts";
 import { readConfig } from "./provider.ts";
 import { atomicWrite, listTasks, taskDir, type Task } from "./tasks.ts";
 import { buildProposalDecision, buildResearchDecision, hasDecisionTitle, publishDecision, RESEARCH_TITLE } from "../onboarding-decisions.ts";
+import { hasDeliveryProjects } from "../delivery-projects.ts";
 
 /** Pause stops harness wake ticks (Claude Code's .no-wake is separate). */
 export const pausedFile = (raysRoot: string, ray: string) => path.join(raysRoot, ray, ".board", "harness-paused");
@@ -48,7 +49,7 @@ function taskChange(raysRoot: string, ray: string, t: Task): string {
 
 /** Inbox sources the board itself owns: answered decisions and wake ticks (landed handoffs come from the keeper). */
 export function collectProjectEvents(raysRoot: string, ray: string, now = Date.now(), running = false): void {
-  const cfg = readConfig(raysRoot, ray); if (!cfg) return;
+  const cfg = readConfig(raysRoot, ray); if (!cfg || cfg.workflow === "delivery" || hasDeliveryProjects(raysRoot, ray)) return;
   const rayDir = path.join(raysRoot, ray);
   const seenFile = path.join(harnessDir(raysRoot, ray), "seen.json");
   let seen: Seen = { answers: [], lastWake: now };

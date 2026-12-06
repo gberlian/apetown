@@ -1,0 +1,151 @@
+import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { DELIVERY_ID, DeliveryError, deliveryProjectFolder, deliveryStore, getBoardProject, projectCodeRepository } from "./delivery-projects.ts";
+import { atomicWrite, spawnAsync } from "./harness/tasks.ts";
+
+export type TaskVerdict = { at: string; exit: number; output: string; agent?: string; commit?: string };
+export type BoardTask = {
+  id: string; project: string; text: string; at: string;
+  script?: string; reason?: string; verdict?: TaskVerdict; error?: string;
+  requirementCommit?: string;
+  failures: { id: string; at: string; output: string }[];
+};
+
+const dirFor = (root: string, ray: string, project: string) => path.join(deliveryProjectFolder(root, ray, project), "tasks");
+const fileFor = (root: string, ray: string, project: string, id: string) => path.join(dirFor(root, ray, project), id + ".json");
+function read<T>(file: string): T | undefined {
+  try { return JSON.parse(readFileSync(file, "utf8")); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+}
+export function boardTask(root: string, ray: string, project: string, id: string): BoardTask {
+  getBoardProject(root, ray, project);
+  const task = DELIVERY_ID.test(id) && read<BoardTask>(fileFor(root, ray, project, id));
+  if (!task) throw new DeliveryError("Task not found.", 404);
+  return task;
+}
+export function boardTasks(root: string, ray: string, project: string) {
+  const dir = dirFor(root, ray, project);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter(file => file.endsWith(".json") && DELIVERY_ID.test(file.slice(0, -5)))
+    .flatMap(file => read<BoardTask>(path.join(dir, file)) ?? [])
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
+export function addBoardTask(root: string, ray: string, project: string, body: Record<string, unknown>) {
+  getBoardProject(root, ray, project);
+  const { id } = body, text = taskText(body.text);
+  if (typeof id !== "string" || !DELIVERY_ID.test(id)) throw new DeliveryError("Invalid task ID.");
+  const file = fileFor(root, ray, project, id), existing = read<BoardTask>(file);
+  if (existing?.text === text) return existing;
+  if (existing) throw new DeliveryError("This task ID already exists.", 409);
+  const task: BoardTask = { id, project, text, at: new Date().toISOString(), failures: [] };
+  mkdirSync(path.dirname(file), { recursive: true });
+  try { writeFileSync(path.join(deliveryStore(path.join(root, ray)), ".gitignore"), "*\n", { flag: "wx" }); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  atomicWrite(file, JSON.stringify(task));
+  return task;
+}
+
+function taskText(value: unknown) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text || text.length > 4000 || text.includes("\0")) throw new DeliveryError("Enter a task of up to 4,000 characters.");
+  return text;
+}
+
+export function reviseInboxTask(task: BoardTask, value: unknown): BoardTask {
+  if (task.verdict) throw new DeliveryError("This task already has a check result.", 409);
+  return { ...task, text: taskText(value), error: undefined, script: undefined, reason: undefined };
+}
+
+export function taskColumn(task: BoardTask) {
+  return task.verdict?.exit === 0 ? "Passing" : task.verdict?.exit === 1 ? "Failing" : "Inbox";
+}
+
+function alive(pid: number) {
+  try { process.kill(pid, 0); return true; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+export function isBoardTaskChecking(root: string, ray: string, project: string, id: string) {
+  try {
+    const pid = Number(readFileSync(fileFor(root, ray, project, id) + ".lock", "utf8"));
+    return Number.isInteger(pid) && pid > 0 && alive(pid);
+  } catch { return false; }
+}
+export async function withTaskCheck<T>(root: string, ray: string, project: string, id: string, action: (task: BoardTask) => Promise<T>) {
+  const task = boardTask(root, ray, project, id);
+  const file = fileFor(root, ray, project, id), lock = file + ".lock";
+  // The exclusive file covers checks started by different chat processes.
+  const take = () => writeFileSync(lock, String(process.pid), { flag: "wx" });
+  try { take(); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    let owner = 0;
+    try { owner = Number(readFileSync(lock, "utf8")); }
+    catch (readError) { if ((readError as NodeJS.ErrnoException).code !== "ENOENT") throw readError; }
+    if (owner && alive(owner)) throw new DeliveryError("This task's check is already running.", 409);
+    rmSync(lock, { force: true });
+    take();
+  }
+  try { return await action(read<BoardTask>(file) ?? task); }
+  finally { rmSync(lock, { force: true }); }
+}
+
+export function saveBoardTask(root: string, ray: string, task: BoardTask) {
+  const repo = task.verdict?.exit === 1 && !task.requirementCommit ? projectCodeRepository(root, ray, task.project) : undefined;
+  const next = repo ? { ...task, requirementCommit: commitRequirement(repo, task) } : task;
+  atomicWrite(fileFor(root, ray, task.project, task.id), JSON.stringify(next));
+  return next;
+}
+
+function commitRequirement(repo: string, task: BoardTask) {
+  const relative = ".apetown/requirements/" + task.id + ".md";
+  const file = path.join(repo, relative);
+  const command = (...args: string[]) => {
+    const result = spawnSync("git", args, { cwd:repo, encoding:"utf8", timeout:5000 });
+    if (result.status !== 0) throw new DeliveryError(result.stderr?.trim() || "Could not commit the requirement.", 409);
+    return result.stdout.trim();
+  };
+  for (const dir of [".apetown", ".apetown/requirements"]) {
+    const folder = path.join(repo, dir);
+    mkdirSync(folder, { recursive:true });
+    if (realpathSync(folder) !== path.join(realpathSync(repo), dir)) throw new DeliveryError("The requirements folder must be inside this repository.");
+  }
+  const content = "# Requirement\n\n" + task.text + "\n";
+  const previous = command("log", "-1", "--format=%H", "--", relative);
+  if (previous && command("show", previous + ":" + relative) === content.trim()) return previous;
+  atomicWrite(file, content);
+  command("add", "-f", "--", relative);
+  command("-c", "user.name=Apetown", "-c", "user.email=apetown@localhost", "commit", "--only", "-m", "Record requirement", "--", relative);
+  return command("rev-parse", "HEAD");
+}
+
+export async function runBoardValidation(script: string, cwd: string, agent?: string): Promise<TaskVerdict> {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(JSX_AI_|.*(?:_API_KEY|_TOKEN|_SECRET)$)/i.test(key)));
+  const result = await spawnAsync(process.execPath, ["--eval", script], { cwd, timeout: 40_000, env, max: 12_000 });
+  const output = (result.stdout + result.stderr + (result.error?.message ?? "")).trim().slice(-8000);
+  // Code 2 represents a broken or unavailable check. The board leaves its last real verdict in place.
+  const expected = result.status === 0 ? /^PASS:/m : /^FAIL:/m;
+  const exit = result.error || !expected.test(output) ? 2 : result.status ?? 2;
+  if (exit === 0 && agent) {
+    const status = await spawnAsync("git", ["status", "--porcelain"], { cwd, timeout: 4000, max: 2000 });
+    if (status.status !== 0 || status.stdout.trim()) {
+      return { at: new Date().toISOString(), exit: 2, output: "The check passed. Commit the verified checkout changes and rerun it.", agent };
+    }
+  }
+  const git = exit === 0
+    ? await spawnAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: 4000, max: 1000 })
+    : undefined;
+  return { at: new Date().toISOString(), exit, output, agent, commit: git?.status === 0 ? git.stdout.trim() : undefined };
+}
+
+export function applyBoardVerdict(task: BoardTask, verdict: TaskVerdict): BoardTask {
+  // An unfinished checkout belonging to another watcher cannot revoke a verified commit.
+  if (task.verdict?.exit === 0 && verdict.agent !== task.verdict.agent && verdict.exit !== 0) return task;
+  if (![0, 1].includes(verdict.exit)) {
+    return { ...task, error: verdict.output || "Validation did not report a verdict. Retry the check." };
+  }
+  const failures = verdict.exit === 1 && task.verdict?.exit !== 1
+    ? [...task.failures, { id: randomUUID(), at: verdict.at, output: verdict.output }]
+    : task.failures;
+  return { ...task, verdict, failures, error: undefined };
+}

@@ -2,21 +2,121 @@
 import path from "node:path";
 import { extract, runAgent, type CanonicalToolCall } from "jsx-ai";
 import { readConfig } from "./provider.ts";
-import { checkoutPath, getProjectChat, runProjectChatTurn, type ChatEvent, type ChatTrace } from "./project-chats.ts";
-import { CHAT_BOARD_TOOLS, CHAT_TOOLS, projectChatOptions, projectChatPrompt } from "./project-chat-prompt.ts";
+import { checkoutPath, getProjectChat, integrateProjectCommit, prepareProjectCheckout, projectChatWatch, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
+import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, WATCH_TOOLS, projectChatOptions, projectChatPrompt } from "./project-chat-prompt.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import { capturePayload, type RuntimeCapture } from "./turn-trace.ts";
+import { DELIVERY_ID, deliveryProjectFolder, projectCodeRepository, publishArtifact } from "../delivery-projects.ts";
+import { ensurePort } from "../project-port.ts";
+import { waitUp } from "./service-tools.ts";
+import { atomicWrite } from "./tasks.ts";
+import { readWatchedDocument } from "../agent-watch.ts";
+import { deliverySkills, readDeliverySkill, skillRead } from "./skills.ts";
+import { applyBoardVerdict, boardTask, runBoardValidation, saveBoardTask, withTaskCheck } from "../board-tasks.ts";
+import { askDecision, decisionAnswerRead } from "./board-tools.ts";
+import { readDecision } from "../decisions.ts";
 
 const RUNTIME_TOOLS: Record<string, string> = {
   commandExecution: "Codex shell", fileChange: "Codex file change", webSearch: "Codex web search",
   mcpToolCall: "Codex MCP tool", imageGeneration: "Codex image generation", imageView: "Codex image inspection",
 };
+const READ_TOOLS = new Set(["read_file", "list_dir", "web_fetch", "view_image", "skill_read", "task_info", "watched_document", "decision_answer_read"]);
 
-export function projectChatTools(root: string, ray: string, checkout: string, signal?: AbortSignal) {
-  const files = new Confined(root, ray, undefined, [checkout]);
+export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number) => Promise<T>) {
+  let write: Promise<unknown> = Promise.resolve();
+  const reads = new Set<Promise<T>>();
+  return (call: CanonicalToolCall, step: number) => {
+    if (READ_TOOLS.has(call.name)) {
+      const next = write.then(() => execute(call, step));
+      reads.add(next);
+      void next.finally(() => reads.delete(next)).catch(() => {});
+      return next;
+    }
+    const next = Promise.allSettled([write, ...reads]).then(() => execute(call, step));
+    write = next.catch(() => {});
+    return next;
+  };
+}
+
+export function projectChatTools(root: string, ray: string, checkout: string, signal?: AbortSignal, projectId?: string, chat?: ProjectChat, activeProject?: string) {
+  let workingDirectory = checkout;
+  let files = new Confined(root, ray, undefined, [workingDirectory]);
+  async function switchProject(project: string) {
+    if (activeProject !== project) {
+      workingDirectory = await prepareProjectCheckout(root, ray, chat!, project);
+      files = new Confined(root, ray, undefined, [workingDirectory]);
+      activeProject = project;
+    }
+    return workingDirectory;
+  }
   const board = new Confined(root, ray, undefined, [path.join(root, ray)]);
   return async (call: CanonicalToolCall) => {
-    if (!CHAT_TOOLS.has(call.name)) return { content: "Tool unavailable in this chat.", isError: true };
+    const watch = chat && projectChatWatch(chat);
+    if (!(watch ? WATCH_TOOLS : projectId ? DELIVERY_TOOLS : CHAT_TOOLS).has(call.name)) return { content: "Tool unavailable in this chat.", isError: true };
+    if (call.name === "ask_decision" || call.name === "decision_answer_read") {
+      const active = projectId || activeProject;
+      if (!active) return { content: "Select a project checkout first.", isError: true };
+      const workspace = path.join(root, ray);
+      if (call.name === "ask_decision") return { content: askDecision(workspace, call.args as Parameters<typeof askDecision>[1], active) };
+      const id = String(call.args.id ?? "");
+      if (readDecision(workspace, id).project !== active) return { content: "This decision is outside the active project.", isError: true };
+      return { content: decisionAnswerRead(workspace, id) };
+    }
+    if (watch) {
+      const selected = typeof call.args.project === "string" && watch.projects.includes(call.args.project) ? call.args.project : "";
+      if (["project_checkout", "task_info", "task_check", "publish_artifact", "serve_preview"].includes(call.name) && !selected) {
+        return { content: "Choose a project this agent watches.", isError: true };
+      }
+      if (call.name === "project_checkout") return { content: await switchProject(selected) };
+      if (call.name === "watched_document") {
+        const doc = String(call.args.path ?? "");
+        if (!watch.documents.includes(doc)) return { content: "This document is outside your selected context.", isError: true };
+        return { content: readWatchedDocument(root, ray, doc, Math.max(0, Number(call.args.offset) || 0)) };
+      }
+      if (call.name === "skill_read") {
+        const skill = String(call.args.name ?? "");
+        const project = projectId || activeProject;
+        if (project && watch.projects.includes(project) && deliverySkills(root, ray, project).some(item => item.name === skill)) {
+          return { content: readDeliverySkill(root, ray, project, skill) };
+        }
+        if (!watch.skills.includes(skill)) return { content: "This skill is outside your selected context.", isError: true };
+        return { content: skillRead(path.join(root, ray), skill, undefined, call.args.file ? String(call.args.file) : undefined) };
+      }
+      if (call.name === "task_info" || call.name === "task_check") {
+        const taskId = String(call.args.task ?? "");
+        if (call.name === "task_info") return { content: JSON.stringify(boardTask(root, ray, selected, taskId)) };
+        return withTaskCheck(root, ray, selected, taskId, async task => {
+          if (!task.script || !task.verdict) return { content: "The board is still preparing this validator.", isError: true };
+          const cwd = await switchProject(selected);
+          let verdict = await runBoardValidation(task.script, cwd, chat!.id);
+          const repo = DELIVERY_ID.test(selected) ? projectCodeRepository(root, ray, selected) : undefined;
+          if (repo && verdict.exit === 0 && verdict.commit) {
+            try { await integrateProjectCommit(repo, verdict.commit); }
+            catch (error) { verdict = { ...verdict, exit: 2, output: (error as Error).message }; }
+          }
+          saveBoardTask(root, ray, applyBoardVerdict(task, verdict));
+          return { content: JSON.stringify(verdict), isError: verdict.exit !== 0 };
+        });
+      }
+    }
+    const target = projectId || (watch ? String(call.args.project ?? "") : "");
+    if (target && (call.name === "publish_artifact" || call.name === "serve_preview")) {
+      try {
+        const cwd = watch ? await switchProject(target) : workingDirectory;
+        if (call.name === "publish_artifact") {
+          const artifact = publishArtifact(root, ray, target, cwd, call.args);
+          return { content: `Delivered "${artifact.title}" for expectation ${artifact.expectation}.` };
+        }
+        const command = call.args.command;
+        if (typeof command !== "string" || !command.trim()) return { content: "Provide a start command.", isError: true };
+        const dir = deliveryProjectFolder(root, ray, target);
+        const port = ensurePort(dir), name = "preview-" + target;
+        atomicWrite(path.join(dir, "preview.json"), JSON.stringify({ name, command, cwd, env: { PORT: String(port) } }));
+        return { content: await waitUp(path.join(root, ray), name) };
+      } catch (error) {
+        return { content: (error as Error).message, isError: true };
+      }
+    }
     return executeTool(CHAT_BOARD_TOOLS.has(call.name) ? board : files, call, signal);
   };
 }
@@ -39,18 +139,37 @@ function recordCodexItems(raw: unknown, step: number, record: (event: ChatEvent)
 
 if (import.meta.main) {
   const [root, ray, id, turnId] = process.argv.slice(2) as [string, string, string, string];
-  await runProjectChatTurn(root, ray, id, turnId, async ({ history, model, record, recordTrace }) => {
+  await runProjectChatTurn(root, ray, id, turnId, async ({ history, model, project, record, recordTrace }) => {
     const saved = readConfig(root, ray);
     if (!saved) throw Error("Connect an AI account for this workspace first.");
     const cfg = { ...saved, model: model || saved.model };
     const chat = getProjectChat(root, ray, id);
-    const checkout = checkoutPath(root, ray, id);
-    const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg);
+    const watch = projectChatWatch(chat);
+    const selected = project && watch?.projects.includes(project) ? project
+      : watch?.projects.length === 1 ? watch.projects[0] : chat.projectId;
+    const checkout = selected ? await prepareProjectCheckout(root, ray, chat, selected) : checkoutPath(root, ray, id);
+    const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, selected);
     const options = projectChatOptions(cfg, checkout);
-    const trace: ChatTrace = { model: options.model || cfg.model, provider: cfg.provider, auth: cfg.auth, steps: [] };
+    const insideCodexTurn = cfg.provider === "codex" && !watch;
+    const trace: ChatTrace = { model: options.model || cfg.model, provider: cfg.provider, auth: cfg.auth, steps: [],
+      toolExecution:insideCodexTurn ? "inside-codex-turn" : "after-runtime-response" };
     const started = Date.now();
     const signal = AbortSignal.timeout(20 * 60_000);
-    const execute = projectChatTools(root, ray, checkout, signal);
+    const execute = projectChatTools(root, ray, checkout, signal, chat.projectId, chat, selected);
+    const toolStarts = new Map<string, number>();
+    const runTool = async (call: CanonicalToolCall, step: number) => {
+      const args = JSON.stringify(call.args ?? {});
+      const description = call.args.description;
+      const start = performance.now();
+      record({ kind: "start", id: call.id, step, at: new Date().toISOString(), name: call.name,
+        title: typeof description === "string" ? description.slice(0, 120) : undefined,
+        input: args.length > 8000 ? args.slice(0, 8000) + "…" : call.args });
+      const result = await execute(call).catch(error => ({ content: (error as Error).message, isError: true }));
+      record({ kind:"end", id:call.id, at:new Date().toISOString(), durationMs:performance.now()-start,
+        output:String(result.content).slice(0, 8000), failed:!!result.isError });
+      return result;
+    };
+    const runScheduled = scheduleTools(runTool);
     try {
       const result = await runAgent({
         history,
@@ -71,21 +190,26 @@ if (import.meta.main) {
           try { capturePayload(capture, "request", extract(prompt)); } catch { capture.requestOmitted = true; }
           return prompt;
         },
-        executeTool: async call => {
-          const result = await execute(call);
+        executeTool: async (call, context) => {
+          const result = await (watch ? runScheduled(call, context.step) : execute(call));
           return cfg.provider === "codex" ? result : { content: result.content, isError: result.isError };
         },
         onEvent: event => {
           const { step } = event.context;
-          if (event.type === "tool_start") {
+          if (event.type === "tool_start" && !watch) {
             const args = JSON.stringify(event.call.args ?? {});
             const description = event.call.args?.description;
+            toolStarts.set(event.call.id, performance.now());
             record({ kind: "start", id: event.call.id, step, at: new Date().toISOString(), name: event.call.name,
               title: typeof description === "string" ? description.slice(0, 120) : undefined,
               input: args.length > 8000 ? args.slice(0, 8000) + "…" : event.call.args });
-          } else if (event.type === "tool_end") {
+          } else if (event.type === "tool_end" && !watch) {
             const { content, isError } = event.result;
-            record({ kind: "end", id: event.call.id, at: new Date().toISOString(), output: String(content).slice(0, 8000), failed: !!isError });
+            const start = toolStarts.get(event.call.id);
+            toolStarts.delete(event.call.id);
+            record({ kind:"end", id:event.call.id, at:new Date().toISOString(),
+              durationMs:start == null ? undefined : performance.now()-start,
+              output:String(content).slice(0, 8000), failed:!!isError });
           } else if (event.type === "model_end") {
             const entry = trace.steps[step] ??= { index: step, capture: {} };
             const { response } = event;
@@ -100,7 +224,8 @@ if (import.meta.main) {
           }
         },
         callOptions: options,
-        nativeToolExecution: cfg.provider === "codex",
+        parallelToolCalls: !!watch,
+        nativeToolExecution: insideCodexTurn,
         maxSteps: 24,
         maxDurationMs: 20 * 60_000,
       });

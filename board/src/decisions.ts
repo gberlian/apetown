@@ -25,7 +25,7 @@ export type DecisionOption = { key: string; label: string; images?: string[]; de
 export type DecisionQuestion = { key: string; question: string; options?: DecisionOption[]; text?: boolean; required?: boolean };
 export type QuestionAnswer = { key?: string; note?: string };
 export type Decision = { id: string; title: string; question: string; options: DecisionOption[];
-  allowNote: boolean; questions?: DecisionQuestion[]; deadline?: string; createdAt: string };
+  allowNote: boolean; questions?: DecisionQuestion[]; deadline?: string; createdAt: string; project?: string };
 export type DecisionAnswer = { key: string; note: string; at: string; answers?: never } | { answers: Record<string, QuestionAnswer>; at: string; key?: never; note?: never };
 export type InboxItem = { ray: string; id: string; state: "pending" | "answered" | "error";
   decision?: Decision; answer?: DecisionAnswer; applicationPending?: boolean; error?: string; card?: { result: string; index: number; text: string }; folder: "pending" | "answered" };
@@ -99,8 +99,10 @@ export function validateDecision(raw: unknown, filenameId?: string): Decision {
   if ((!questions || raw.allowNote !== undefined) && typeof raw.allowNote !== "boolean") issue("allowNote must be true or false");
   const createdAt = timestamp(raw.createdAt, "createdAt");
   const deadline = raw.deadline === undefined ? undefined : timestamp(raw.deadline, "deadline");
+  const project = raw.project;
+  if (project !== undefined && (typeof project !== "string" || !/^[0-9a-f-]{1,36}$/.test(project))) issue("invalid project ID");
   return { id: raw.id as string, title, question, options, allowNote: raw.allowNote === true, ...(questions ? { questions } : {}),
-    createdAt, ...(deadline === undefined ? {} : { deadline }) };
+    createdAt, ...(deadline === undefined ? {} : { deadline }), ...(typeof project === "string" ? { project } : {}) };
 }
 export function validateAnswer(raw: unknown, decision: Decision): DecisionAnswer {
   if (decision.questions) {
@@ -445,13 +447,13 @@ export async function handleDecisionsApi(req: Request, url: URL, service: Decisi
 
 /** API-independent CLI. Ray path must already exist; it creates only decisions/pending and a JSON file. */
 export function ask(rayDir: string, title: string, question: string, options: DecisionOption[], allowNote = true,
-  deadline?: string, cardPrefix?: string, questions?: DecisionQuestion[], fixedId?: string): Decision {
+  deadline?: string, cardPrefix?: string, questions?: DecisionQuestion[], fixedId?: string, project?: string): Decision {
   const folder = real(rayDir);
   if (!statSync(folder).isDirectory()) issue("rayDir must be a directory");
   const dir = decisionDir(folder, "pending", true);
   const id = fixedId ?? `d-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "")}-${randomBytes(5).toString("hex")}`;
   const decision = validateDecision({ id, title, ...(questions ? {questions} : {question, options, allowNote}), createdAt: new Date().toISOString(),
-    ...(deadline ? { deadline } : {}) });
+    ...(deadline ? { deadline } : {}), project });
   for (const opt of [...decision.options, ...(decision.questions ?? []).flatMap(q => q.options ?? [])]) for (const img of opt.images ?? []) safeImage(folder, img);
   const goals = path.join(folder, "GOALS.md");
   let original: string | undefined, updated: string | undefined;

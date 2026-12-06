@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createNewProject, providerStatus, validateProject } from "./new-project.ts";
@@ -26,10 +26,10 @@ test("a new workspace saves its selected reply language", async () => {
     expect(validateProject(root, { ...body, replyLanguage: undefined }).cfg.replyLanguage).toBeUndefined();
     const result = await createNewProject(root, body, {
       testConnection: async () => ({ ok: true, model: "test-model", detail: "" }),
-      enqueue: () => {},
-      startHarness: () => {},
     });
     const config = JSON.parse(readFileSync(path.join(root, result.ray, ".board", "harness.json"), "utf8"));
     expect(config.replyLanguage).toBe("id");
+    expect(config.workflow).toBe("delivery");
+    expect(existsSync(path.join(root, result.ray, ".board", "harness"))).toBe(false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

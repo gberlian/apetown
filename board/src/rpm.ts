@@ -116,6 +116,16 @@ function findSection(l: Lines, id: string) {
 }
 export class EditError extends Error { status: number; constructor(message: string, status = 400) { super(message); this.status = status; } }
 
+export function setWorkspaceTitle(md: string, value: string): string {
+  const title = oneLine(value);
+  if (!title) throw new EditError("Enter a workspace title.");
+  const l = split(md);
+  const at = l.lines.findIndex(line => /^#\s/.test(line));
+  if (at === -1) l.lines.unshift("# " + title, "");
+  else l.lines[at] = "# " + title;
+  return join(l);
+}
+
 export function setHeader(md: string, key: HeaderKey, value: string): string {
   const l = split(md);
   const first = l.lines.findIndex((x) => /^##\s/.test(x));

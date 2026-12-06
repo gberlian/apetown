@@ -11,6 +11,7 @@ import { ensurePort, readPort, LOOPBACK } from "./project-port.ts";
 import { tailnetEnabled, tailscaleTailnet, type Tailnet } from "./tailnet.ts";
 import type { BoardFeatures } from "./config.ts";
 import { rmSync } from "node:fs";
+import { deliveryStore, readDeliveryPreviews } from "./delivery-projects.ts";
 
 export type ServiceSpec = { name: string; command: string; cwd?: string; env?: Record<string, string> };
 export type ServiceState = { name: string; pid: number | null; wanted: "up" | "down"; status: "running" | "starting" | "crashed" | "stopped";
@@ -32,7 +33,7 @@ export function readTailnet(projectDir: string, name: string): TailnetState | nu
 const specPort = (projectDir: string, s: ServiceSpec) => (s.env?.PORT ? Number(s.env.PORT) : readPort(projectDir));
 const signature = (s: ServiceSpec) => JSON.stringify([s.command, s.cwd ?? "", s.env ?? {}]);
 
-export function readSpecs(projectDir: string): ServiceSpec[] {
+function readWorkspaceSpecs(projectDir: string): ServiceSpec[] {
   const f = servicesFile(projectDir);
   if (!existsSync(f)) return [];
   const raw = JSON.parse(readFileSync(f, "utf8"));
@@ -44,10 +45,13 @@ export function readSpecs(projectDir: string): ServiceSpec[] {
     return { name: s.name, command: s.command, ...(typeof s.cwd === "string" && s.cwd ? { cwd: s.cwd } : {}), ...(env ? { env } : {}) };
   });
 }
+export function readSpecs(projectDir: string): ServiceSpec[] {
+  return [...readWorkspaceSpecs(projectDir), ...readDeliveryPreviews(projectDir)];
+}
 
 /** Adds or replaces one service entry (by name). */
 export function writeSpec(projectDir: string, spec: ServiceSpec): ServiceSpec[] {
-  const list = readSpecs(projectDir).filter((s) => s.name !== spec.name).concat([spec]);
+  const list = readWorkspaceSpecs(projectDir).filter((s) => s.name !== spec.name).concat([spec]);
   readSpecsCheck(list);
   mkdirSync(path.dirname(servicesFile(projectDir)), { recursive: true });
   writeFileSync(servicesFile(projectDir), JSON.stringify(list, null, 2) + "\n");
@@ -181,7 +185,11 @@ export class ServiceManager {
 
   private rays(): string[] {
     if (this.opts.rays) return this.opts.rays();
-    try { return readdirSync(this.raysRoot).filter((n) => !n.startsWith(".") && (existsSync(servicesFile(path.join(this.raysRoot, n))) || existsSync(servicesDir(path.join(this.raysRoot, n))))); } catch { return []; }
+    try { return readdirSync(this.raysRoot).filter(n => {
+      if (n.startsWith(".")) return false;
+      const dir = path.join(this.raysRoot, n);
+      return existsSync(servicesFile(dir)) || existsSync(servicesDir(dir)) || existsSync(deliveryStore(dir));
+    }); } catch { return []; }
   }
   async syncAll() { for (const ray of this.rays()) { try { await this.sync(ray); } catch {} } }
 

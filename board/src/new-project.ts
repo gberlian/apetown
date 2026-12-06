@@ -1,16 +1,11 @@
-import { isReplyLanguage, type ReplyLanguage } from "./harness/reply-language.ts";
+import { isReplyLanguage } from "./harness/reply-language.ts";
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { buildOnboardingDecisions, publishDecision } from './onboarding-decisions.ts';
-import { newProjectRoles } from './project-skills.ts';
-
-export type HarnessConfig = { provider: 'claude' | 'codex'; auth: 'relay' | 'oauth' | 'apikey'; model: string; replyLanguage?: ReplyLanguage };
+import type { HarnessConfig } from './harness/provider.ts';
 export type Connection = { ok: boolean; model: string; detail: string };
 export type NewProjectDeps = {
   testConnection: (cfg: HarnessConfig) => Promise<Connection>;
-  enqueue: (root: string, ray: string, item: {at: string; kind: 'start'; ref: string}) => unknown;
-  startHarness: (root: string, ray: string) => unknown;
 };
 export function validProjectName(name: unknown): name is string {
   return typeof name === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(name) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(name);
@@ -39,8 +34,8 @@ export function validateProject(root: string, body: unknown) {
   return { name, mission: vision, purpose, cfg };
 }
 async function dependencies(): Promise<NewProjectDeps> {
-  const [{testConnection}, {enqueue}, {startHarness}] = await Promise.all([import('./harness/provider.ts'), import('./harness/inbox.ts'), import('./harness/runner.ts')]);
-  return {testConnection, enqueue, startHarness};
+  const {testConnection} = await import('./harness/provider.ts');
+  return {testConnection};
 }
 export async function testNewProject(root: string, body: unknown, deps?: NewProjectDeps) {
   const {cfg} = validateProject(root, body);
@@ -87,31 +82,17 @@ export async function createNewProject(root: string, body: unknown, deps?: NewPr
     for (const folder of ['plans','decisions','insights','docs','.board']) fs.mkdirSync(path.join(temp,folder));
     for (const folder of ['plans','decisions','insights','docs']) fs.writeFileSync(path.join(temp,folder,'.gitkeep'),'');
     const goals = emptyBoard(name,mission,purpose);
-    // A project on Codex runs its built-in roles on Codex too: the machine may have no Claude login.
-    const roles: Record<string, any> = newProjectRoles();
-    if (cfg.provider === 'codex') for (const [r, v] of Object.entries(roles)) if (v?.provider === 'claude') roles[r] = { provider: 'codex', model: connection.model.replace(/^codex:/, '') };
-    fs.writeFileSync(path.join(temp,'.board','roles.json'),JSON.stringify(roles,null,2)+'\n');
     fs.writeFileSync(path.join(temp,'GOALS.md'),goals);
     fs.writeFileSync(path.join(temp,'README.md'),`# ${name}\n\n${mission}\n\n| Repo | Path |\n| --- | --- |\n| Project folder | . |\n`);
-    fs.writeFileSync(path.join(temp,'.board','harness.json'),JSON.stringify({...cfg, model:connection.model},null,2)+'\n');
+    fs.writeFileSync(path.join(temp,'.board','harness.json'),JSON.stringify({...cfg, model:connection.model, workflow:'delivery'},null,2)+'\n');
     fs.writeFileSync(path.join(temp,'.gitignore'),'.board/harness/\n');
-    // Publish the first questions in the staging folder so a failure rolls back the whole project.
-    const onboarding = purpose ? [] : buildOnboardingDecisions(mission).map(draft => publishDecision(temp!, draft).id);
-    // Initialise before the folder becomes visible: even answers made before the first tick must be delivered.
-    const harness = path.join(temp,'.board','harness');
-    fs.mkdirSync(harness,{recursive:true});
-    fs.writeFileSync(path.join(harness,'seen.json'),JSON.stringify({answers:[],lastWake:Date.now(),...(purpose ? {} : {onboarding:{ids:onboarding,mission}})}));
     git(temp,'init');
     // The agent commits in this folder: give it an identity (the machine's own, else a local one) so its commits never fail.
     git(temp,'config','user.name',globalGit('user.name')||'Apetown agent'); git(temp,'config','user.email',globalGit('user.email')||'agent@localhost');
     git(temp,'add','--all'); git(temp,'commit','-m','Initialize project');
     validateProject(root,body);
     fs.renameSync(temp,key); temp=undefined; published=true;
-    await d.enqueue(root,name,{at:new Date().toISOString(),kind:'start',ref:'new-project'});
     undo = addRegistry(root,name);
-    // The runner may return a long-lived loop; do not await that loop.
-    const running = d.startHarness(root,name);
-    if (running && typeof (running as PromiseLike<unknown>).then === 'function') void Promise.resolve(running).catch(e=>console.error('Harness startup failed:',e));
     return {ok:true,ray:name,href:`/board/p/${encodeURIComponent(name)}`,model:connection.model};
   } catch(e) {
     if (undo) undo();

@@ -1,0 +1,290 @@
+/** Details scoped to the selected project's sidebar. */
+export const DELIVERY_SIDEBAR_CLIENT = `
+const detailTabs = document.getElementById("project-detail-tabs");
+const projectDetails = document.getElementById("project-details");
+let projectDetail = "chat";
+const detailCache = new Map();
+const detailRequests = new Set();
+const documentPreviews = new Map();
+async function inspectArtifact(id) {
+  const project = deliveryData?.projects.find(p => p.artifacts.some(a => a.id === id));
+  const artifact = project?.artifacts.find(a => a.id === id);
+  if (!artifact) return;
+  const panelKey = { artifact: id };
+  beginPanel(panelKey);
+  const card = document.createElement("div");
+  card.className = "pcard";
+  const title = document.createElement("h2");
+  title.textContent = artifact.title;
+  card.append(title);
+  pbody.replaceChildren(card);
+  showPanel();
+  if (artifact.kind === "note") {
+    const note = document.createElement("div");
+    note.className = "msg delivery-artifact-note";
+    card.append(note);
+    await renderProjectMarkdown(note, artifact.text);
+    return;
+  }
+  const url = deliveryUrl + "/" + project.id + "/artifacts/" + artifact.id;
+  if (/\\.(png|jpe?g|gif|webp)$/i.test(artifact.filename)) {
+    const image = document.createElement("img");
+    image.className = "delivery-artifact-image";
+    image.alt = artifact.title;
+    image.src = url;
+    card.append(image);
+  } else {
+    const content = document.createElement("div");
+    content.className = "msg delivery-artifact-note";
+    content.textContent = "Loading…";
+    card.append(content);
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw Error("Could not open this file.");
+      const text = await response.text();
+      if (panelCard === panelKey && /\\.md$/i.test(artifact.filename)) {
+        content.classList.add("board-document");
+        await renderProjectMarkdown(content, text);
+      }
+      else if (panelCard === panelKey) content.replaceChildren(Object.assign(document.createElement("pre"), { textContent: text }));
+    } catch (error) { content.textContent = error.message; }
+  }
+  if (panelCard !== panelKey) return;
+  const download = document.createElement("a");
+  download.href = url;
+  download.download = artifact.filename;
+  download.textContent = "Download " + artifact.filename;
+  card.append(download);
+}
+function projectDecisions(project) {
+  return (P?.decisionInbox || []).filter(item => (item.decision?.project || item.card?.result) === project.id);
+}
+function projectDecisionsHtml(project) {
+  const choice = item => {
+    if (decisionOpen(item)) return "Needs your answer";
+    const answer = item.answer;
+    if (answer?.key === "dismissed") return "Dismissed";
+    return item.decision?.options.find(option => option.key === answer?.key)?.label || (answer?.answers ? (item.decision?.questions || []).map(question => {
+      const value = answer.answers[question.key];
+      return question.options?.find(option => option.key === value?.key)?.label || value?.note;
+    }).filter(Boolean).join(" · ") : answer?.note) || "Answered";
+  };
+  const rows = projectDecisions(project).sort((a,b) => Number(decisionOpen(b)) - Number(decisionOpen(a))).map(item =>
+    '<button type="button" class="decision-row" data-project-decision="' + esc(item.id) + '">' +
+    '<span class="decision-title">' + esc(item.decision?.title || "Unavailable decision") + '</span><span class="decision-choice"' +
+    (decisionOpen(item) ? ' data-pending' : '') + '>' + esc(choice(item)) + '</span></button>').join("");
+  return projectDetailAction("decision", "New decision") +
+    (rows ? '<div class="project-records">' + rows + '</div>' : '<p class="mute">No decisions yet.</p>');
+}
+function projectDocuments(project) {
+  const documents = previewOptions(project).filter(file => /\\.(md|txt|csv)$/i.test(file.name) && !file.repeat);
+  for (const note of project.artifacts.filter(artifact => artifact.kind === "note").reverse()) {
+    documents.push({ key:"note:" + note.id, title:note.title, name:"note.md", text:note.text });
+  }
+  const cards = P?.results?.find(result => result.id === project.id)?.cards || [];
+  for (const card of cards) for (const proof of card.proofLinks || []) {
+    const relative = new URL(proof.href, location.href).searchParams.get("path");
+    if (!relative || documents.some(doc => doc.name === relative)) continue;
+    documents.push({ key:"doc:" + relative, title:relative.split("/").at(-1), name:relative, href:API + "/doc?path=" + encodeURIComponent(relative) });
+  }
+  return documents;
+}
+function projectDetailAction(kind, title) {
+  return P?.editEnabled ? '<div class="project-detail-actions"><button type="button" data-project-create="' + kind + '">' + title + '</button></div>' : "";
+}
+function projectDocumentsHtml(project) {
+  const documents = projectDocuments(project);
+  const files = project.artifacts.filter(item => item.kind !== "note" && !documents.some(doc => doc.name === item.source));
+  const rows = documents.map(doc => '<button type="button" class="project-document-row" data-project-document="' + esc(doc.key) + '" data-document-source="' + esc(doc.href) + '"><strong>' +
+    esc(doc.title) + '</strong><span class="project-document-excerpt">' + esc(doc.text === undefined ? "" : excerpt(doc.text)) + '</span></button>').join("");
+  const otherFiles = files.length ? '<ul class="delivery-artifacts">' + files.map(file => artifactHtml(project, file)).join("") + '</ul>' : "";
+  return projectDetailAction("note", "Add note") + rows + otherFiles +
+    (!documents.length && !files.length ? '<p class="mute">No documents yet.</p>' : "");
+}
+function excerpt(text) {
+  const lines = text.trim().split(String.fromCharCode(10));
+  if (lines[0]?.startsWith("# ")) lines.shift();
+  return lines.filter(line => line.trim()).slice(0, 3).map(line => line
+    .replace(/^\\s*(?:>+|#{1,6})\\s*/, "").replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, "$1"))
+    .join(String.fromCharCode(10)).slice(0, 280);
+}
+async function readSidebarDocument(doc) {
+  if (doc.text !== undefined) return { text:doc.text };
+  const response = await fetch(doc.href, { cache:"no-store", signal:AbortSignal.timeout(8000) });
+  if (!response.ok) throw Error("Could not open this file.");
+  const text = await response.text();
+  if (!doc.key.startsWith("doc:")) return { text };
+  const html = new DOMParser().parseFromString(text, "text/html");
+  const parts = JSON.parse(html.getElementById("doc-data").textContent);
+  return { text:parts[0]?.text || "", parts };
+}
+function loadSidebarDocuments(project) {
+  const documents = projectDocuments(project);
+  for (const row of projectDetails.querySelectorAll("[data-project-document]")) {
+    if (row.dataset.loaded) continue;
+    row.dataset.loaded = "1";
+    const doc = documents.find(item => item.key === row.dataset.projectDocument);
+    if (!doc || doc.text !== undefined) continue;
+    if (!documentPreviews.has(doc.href)) {
+      if (documentPreviews.size >= 100) documentPreviews.delete(documentPreviews.keys().next().value);
+      documentPreviews.set(doc.href, readSidebarDocument(doc).then(({ text }) => excerpt(text)).catch(() => {
+        documentPreviews.delete(doc.href);
+        return "";
+      }));
+    }
+    void documentPreviews.get(doc.href).then(text => { row.querySelector(".project-document-excerpt").textContent = text; });
+  }
+}
+async function openSidebarDocument(doc) {
+  const session = { projectDocument:doc.key };
+  beginPanel(session);
+  panel.classList.add("wide");
+  pbody.innerHTML = '<div class="pcard"><h2>' + esc(doc.title) + '</h2><div class="board-document">Loading…</div></div>';
+  showPanel();
+  const area = pbody.querySelector(".board-document");
+  try {
+    const { text, parts } = await readSidebarDocument(doc);
+    if (panelCard !== session) return;
+    if (parts) {
+      area.replaceChildren();
+      await renderBoardDocument(area, parts, RAY);
+    } else await renderProjectMarkdown(area, text);
+  } catch (error) { if (panelCard === session) area.textContent = error.message; }
+}
+function projectCodeHtml(project, repo) {
+  if (!repo) return '<p class="mute">No repository for this project.</p>';
+  const branch = repo.branch?.startsWith("apetown-chat/") ? "" : repo.branch;
+  return (branch ? '<div class="repo-path"><code title="' + esc(repo.path) + '">' + esc(branch) + '</code></div>' : "") +
+    (repo.error ? '<p class="bad">' + esc(repo.error) + '</p>' : "") +
+    (repo.commits.length ? '<ul class="detail-list">' + repo.commits.map(commit =>
+      '<li class="detail-row"><a data-project-commit href="/board/diff?' +
+      esc(new URLSearchParams({ ray:RAY, project:project.id, hash:commit.hash }).toString()) +
+      '">' + esc(commit.subject) + '</a><small title="' + esc(commit.hash) + '">' + esc(shortDate(commit.at)) + '</small></li>').join("") + '</ul>' :
+      '<p class="mute">No commits yet.</p>');
+}
+function projectSkillsHtml(skills) {
+  return projectDetailAction("skill", "Add skill") + (skills?.length ? '<ul class="detail-list">' + skills.map(skill =>
+    '<li class="detail-row"><button type="button" data-project-skill="' + esc(skill.name) + '" title="' + esc(skill.description) + '">' +
+    esc(skill.name) + '</button></li>').join("") + '</ul>' : '<p class="mute">No project skills yet.</p>');
+}
+function renderProjectDetails() {
+  if (TASK_BOARD) return;
+  const project = deliveryData?.projects.find(item => item.id === selectedProject);
+  detailTabs.hidden = !project;
+  sidebarProjectHeading.hidden = !project;
+  document.getElementById("sidebar-project-title").textContent = project?.title || "";
+  if (project) detailTabs.setAttribute("aria-label", project.title + " sidebar");
+  const count = document.getElementById("project-decision-count");
+  const pending = project ? projectDecisions(project).filter(decisionOpen).length : 0;
+  count.textContent = pending || "";
+  count.hidden = !pending;
+  for (const button of detailTabs.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.projectDetail === projectDetail));
+  const show = !!project && projectDetail !== "chat";
+  projectDetails.hidden = !show;
+  projectDetails.closest(".chat").classList.toggle("has-project-details", show);
+  if (!show) return;
+  const data = detailCache.get(project.id + ":" + projectDetail);
+  const html = projectDetail === "decisions" ? projectDecisionsHtml(project)
+    : projectDetail === "documents" ? projectDocumentsHtml(project)
+    : !data ? '<p class="mute">Loading…</p>'
+    : data.error ? '<p class="bad" role="status">' + esc(data.error) + '</p>'
+    : projectDetail === "code" ? projectCodeHtml(project, data.repo) : projectSkillsHtml(data.skills);
+  if (projectDetails.rendered !== html) {
+    projectDetails.innerHTML = html;
+    projectDetails.rendered = html;
+  }
+  if (projectDetail === "documents") loadSidebarDocuments(project);
+}
+async function loadProjectDetail(force = false) {
+  const kind = projectDetail, project = selectedProject;
+  if (!project) return;
+  if (kind !== "code" && kind !== "skills") return;
+  const key = project + ":" + kind;
+  if (detailRequests.has(key) || (!force && Date.now() - (detailCache.get(key)?.at || 0) < 15000)) return;
+  detailRequests.add(key);
+  try {
+    const response = await fetch(deliveryUrl + "/" + project + "/" + kind, { cache:"no-store", signal:AbortSignal.timeout(8000) });
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || "Could not load this view.");
+    detailCache.set(key, { ...data, at:Date.now() });
+  } catch (error) { detailCache.set(key, { error:error.message, at:Date.now() }); }
+  finally { detailRequests.delete(key); renderProjectDetails(); }
+}
+function showProjectDetails(kind) {
+  if (TASK_BOARD) return;
+  projectDetail = kind;
+  projectDetails.scrollTop = 0;
+  renderProjectDetails();
+  setMobilePane("agents");
+  void loadProjectDetail(true);
+}
+detailTabs.onclick = e => {
+  const kind = e.target.closest("[data-project-detail]")?.dataset.projectDetail;
+  if (kind) showProjectDetails(kind);
+};
+async function openProjectText(title, url, read) {
+  const session = { projectText:url };
+  beginPanel(session);
+  panel.classList.add("wide");
+  pbody.innerHTML = '<div class="pcard"><h2>' + esc(title) + '</h2><div class="board-document">Loading…</div></div>';
+  showPanel();
+  const area = pbody.querySelector(".board-document");
+  try {
+    const response = await fetch(url, { cache:"no-store", signal:AbortSignal.timeout(8000) });
+    if (!response.ok) throw Error("This file could not be opened.");
+    const text = await read(response);
+    if (panelCard === session) await renderProjectMarkdown(area, text);
+  } catch (error) { if (panelCard === session) area.textContent = error.message; }
+}
+projectDetails.onclick = e => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const target = e.target.closest("button,a");
+  const project = deliveryData?.projects.find(item => item.id === selectedProject);
+  if (!target || !project) return;
+  const { projectDecision, projectCreate, projectDocument, openArtifact, projectSkill } = target.dataset;
+  if (projectDecision) void openDecision(RAY, projectDecision);
+  else if (projectCreate) openProjectRecordForm(project.id, projectCreate);
+  else if (projectDocument) {
+    const doc = projectDocuments(project).find(item => item.key === projectDocument);
+    if (doc) void openSidebarDocument(doc);
+  }
+  else if (openArtifact) void inspectArtifact(openArtifact);
+  else if (projectSkill) void openProjectText(projectSkill, deliveryUrl + "/" + project.id + "/skills/" + encodeURIComponent(projectSkill), async response => (await response.json()).text);
+  else if (target.hasAttribute("data-project-commit")) { e.preventDefault(); openCommitDiff(target); }
+};
+const projectRecordForms = {
+  note: { title:"Add note", action:"artifacts", fields:[["title","Title",160],["text","Note",16000,5]] },
+  decision: { title:"New decision", action:"decisions",
+    fields:[["title","Title",160],["question","Question",2000,3],["choices","Choices, one per line",2000,4]] },
+  skill: { title:"Add skill", action:"skills", fields:[["name","Name (lowercase and hyphens)",64],["description","When to use it",240],["text","Instructions",16000,7]] },
+};
+function openProjectRecordForm(project, kind) {
+  const spec = projectRecordForms[kind];
+  if (!spec) return;
+  const session = { project, kind };
+  beginPanel(session);
+  const fields = spec.fields.map(([name,label,max,rows]) => '<label for="record-' + name + '">' + label + '</label>' +
+    (rows ? '<textarea id="record-' + name + '" name="' + name + '" rows="' + rows + '" maxlength="' + max + '" required></textarea>' :
+      '<input id="record-' + name + '" name="' + name + '" maxlength="' + max + '" required>')).join("");
+  pbody.innerHTML = '<div class="pcard"><h2>' + spec.title + '</h2><form class="task-edit">' + fields +
+    '<div class="task-detail-actions"><button type="submit">Save</button></div><output class="bad" role="status"></output></form></div>';
+  showPanel();
+  const form = pbody.querySelector("form");
+  form.elements[0].focus();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      await projectAction(deliveryUrl + "/" + project + "/" + spec.action, Object.fromEntries(new FormData(form)));
+      if (panelCard === session) closePanel();
+      if (kind === "decision") await load(true);
+      else if (kind === "skill") { detailCache.delete(project + ":skills"); await loadProjectDetail(true); }
+      else await loadDeliveryBoard();
+    } catch (error) {
+      form.querySelector("output").textContent = error.message;
+      button.disabled = false;
+    }
+  };
+}
+`;

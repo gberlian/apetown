@@ -9,7 +9,7 @@ import { servicesDir } from "../services.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function waitUp(projectDir: string, name: string, ms = 15_000): Promise<string> {
+export async function waitUp(projectDir: string, name: string, ms = 15_000): Promise<string> {
   const until = Date.now() + ms;
   while (Date.now() < until) {
     const st = readState(projectDir, name);

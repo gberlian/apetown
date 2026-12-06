@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { projectCodeRepository, projectRepository, type DeliveryProject } from "../delivery-projects.ts";
+import type { AgentWatch } from "../agent-watch.ts";
 import { parseRpm } from "../rpm.ts";
 import { CLAUDE_DEFAULT, CODEX_DEFAULT, readConfig } from "./provider.ts";
 import { spawnAsync } from "./tasks.ts";
@@ -10,15 +12,19 @@ import type { TurnRecord } from "./runner.tsx";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Card = { project: string; result: string; title: string; acceptance?: string };
-export type ProjectChat = { id: string; title: string; createdAt: string; branch: string; base: string; card?: Card; model?: string };
-type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; endedAt?: string };
+export type ProjectChat = {
+  id: string; title: string; createdAt: string; branch: string; base: string; card?: Card; model?: string;
+  projectId?: string; paused?: boolean; started?: boolean; watch?: AgentWatch;
+};
+type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; endedAt?: string; source?: "task" | "document" | "decision"; project?: string };
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
   ms?: number; usage?: TurnRecord["usage"];
+  toolExecution?: "inside-codex-turn" | "after-runtime-response";
   steps: { index: number; ms?: number; responseText?: string; capture: RuntimeCapture }[];
 };
 export type ChatEvent =
   | { kind: "start"; id: string; at?: string; name: string; input: unknown; step?: number; title?: string }
-  | { kind: "end"; id: string; at?: string; output: string; failed: boolean };
+  | { kind: "end"; id: string; at?: string; durationMs?: number; output: string; failed: boolean };
 
 export class ChatError extends Error {
   readonly status: number;
@@ -26,6 +32,14 @@ export class ChatError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+function defaultProjectWatch(project: string): AgentWatch {
+  return { role:"", system:"", projects:[project], documents:[], skills:[], board:true, react:true };
+}
+
+export function projectChatWatch(chat: ProjectChat) {
+  return chat.watch ?? (chat.projectId ? defaultProjectWatch(chat.projectId) : undefined);
 }
 
 const chatRoot = (root: string, ray: string) => path.join(root, ray, ".board", "harness", "chats");
@@ -53,9 +67,40 @@ async function git(dir: string, args: string[]) {
   return r.stdout.trim();
 }
 
-export async function createProjectChat(root: string, ray: string, body: { title?: unknown; result?: unknown; index?: unknown; model?: string }) {
+export function projectAgentCheckout(root: string, ray: string, chat: ProjectChat, project: string) {
+  return CHAT_ID.test(project) && projectCodeRepository(root, ray, project) && chat.projectId !== project
+    ? path.join(directory(root, ray, chat.id), "projects", project) : checkoutPath(root, ray, chat.id);
+}
+
+export async function prepareProjectCheckout(root: string, ray: string, chat: ProjectChat, project: string) {
+  const repo = CHAT_ID.test(project) ? projectCodeRepository(root, ray, project) : undefined;
+  const checkout = projectAgentCheckout(root, ray, chat, project);
+  if (!repo) return checkout;
+  const head = await git(repo, ["rev-parse", "HEAD"]);
+  if (!existsSync(path.join(checkout, ".git"))) {
+    mkdirSync(path.dirname(checkout), { recursive: true });
+    const branch = chat.projectId === project ? chat.branch : chat.branch + "-" + project;
+    await git(repo, ["worktree", "add", "-b", branch, checkout, head]);
+  } else if (!(await git(checkout, ["status", "--porcelain"]))) {
+    // The chat may already have its own commits. Keep them when it needs to rebase.
+    await git(checkout, ["merge", "--ff-only", head]).catch(() => {});
+  }
+  return checkout;
+}
+
+export async function integrateProjectCommit(repo: string, commit: string) {
+  if (await git(repo, ["status", "--porcelain"])) throw new ChatError("Commit the edits in the project repository before integrating this task.", 409);
+  await git(repo, ["merge", "--ff-only", commit]).catch(() => {
+    throw new ChatError("The project changed. Rebase your checkout onto main, verify the result, and rerun the check.", 409);
+  });
+  if (await git(repo, ["rev-parse", "HEAD"]) !== commit) {
+    throw new ChatError("The project has a newer version. Update your checkout and validate again.", 409);
+  }
+}
+
+export async function createProjectChat(root: string, ray: string, body: { title?: unknown; result?: unknown; index?: unknown; model?: string; watch?: AgentWatch }, project?: DeliveryProject) {
   if (!readConfig(root, ray)) throw new ChatError("Connect an AI account for this workspace first.", 409);
-  const source = path.join(root, ray);
+  const source = project && projectRepository(root, ray, project.id) || path.join(root, ray);
   let card: Card | undefined;
   if (body.result !== undefined || body.index !== undefined) {
     const rpm = parseRpm(readFileSync(path.join(source, "GOALS.md"), "utf8"), ray);
@@ -64,23 +109,23 @@ export async function createProjectChat(root: string, ray: string, body: { title
     if (!result || !step) throw new ChatError("This card is no longer on the board.", 404);
     card = { project: result.title, result: result.id, title: step.text, acceptance: step.acceptance };
   }
-  const title = typeof body.title === "string" ? body.title.trim() : card?.title || "";
+  const title = project?.title ?? (typeof body.title === "string" ? body.title.trim() : card?.title || "");
   if (!title || title.length > 160) throw new ChatError("Enter a chat name of up to 160 characters.");
   const top = await git(source, ["rev-parse", "--show-toplevel"]).catch(() => "");
   if (!top || realpathSync(top) !== realpathSync(source)) {
-    throw new ChatError("Parallel chats need a Git repository in this workspace.", 409);
+    throw new ChatError("Agent chats need a Git repository in this workspace.", 409);
   }
   const base = await git(source, ["rev-parse", "--verify", "HEAD"]).catch(() => {
-    throw new ChatError("Make the first Git commit in this workspace before starting a parallel chat.", 409);
+    throw new ChatError("Make the first Git commit in this workspace before starting an agent chat.", 409);
   });
-  const id = randomUUID(), branch = "apetown-chat/" + id;
+  const id = project && CHAT_ID.test(project.id) ? project.id : randomUUID(), branch = "apetown-chat/" + id;
   const dir = directory(root, ray, id), checkout = checkoutPath(root, ray, id);
   mkdirSync(path.join(dir, "turns"), { recursive: true });
   try {
     try { writeFileSync(path.join(chatRoot(root, ray), ".gitignore"), "*\n", { flag: "wx" }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
     await git(source, ["worktree", "add", "-b", branch, checkout, base]);
-    const chat: ProjectChat = { id, title, createdAt: new Date().toISOString(), branch, base, card, model: body.model };
+    const chat: ProjectChat = { id, title, createdAt: new Date().toISOString(), branch, base, card, model: body.model, projectId: project?.id, watch: body.watch };
     save(path.join(dir, "chat.json"), chat);
     return chat;
   } catch (error) {
@@ -100,6 +145,66 @@ export function updateProjectChatModel(root: string, ray: string, id: string, mo
   const chat = { ...getProjectChat(root, ray, id), model };
   save(path.join(directory(root, ray, id), "chat.json"), chat);
   return { model };
+}
+
+const enabling = new Map<string, Promise<ProjectChat>>();
+export function enableDeliveryAgent(root: string, ray: string, project: DeliveryProject, attach = false) {
+  const dir = directory(root, ray, project.id);
+  const pending = enabling.get(dir);
+  if (pending) return pending;
+  const enable = (async () => {
+    const prior = CHAT_ID.test(project.id) ? undefined : listProjectChats(root, ray).find(chat => chat.projectId === project.id);
+    const existing = prior ? getProjectChat(root, ray, prior.id) : read<ProjectChat>(path.join(dir, "chat.json"));
+    const watch = defaultProjectWatch(project.id);
+    const chat = existing ?? await createProjectChat(root, ray, attach ? { watch } : {}, project);
+    if (chat.projectId !== project.id) throw new ChatError("This chat belongs to another project.", 409);
+    const file = path.join(directory(root, ray, chat.id), "chat.json");
+    if (attach && !chat.watch) {
+      chat.watch = watch;
+      save(file, chat);
+    }
+    if (chat.paused && !attach) {
+      chat.paused = false;
+      save(file, chat);
+    }
+    if (!attach && !chat.started) {
+      queueProjectChat(root, ray, chat.id, { id:chat.id, text: "Start working on the project expectations." });
+      chat.started = true;
+      save(file, chat);
+    }
+    return chat;
+  })();
+  enabling.set(dir, enable);
+  void enable.finally(() => enabling.delete(dir)).catch(() => {});
+  return enable;
+}
+
+export function pauseDeliveryAgent(root: string, ray: string, id: string) {
+  const chat = getProjectChat(root, ray, id);
+  if (!chat.projectId) throw new ChatError("This chat has no project agent.", 404);
+  const dir = directory(root, ray, id);
+  if (getTurns(dir).some(busy)) throw new ChatError("Wait for the current reply before pausing the agent.", 409);
+  chat.paused = true;
+  save(path.join(dir, "chat.json"), chat);
+  return chat;
+}
+
+export function resetDeliveryChat(root: string, ray: string, id: string) {
+  const chat = getProjectChat(root, ray, id);
+  if (!chat.projectId && !chat.watch) throw new ChatError("This chat has no project agent.", 404);
+  const dir = directory(root, ray, id);
+  if (getTurns(dir).some(busy)) throw new ChatError("Wait for the current reply before resetting the chat.", 409);
+  const turns = path.join(dir, "turns");
+  if (entries(turns).length) renameSync(turns, path.join(dir, "history-" + randomUUID()));
+  mkdirSync(turns, { recursive: true });
+  return { ok: true };
+}
+export function pauseWatcher(root: string, ray: string, id: string, paused: boolean) {
+  const chat = getProjectChat(root, ray, id);
+  if (!projectChatWatch(chat)) throw new ChatError("This chat has no watch settings.", 404);
+  chat.paused = paused;
+  save(path.join(directory(root, ray, id), "chat.json"), chat);
+  return chat;
 }
 function chatConfig(root: string, ray: string, chat: ProjectChat) {
   const cfg = readConfig(root, ray);
@@ -135,8 +240,18 @@ export function listProjectChats(root: string, ray: string) {
     const chat = read<ProjectChat>(path.join(dir, "chat.json"));
     if (!chat) return [];
     const last = getTurns(dir).at(-1);
-    return [{ id, title: chat.title, card: chat.card, busy: busy(last), running: !!last?.pid && busy(last), updatedAt: last?.at ?? chat.createdAt }];
+    const watch = projectChatWatch(chat);
+    return [{ id, title: chat.title, card: chat.card, projectId: chat.projectId, watching: !!watch,
+      watchedProjects: watch?.react ? watch.projects : [], paused: chat.paused, busy: busy(last),
+      running: !!last?.pid && busy(last), createdAt: chat.createdAt, updatedAt: last?.at ?? chat.createdAt }];
   }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function taskReaction(root: string, ray: string, agent: string, eventId: string) {
+  if (!CHAT_ID.test(eventId)) return;
+  const turn = readTurn(directory(root, ray, agent), eventId);
+  if (turn?.source !== "task") return;
+  return turn.error ? "Interrupted" : busy(turn) ? "Working" : "Replied";
 }
 function readEvents(dir: string, id: string): ChatEvent[] {
   try {
@@ -151,8 +266,8 @@ export async function projectChatView(root: string, ray: string, id: string) {
   const turns = getTurns(dir);
   const head = await git(checkout, ["rev-parse", "--verify", "HEAD"]).catch(() => null);
   return {
-    ...chat, checkout, head, busy: busy(turns.at(-1)),
-    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error }) => ({ id, at, endedAt, text, answer, error, events: readEvents(dir, id) })),
+    ...chat, watch:projectChatWatch(chat), provider:readConfig(root, ray)?.provider, checkout, head, busy:busy(turns.at(-1)),
+    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source }) => ({ id, at, endedAt, text, answer, error, source, events: readEvents(dir, id) })),
   };
 }
 
@@ -167,7 +282,7 @@ export async function projectChatContext(root: string, ray: string, id: string) 
   const chat = getProjectChat(root, ray, id);
   const cfg = chatConfig(root, ray, chat);
   const { projectChatPrompt } = await import("./project-chat-prompt.ts");
-  const { system, toolList } = projectChatPrompt(ray, chat, checkoutPath(root, ray, id), cfg);
+  const { system, toolList } = projectChatPrompt(ray, chat, checkoutPath(root, ray, id), cfg, root);
   const turns = getTurns(directory(root, ray, id));
   return { model: cfg.model, system, toolList, history: turnHistory(turns), busy: busy(turns.at(-1)) };
 }
@@ -189,18 +304,19 @@ export function projectChatTurnDetails(root: string, ray: string, id: string, tu
     step.tools.push({ name: e.name, title: e.title, args: typeof e.input === "string" ? e.input : JSON.stringify(e.input, null, 2),
       out: end?.output, error: end?.failed,
       startedMs: e.at ? Date.parse(e.at) - Date.parse(turn.at) : undefined,
-      ms: e.at && end?.at ? Date.parse(end.at) - Date.parse(e.at) : undefined });
+      ms: end?.durationMs ?? (e.at && end?.at ? Date.parse(end.at) - Date.parse(e.at) : undefined) });
     steps.set(index, step);
   }
   const recorded = [...steps.values()].sort((a, b) => a.index - b.index);
   const details = turnDetails({ at: turn.at, model: trace?.model ?? turn.model ?? "", provider: trace?.provider ?? "", auth: trace?.auth,
     ms: trace?.ms, usage: trace?.usage, message: turn.text, answer: turn.answer ?? "", error: turn.error,
     steps: recorded.map(step => ({ ...step, ms: step.ms ?? 0 })) }, recorded.map(step => step.capture));
-  return { ...details, busy: busy(turn) };
+  return { ...details, toolExecution:trace?.toolExecution, busy:busy(turn) };
 }
 
-export function queueProjectChat(root: string, ray: string, id: string, input: { id?: unknown; text?: unknown }) {
+export function queueProjectChat(root: string, ray: string, id: string, input: { id?: unknown; text?: unknown; source?: Turn["source"]; project?: string }) {
   const chat = getProjectChat(root, ray, id);
+  if (chat.paused && (!projectChatWatch(chat) || input.source)) throw new ChatError("Resume the agent before delivering this message.", 409);
   const cfg = chatConfig(root, ray, chat);
   if (typeof input.id !== "string" || !CHAT_ID.test(input.id)) throw new ChatError("Invalid message ID.");
   const text = typeof input.text === "string" ? input.text.trim() : "";
@@ -210,7 +326,7 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   if (existing?.text === text) return { id: existing.id };
   if (existing) throw new ChatError("This message ID belongs to another message.", 409);
   if (getTurns(dir).some(busy)) throw new ChatError("This chat is still working. You can send a message in another chat.", 409);
-  const at = new Date().toISOString(), turn: Turn = { id: input.id, text, at, model: cfg.model };
+  const at = new Date().toISOString(), turn: Turn = { id: input.id, text, at, model: cfg.model, source: input.source, project: input.project };
   const file = turnFile(dir, turn.id);
   save(file, turn);
   try {
@@ -227,7 +343,7 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
 
 export async function runProjectChatTurn(
   root: string, ray: string, id: string, turnId: string,
-  reply: (input: { history: ReturnType<typeof turnHistory>; model?: string; record: (event: ChatEvent) => void; recordTrace: (trace: ChatTrace) => void }) => Promise<string>,
+  reply: (input: { history: ReturnType<typeof turnHistory>; model?: string; project?: string; record: (event: ChatEvent) => void; recordTrace: (trace: ChatTrace) => void }) => Promise<string>,
 ) {
   const dir = directory(root, ray, id), file = turnFile(dir, turnId);
   let turn = read<Turn>(file);
@@ -239,7 +355,7 @@ export async function runProjectChatTurn(
   if (turn?.pid !== process.pid || !busy(turn)) return;
   const history = turnHistory(getTurns(dir));
   try {
-    const answer = await reply({ history, model: turn.model,
+    const answer = await reply({ history, model: turn.model, project: turn.project,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
       recordTrace: trace => save(traceFile(dir, turnId), trace) });
     save(file, { ...turn, answer, endedAt: new Date().toISOString() });

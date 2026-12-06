@@ -1,0 +1,143 @@
+import path from "node:path";
+import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewPort, publishArtifact, repositoryPreviews, updateDeliveryProject } from "./delivery-projects.ts";
+import { ChatError, enableDeliveryAgent, getProjectChat, listProjectChats, pauseDeliveryAgent, projectAgentCheckout, queueProjectChat, taskReaction } from "./harness/project-chats.ts";
+import { addDeliverySkill, deliverySkills, enabledSkills, readDeliverySkill, skillRead } from "./harness/skills.ts";
+import { ask, DecisionError } from "./decisions.ts";
+import { repoRowAsync } from "./repos-tab.ts";
+import { readConfig } from "./harness/provider.ts";
+import { addBoardTask, applyBoardVerdict, boardTasks, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
+
+export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|pause|artifacts|tasks|preview|code|skills|decisions)(?:\/(.+))?)?$/;
+
+export async function handleDeliveryProjects(req: Request, root: string, names: string[], trusted: boolean) {
+  const [, ray, id, action, artifact] = DELIVERY_ROUTE.exec(new URL(req.url).pathname)!;
+  if (!names.includes(ray!)) return Response.json({ error: "Workspace not found." }, { status: 404 });
+  if (req.method !== "GET" && req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
+  if (req.method === "POST" && !trusted) return Response.json({ error: "Forbidden" }, { status: 403 });
+  try {
+    if (req.method === "GET") {
+      if (id && action === "artifacts" && artifact) return openArtifact(root, ray!, id, artifact);
+      if (id && action === "code" && !artifact) {
+        getBoardProject(root, ray!, id);
+        const dir = projectCodeRepository(root, ray!, id);
+        return Response.json({ repo: dir ? await repoRowAsync(dir) : null });
+      }
+      if (id && action === "skills") {
+        getBoardProject(root, ray!, id);
+        const local = deliverySkills(root, ray!, id);
+        const chats = listProjectChats(root, ray!);
+        const primary = chats.find(chat => chat.projectId === id);
+        const selected = primary ? [primary] : chats.filter(chat => chat.watchedProjects.includes(id));
+        const names = new Set(selected.flatMap(chat => getProjectChat(root, ray!, chat.id).watch?.skills ?? []));
+        const workspace = path.join(root, ray!);
+        const configured = enabledSkills(workspace).filter(skill => names.has(skill.name) && !local.some(item => item.name === skill.name));
+        if (!artifact) return Response.json({ skills: [...local, ...configured].map(({ name, description }) => ({ name, description })) });
+        const name = decodeURIComponent(artifact);
+        return Response.json({ text: configured.some(item => item.name === name)
+          ? skillRead(workspace, name)
+          : readDeliverySkill(root, ray!, id, name) });
+      }
+      if (id && action === "preview" && artifact) {
+        let file: string;
+        try { file = decodeURIComponent(artifact); } catch { throw new DeliveryError("Invalid preview path."); }
+        return openRepositoryPreview(root, ray!, id, file);
+      }
+      if (!id) {
+        const chats = listProjectChats(root, ray!);
+        return Response.json({ connected: !!readConfig(root, ray!), projects: boardProjects(root, ray!).map(project => {
+          const watchers = chats.filter(chat => chat.watchedProjects.includes(project.id))
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+          const repository = projectCodeRepository(root, ray!, project.id);
+          const artifacts = listArtifacts(root, ray!, project.id);
+          const previews = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : [])) : [];
+          return {
+            ...project, agent: chats.find(chat => chat.projectId === project.id), legacy: !DELIVERY_ID.test(project.id),
+            repository, previews,
+            previewPort: projectPreviewPort(root, ray!, project.id),
+            watchers: watchers.map(({ id, title, paused, createdAt }) => ({ id, title, paused, createdAt })),
+            tasks: boardTasks(root, ray!, project.id).map(task => {
+              const failure = task.failures.at(-1);
+              return { ...task, checking: isBoardTaskChecking(root, ray!, project.id, task.id),
+                reactions: failure ? Object.fromEntries(watchers.flatMap(chat => {
+                  const reaction = taskReaction(root, ray!, chat.id, failure.id);
+                  return reaction ? [[chat.id, reaction]] : [];
+                })) : {} };
+            }),
+            artifacts,
+          };
+        }) });
+      }
+    } else if (!id) {
+      const body = await req.json().catch(() => null);
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
+      const project = createDeliveryProject(root, ray!, body);
+      if (readConfig(root, ray!)) await enableDeliveryAgent(root, ray!, project, true).catch(error => {
+        console.error("Project agent:", error);
+      });
+      return Response.json(project, { status: 201 });
+    } else if (!artifact && (action === "edit" || action === "chat")) {
+      const body = await req.json().catch(() => null);
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
+      if (action === "edit") return Response.json(updateDeliveryProject(root, ray!, id, body));
+      if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 16_000 || typeof body.id !== "string" || !DELIVERY_ID.test(body.id)) {
+        throw new DeliveryError("Enter a message of up to 16,000 characters.");
+      }
+      const project = getBoardProject(root, ray!, id);
+      const chat = await enableDeliveryAgent(root, ray!, project, true);
+      queueProjectChat(root, ray!, chat.id, body);
+      return Response.json({ id:chat.id }, { status:202 });
+    } else if (!artifact && (action === "skills" || action === "decisions")) {
+      getBoardProject(root, ray!, id);
+      const body = await req.json().catch(() => null);
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
+      if (action === "skills") return Response.json(addDeliverySkill(root, ray!, id, body), { status:201 });
+      const { title, question, choices } = body;
+      if (typeof title !== "string" || typeof question !== "string" || typeof choices !== "string") throw new DeliveryError("Enter a title, question, and choices.");
+      const options = choices.split(/\r?\n/).map(label => label.trim()).filter(Boolean).map((label, index) => ({ key:"choice-" + (index + 1), label }));
+      return Response.json(ask(path.join(root, ray!), title.trim(), question.trim(), options, true, undefined, undefined, undefined, undefined, id), { status:201 });
+    } else if (action === "tasks") {
+      if (!artifact) {
+        const body = await req.json().catch(() => null);
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
+        const task = addBoardTask(root, ray!, id, body);
+        if (readConfig(root, ray!)) {
+          void enableDeliveryAgent(root, ray!, getBoardProject(root, ray!, id), true).catch(error => console.error("Project agent:", error));
+        }
+        return Response.json(task, { status: 201 });
+      }
+      const input = await req.json().catch(() => ({}));
+      const updated = await withTaskCheck(root, ray!, id, artifact, async task => {
+        if (input && Object.hasOwn(input, "text")) {
+          const revised = reviseInboxTask(task, input.text);
+          saveBoardTask(root, ray!, revised);
+          return revised;
+        }
+        let next: BoardTask = { ...task, error: undefined };
+        if (task.verdict && task.script) {
+          const agent = task.verdict.agent;
+          const cwd = agent ? projectAgentCheckout(root, ray!, getProjectChat(root, ray!, agent), id)
+            : projectCodeRepository(root, ray!, id) || path.join(root, ray!);
+          next = applyBoardVerdict(task, await runBoardValidation(task.script, cwd, agent));
+        }
+        return saveBoardTask(root, ray!, next);
+      });
+      return Response.json(updated);
+    } else if (!artifact && action === "artifacts") {
+      const input = await req.json().catch(() => null);
+      if (!input || typeof input !== "object") throw new DeliveryError("Enter a note.");
+      return Response.json(publishArtifact(root, ray!, id, path.join(root, ray!), {
+        kind: "note", expectation: 1, title: input.title, value: input.text,
+      }), { status: 201 });
+    } else if (!artifact && (action === "enable" || action === "pause")) {
+      const project = getDeliveryProject(root, ray!, id);
+      const input = await req.json().catch(() => null);
+      const chat = action === "enable" ? await enableDeliveryAgent(root, ray!, project, input?.attach === true) : pauseDeliveryAgent(root, ray!, id);
+      return Response.json({ id: chat.id, title: chat.title, paused: !!chat.paused });
+    }
+    return Response.json({ error: "Not found." }, { status: 404 });
+  } catch (error) {
+    if (error instanceof DeliveryError || error instanceof ChatError || error instanceof DecisionError) return Response.json({ error: error.message }, { status: error.status });
+    console.error("Workspace projects:", error);
+    return Response.json({ error: "Could not load or save this project." }, { status: 500 });
+  }
+}

@@ -7,6 +7,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { loadConfig } from "./config.ts";
 import { projectDirs } from "./repos-tab.ts";
+import { projectCodeRepository } from "./delivery-projects.ts";
 import { parseUnifiedDiff, renderDiffHtml } from "./diff-view.ts";
 
 const codeRoot = () => loadConfig().codeRoot;
@@ -17,25 +18,30 @@ const git = (dir: string, args: string[], binary = false) =>
   spawnSync("git", ["-C", gitPath(dir), ...args], { encoding: binary ? "buffer" : "utf8", maxBuffer: 1 << 27, windowsHide: true });
 const okHash = (h: string) => /^[0-9a-f]{6,40}$/i.test(h);
 
-function repos(raysRoot: string, ray: string): string[] {
+function repos(raysRoot: string, ray: string, project?: string): string[] {
+  if (project) {
+    if (!/^[a-z0-9-]+$/.test(ray)) return [];
+    const repo = projectCodeRepository(raysRoot, ray, project);
+    return repo ? [repo] : [];
+  }
   if (ray) return projectDirs(raysRoot, ray).filter(dir => existsSync(join(dir, ".git")));
   const root = codeRoot();
   return (existsSync(root) ? readdirSync(root, { withFileTypes: true }) : [])
     .filter(d => d.isDirectory() && existsSync(join(root, d.name, ".git"))).map(d => join(root, d.name));
 }
 
-function findRepo(hash: string, raysRoot: string, ray: string): string | null {
-  for (const dir of repos(raysRoot, ray)) if (git(dir, ["cat-file", "-e", `${hash}^{commit}`]).status === 0) return dir;
+function findRepo(hash: string, raysRoot: string, ray: string, project?: string): string | null {
+  for (const dir of repos(raysRoot, ray, project)) if (git(dir, ["cat-file", "-e", `${hash}^{commit}`]).status === 0) return dir;
   return null;
 }
 
 export function renderDiffPage(url: URL, raysRoot: string): Response {
   const hash = (url.searchParams.get("hash") ?? "").trim();
   if (!okHash(hash)) return new Response("bad hash", { status: 400 });
-  const ray = url.searchParams.get("ray") ?? "", repo = url.searchParams.get("repo");
+  const ray = url.searchParams.get("ray") ?? "", repo = url.searchParams.get("repo"), project = url.searchParams.get("project") || undefined;
   if (repo && (!/^[\w.-]+$/.test(repo) || repo === "." || repo === "..")) return new Response("bad repo", { status: 400 });
-  const candidates = repo ? repos(raysRoot, ray).filter(d => d.replace(/\\/g, "/").split("/").pop() === repo) : [];
-  const dir = repo ? candidates.find(d => existsSync(join(d, ".git")) && git(d, ["cat-file", "-e", `${hash}^{commit}`]).status === 0) : findRepo(hash, raysRoot, ray);
+  const candidates = repo ? repos(raysRoot, ray, project).filter(d => d.replace(/\\/g, "/").split("/").pop() === repo) : [];
+  const dir = repo ? candidates.find(d => existsSync(join(d, ".git")) && git(d, ["cat-file", "-e", `${hash}^{commit}`]).status === 0) : findRepo(hash, raysRoot, ray, project);
   if (!dir) return new Response(`commit ${esc(hash)} not found in the available repositories`, { status: 404 });
   const name = dir.replace(/\\/g, "/").split("/").pop()!;
   const head = git(dir, ["show", "-s", "--format=%h%n%an%n%ad%n%B", "--date=format-local:%d.%m.%Y %H:%M", hash]).stdout as string;
@@ -43,7 +49,7 @@ export function renderDiffPage(url: URL, raysRoot: string): Response {
   const files = (git(dir, ["show", "--diff-merges=first-parent", "--format=", "--name-status", hash]).stdout as string).split("\n").filter(Boolean)
     .map((l) => { const [st, ...p] = l.split("\t"); return { st: st!, path: p[p.length - 1]! }; });
   const imgs = files.filter((f) => IMG.test(f.path)).map((f) => {
-    const src = (rev: string) => `/board/blob?repo=${encodeURIComponent(name)}&ray=${encodeURIComponent(ray)}&rev=${encodeURIComponent(rev)}&path=${encodeURIComponent(f.path)}`;
+    const src = (rev: string) => "/board/blob?" + new URLSearchParams({ repo: name, ray, ...(project ? { project } : {}), rev, path: f.path });
     const before = f.st.startsWith("A") ? "<div class=none>new</div>" : `<img src="${src(hash + "^")}">`;
     const after = f.st.startsWith("D") ? "<div class=none>deleted</div>" : `<img src="${src(hash)}">`;
     return `<figure><figcaption>${esc(f.path)}</figcaption><div class=pair>${before}${after}</div></figure>`;
@@ -62,11 +68,13 @@ export function renderDiffPage(url: URL, raysRoot: string): Response {
 const okRef = (r: string) => /^[\w][\w./-]{0,200}$/.test(r) && !r.includes("..") && !r.endsWith(".lock") && !r.includes("//");
 export function renderRangeDiff(url: URL, raysRoot = loadConfig().raysRoot): Response {
   const repo = url.searchParams.get("repo") ?? "", base = url.searchParams.get("base") ?? "", headRef = url.searchParams.get("head") ?? "";
+  const project = url.searchParams.get("project");
   // repo=<name> is under the code root; repo=rays/<ray> is a ray folder that is its own git repo.
   const rayRepo = /^rays\/([\w.-]+)$/.exec(repo)?.[1];
   if ((!rayRepo && !/^[\w.-]+$/.test(repo)) || [".", ".."].includes(rayRepo ?? repo) || !okRef(base) || !okRef(headRef)) return new Response("bad repo or ref", { status: 400 });
-  const dir = rayRepo ? join(raysRoot, rayRepo) : join(codeRoot(), repo);
-  if (!existsSync(join(dir, ".git"))) return new Response("repo not found", { status: 404 });
+  const dir = project ? repos(raysRoot, url.searchParams.get("ray") || "", project)[0]
+    : rayRepo ? join(raysRoot, rayRepo) : join(codeRoot(), repo);
+  if (!dir || !existsSync(join(dir, ".git"))) return new Response("repo not found", { status: 404 });
   for (const r of [base, headRef]) if (git(dir, ["rev-parse", "--verify", "--quiet", `${r}^{commit}`]).status !== 0) return new Response(`ref ${esc(r)} not found`, { status: 404 });
   const patch = git(dir, ["diff", "--no-color", "-U3", `${base}...${headRef}`]).stdout as string;
   const log = (git(dir, ["log", "--format=%h %s", `${base}..${headRef}`, "-n", "20"]).stdout as string).trim();
@@ -79,7 +87,7 @@ export function serveBlob(url: URL, raysRoot = loadConfig().raysRoot): Response 
   if (!/^[\w.-]+$/.test(repo) || !/^[0-9a-f]{6,40}\^?$/i.test(rev) || !IMG.test(path) || path.includes("..")) return new Response("bad request", { status: 400 });
   if (repo === "." || repo === "..") return new Response("bad repo", { status: 400 });
   const ray = url.searchParams.get("ray") ?? "", hash = rev.replace(/\^$/, "");
-  const dir = repos(raysRoot, ray).find(candidate =>
+  const dir = repos(raysRoot, ray, url.searchParams.get("project") || undefined).find(candidate =>
     candidate.replace(/\\/g, "/").split("/").pop() === repo &&
     git(candidate, ["cat-file", "-e", hash + "^{commit}"]).status === 0);
   if (!dir) return new Response("not found", { status: 404 });

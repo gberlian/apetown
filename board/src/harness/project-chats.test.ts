@@ -48,7 +48,7 @@ test("parallel chats branch from the same commit, retain their own edits, and st
 
     const checkout = checkoutPath(root, "museum", first.id);
     const execute = projectChatTools(root, "museum", checkout);
-    const { toolList } = projectChatPrompt("museum", first, checkout, { provider: "codex", auth: "oauth", model: "test" });
+    const { toolList } = projectChatPrompt("museum", first, checkout, { provider: "codex", auth: "oauth", model: "test" }, root);
     expect(toolList.map(tool => tool.name)).toContain("card_add");
     const add = await execute({ id: "add", name: "card_add", args: { result: 1, text: "Plan the audio guide", duration: "30m" } });
     expect(add.isError).toBeUndefined();

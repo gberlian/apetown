@@ -19,6 +19,9 @@ import { projectsPage, projectPage } from './projects-page.ts';
 import { renderDoc, serveDocAsset, safeUnder } from './docs-page.ts';
 import { handleHarnessRoutes, startHarness, isHarnessProject } from './harness-routes.ts';
 import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts';
+import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
+import { startBoardValidator } from './board-validator.ts';
+import { startAgentWatches } from './agent-watch.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
 import { handleThemes, readThemes, injectTheme } from './themes.ts';
 import { injectLocale } from './locale.ts';
@@ -42,6 +45,8 @@ schedule();
 startHarness(s.root);
 // Project services (.board/services.json) run as the board's children on the project's port and are kept alive.
 startServiceManager(s.root,config.features);
+startBoardValidator(s.root);
+startAgentWatches(s.root);
 const routeCache=new RouteCache({dir:path.join(installDir(),'route-cache'),build:async(q,remote)=>(await handleProjects(q,config,[],async()=>({}),remote,decisions,checks))??new Response('not found',{status:404})});
 if(process.env.NODE_ENV!=='test'){routeCache.preload();if(config.integrations.handoffQueues.enabled)startJobScanStore(installDir());setInterval(()=>void routeCache.warm(2*60_000),20_000).unref?.();}
 const companies=new Companies({root:s.root,dataDir:installDir(),actions:true,ownerToken:s.token,sharePort:s.sharePort,shareOrigin:s.shareOrigin});
@@ -87,6 +92,8 @@ const server=createServer(async(req,res)=>{
       r=(await handleDecisionsApi(await request(req),u,decisions,loopback,req.socket.remoteAddress))??new Response('not found',{status:404});
     } else if(p==='/api/board/themes') {
       r=req.method==='GET'||req.headers.origin===`http://${host}`?await handleThemes(await request(req),config):Response.json({error:'Forbidden'},{status:403});
+    } else if(DELIVERY_ROUTE.test(p)) {
+      r=await handleDeliveryProjects(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
     } else if(PROJECT_CHAT_ROUTE.test(p)) {
       r=await handleProjectChats(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||'')));
     } else if((/^\/api\/(?:rays|board\/project)\/[^/]+\/(?:wake|model|requests|harness-context)$/.test(p)||(/^\/api\/(?:rays|board\/project)\/[a-z0-9-]+\/chat$/.test(p)&&!u.searchParams.has('legacy')&&isHarnessProject(s.root,p.split('/').at(-2)!)))&&(harness=await handleHarnessRoutes(await request(req),s.root,projectNames(s.root),req.headers.origin===`http://${host}`&&decisions.hasToken(String(req.headers['x-decision-token']||'')),decisions))) {

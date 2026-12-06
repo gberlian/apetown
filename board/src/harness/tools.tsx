@@ -4,6 +4,44 @@ import { LOOPBACK } from "../project-port.ts";
 /** Owner 2 Dec "each one should have title generated to explain what it does": like Claude Code, the model names
  * every call itself; the board shows it as the step title. */
 export const DESCRIBE = "A 3-8 word plain description of what this call does, shown to the owner as the step title, e.g. \"Run the clock tests\", \"Read result 3 in GOALS.md\", \"Rewrite the status doc\"";
+export function DeliveryTools() {
+  return (
+    <>
+      <tool name="project_checkout" description="Switch file and command tools to your checkout of a selected project.">
+        <param name="description" type="string" required>{DESCRIBE}</param>
+        <param name="project" type="string" required>Project ID from your selected context</param>
+      </tool>
+      <tool name="publish_artifact" description="Deliver a file, link, or verification note beside a specific project expectation.">
+        <param name="description" type="string" required>{DESCRIBE}</param>
+        <param name="project" type="string">Project ID for an independent watching agent</param>
+        <param name="expectation" type="number" required>The expectation number from the project context, or 1 for a project with no written expectations</param>
+        <param name="title" type="string" required>A short label the owner will see</param>
+        <param name="kind" type="string" required>Choose file, link, or note</param>
+        <param name="value" type="string" required>For a file, the checkout-relative path. For a link, a working HTTP(S) URL. For a note, what was verified and the evidence.</param>
+      </tool>
+      <tool name="serve_preview" description="Start or update this project's local web preview. The board keeps it running and sets PORT.">
+        <param name="description" type="string" required>{DESCRIBE}</param>
+        <param name="project" type="string">Project ID for an independent watching agent</param>
+        <param name="command" type="string" required>Start command run from this checkout</param>
+      </tool>
+      <tool name="task_info" description="Read a watched project's task, saved validation script, and recorded result.">
+        <param name="description" type="string" required>{DESCRIBE}</param>
+        <param name="project" type="string" required>Project ID</param>
+        <param name="task" type="string" required>Task ID from the board or the notification</param>
+      </tool>
+      <tool name="task_check" description="Run the saved validation for a watched project's task against your checkout and record the result on the board.">
+        <param name="description" type="string" required>{DESCRIBE}</param>
+        <param name="project" type="string" required>Project ID</param>
+        <param name="task" type="string" required>Task ID from the board or the notification</param>
+      </tool>
+      <tool name="watched_document" description="Read the latest text of one document selected for this agent.">
+        <param name="description" type="string" required>{DESCRIBE}</param>
+        <param name="path" type="string" required>Workspace-relative document path shown in context</param>
+        <param name="offset" type="number">Character offset for a subsequent part</param>
+      </tool>
+    </>
+  );
+}
 export function HarnessTools() {
   return (
     <>

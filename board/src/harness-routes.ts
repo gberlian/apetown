@@ -3,7 +3,8 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { codexModels } from "./harness/codex-models.ts";
-import { CODEX_DEFAULT, CLAUDE_DEFAULT } from "./harness/provider.ts";
+import { CODEX_DEFAULT, CLAUDE_DEFAULT, readConfig } from "./harness/provider.ts";
+import { hasDeliveryProjects } from "./delivery-projects.ts";
 
 const ROUTE = /^\/api\/(?:rays|board\/project)\/([a-z0-9][a-z0-9-]{0,63})\/(chat|wake|model|requests|harness-context)$/;
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -117,6 +118,7 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     return json(withDecisions(harnessChat(root, ray), decisions?.list([ray]) ?? []));
   }
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
+  if (readConfig(root, ray)?.workflow === "delivery" || hasDeliveryProjects(root, ray)) return json({ error: "Open a project agent's chat to send a message." }, 409);
   const text = (await req.json().catch(() => null))?.text;
   if (typeof text !== "string" || !text.trim() || text.length > 16000 || text.includes("\0")) return json({ error: "invalid message" }, 400);
   // scripts/verify-chat.ts sends a probe through the real page. It travels the whole send path but is recorded in

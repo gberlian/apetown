@@ -2,13 +2,15 @@ import { REPLY_LANGUAGES } from "./harness/reply-language.ts";
 import { CHAT_MARKDOWN_JS } from "./session-chat-render.ts";
 import { PROJECT_CHAT_CLIENT } from "./project-chat-client.ts";
 import { DOC_STYLE, DOC_RENDER_JS } from "./docs-page.ts";
+import { DELIVERY_BOARD_CLIENT, DELIVERY_BOARD_CSS, DELIVERY_DIALOG } from "./delivery-board-client.ts";
+import { DELIVERY_SIDEBAR_CLIENT } from "./delivery-sidebar-client.ts";
 /** HTML for /board/projects and /board/p/<ray>. Same palette and type as /board: dense, few words. */
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
 const HEAD = (title: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
-<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${CSS}${DOC_STYLE}</style></head>`;
+<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${CSS}${DOC_STYLE}${DELIVERY_BOARD_CSS}</style></head>`;
 
 const CSS = `
 
@@ -31,22 +33,15 @@ nav.top .tabs i { font-style:normal; color:var(--mute); min-width:1ch; }
 .dot.idle { background:var(--done); } .dot.running { background:var(--busy); }
 @media (prefers-reduced-motion:no-preference) { .dot.running { animation:beat 1.4s ease-in-out infinite; } }
 @keyframes beat { 50% { opacity:.25; } }
-.bars { display:flex; gap:3px; align-items:center; }
-.bar { width:34px; height:6px; border-radius:3px; background:var(--rule); overflow:hidden; }
-.bar i { display:block; height:100%; background:var(--done); }
 /* list */
 .list { max-width:1400px; margin:0 auto; }
-.prow { display:grid; grid-template-columns:20px 130px minmax(0,1fr) auto 64px; gap:12px; align-items:center; padding:9px 18px;
-  border-bottom:1px solid var(--rule); background:var(--row); cursor:pointer; }
+.prow { display:grid; grid-template-columns:minmax(140px, 220px) minmax(0,1fr) auto; gap:12px; align-items:center; padding:12px 18px;
+  border-bottom:1px solid var(--rule); background:var(--row); text-decoration:none; }
 .prow:hover { background:var(--hover); }
 .prow .name { font-size:calc(17px * var(--font-scale)); font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .prow.stopped .name { color:var(--mute); }
 .prow .vision { color:var(--soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:calc(15px * var(--font-scale)); line-height:1.35; margin:0; }
 .prow .ago { color:var(--mute); text-align:right; font-size:calc(13px * var(--font-scale)); }
-.prow .caret { border:0; padding:0; color:var(--dim); width:20px; }
-.pmore { display:none; padding:4px 18px 10px 182px; background:var(--row); border-bottom:1px solid var(--rule); color:var(--soft); }
-.pmore.open { display:block; } .pmore div { display:flex; gap:8px; align-items:center; padding:1px 0; }
-.pmore .n { color:var(--mute); width:44px; text-align:right; }
 dialog { background:var(--row); color:var(--text); border:1px solid var(--rule); border-radius:6px; width:min(460px, calc(100vw - 32px)); }
 dialog::backdrop { background:var(--backdrop); }
 dialog label { display:block; color:var(--mute); font-size:calc(13px * var(--font-scale)); margin:8px 0 2px; }
@@ -105,6 +100,12 @@ html, body { overflow-x:hidden; }
 #parallel-meta .checkout-location code { color:var(--soft); }
 #new-chat-dialog form { display:grid; gap:12px; padding:18px; width:min(360px, 80vw); }
 #new-chat-dialog :is(h2,p) { margin:0; }
+dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
+#new-chat-dialog form { width:100%; }
+#watch-setup:not([hidden]) { display:grid; gap:7px; }
+.watch-switches label, .watch-sources label { display:flex !important; align-items:center; gap:8px; }
+#new-chat-dialog input[type=checkbox] { width:auto; }
+
 #new-chat-dialog label { display:grid; gap:4px; }
 #new-chat-dialog :is(input,select) { font:inherit; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:4px; padding:6px; }
 #new-chat-dialog output:empty, .card-chat-actions [data-card-chats]:empty { display:none; }
@@ -202,7 +203,7 @@ html, body { overflow-x:hidden; }
 @media (max-width: 600px) { .turn .trow { flex-wrap:wrap; row-gap:0; } .turn .trow .tt { flex:1 1 auto; max-width:calc(100% - 56px); } .turn .trow .tg { order:3; flex-basis:100%; } } .turn .trow .tm2 { margin-left:auto; color:var(--dim); font-variant-numeric:tabular-nums; flex:none; }
 .turn .facts { display:flex; flex-wrap:wrap; gap:2px 14px; margin-top:4px; font-size:calc(12px * var(--font-scale)); color:var(--soft); }
 .turn .facts i { font-style:normal; color:var(--dim); } .turn .facts a { color:var(--soft); text-decoration:none; } .turn .facts a:hover { color:var(--text); text-decoration:underline; } .turn .facts .ok { color:var(--done); }
-.chat-log:not(.sys) .turn:not(.break):not(:has(.msg)):not(:has(.ev)):not(:has(.tool-activity)):not(:has(.dq)):not(:has(.turn-meta button)):not(:has([role=status])) { display:none; }
+.chat-log:not(.sys) .turn:not(.break):not(:has(.msg,.ev,.tool-activity,.dq,.turn-meta button,.agent-turn-activity,[role=status])) { display:none; }
 /* Owner 2 Dec: a decision the session asks sits right under its answer, answerable there. */
 .dq { margin:8px 0 2px; padding:10px 12px; border:1px solid var(--rule); border-radius:8px; background:var(--ink); font-size:calc(13px * var(--font-scale)); }
 .dq b { display:block; font-weight:600; color:var(--text); }
@@ -539,10 +540,9 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
   .chat { border-left:0; border-top:1px solid var(--rule); height:75vh; }
   .kanban { grid-template-columns:1fr; }
   .prow { padding:9px 16px; }
-  .prow { grid-template-columns:20px minmax(0,1fr) 44px; }
-  .prow .vision { grid-column:2 / -1; grid-row:2; white-space:normal; font-size:calc(13px * var(--font-scale)); display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; }
-  .prow .bars { grid-column:2 / -1; grid-row:3; } .prow .bars .bar { flex:1; min-width:4px; max-width:34px; }
-  .pmore { padding-left:52px; }
+  .prow { grid-template-columns:minmax(0,1fr) auto; }
+  .prow .vision { grid-column:1 / -1; grid-row:2; white-space:normal; font-size:calc(13px * var(--font-scale)); }
+  .prow .ago { grid-column:2; grid-row:1; }
   nav.top { padding:10px 16px; }
 }`;
 
@@ -550,8 +550,6 @@ const SHARED_JS = `
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const ago = (ms) => { if (!ms) return ""; const s = Math.max(0, (Date.now() - ms) / 1000);
   return s < 60 ? "now" : s < 3600 ? Math.round(s / 200) + "m" : s < 86400 ? Math.round(s / 3600) + "h" : Math.round(s / 86400) + "d"; };
-const bars = (results) => '<span class="bars">' + results.map((r) =>
-  '<span class="bar" title="Result #' + esc(r.id) + ' ' + esc(r.title) + ' ' + r.done + '/' + r.total + '"><i style="width:' + (r.total ? Math.round(100 * r.done / r.total) : 0) + '%"></i></span>').join("") + '</span>';
 async function post(url, body, headers = {}) {
   const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
   const out = await r.json().catch(() => ({}));
@@ -560,8 +558,8 @@ async function post(url, body, headers = {}) {
 }`;
 
 export function projectsPage(token = ""): string {
-  return `${HEAD("Projects")}<body>
-<nav class="top"><a href="/board/projects">Projects</a><a href="/board/all">all</a><a href="/board/sharing">sharing</a><a href="/board/stats">stats</a><span class="grow"></span><button id="new" hidden>New project</button></nav>
+  return `${HEAD("Workspaces")}<body>
+<nav class="top"><a href="/board/projects">Workspaces</a><a href="/board/all">all</a><a href="/board/sharing">sharing</a><a href="/board/stats">stats</a><span class="grow"></span><button id="new" hidden>New workspace</button></nav>
 <main class="list" id="list"></main>
 <section style="padding:12px 18px"><a class="quiet" href="/board/sharing">Share / connect a company</a><div id="connected-companies"></div></section>
 <dialog id="dlg"></dialog>
@@ -581,7 +579,7 @@ ${Object.entries(REPLY_LANGUAGES).map(([code, label]) => `<option value="${code}
 <div class="row"><span class="err" id="err" aria-live="polite"></span><button type="button" id="cancel">Cancel</button><button type="submit" id="create" disabled><span class="spin" aria-hidden="true"></span>Create</button></div>
 </form></section>
 <script>${SHARED_JS}
-const list = document.getElementById("list"), open = new Set();
+const list = document.getElementById("list");
 async function load() {
   const d = await (await fetch("/api/board/projects", { cache: "no-store" })).json();
   document.getElementById("new").hidden = !d.editEnabled;
@@ -589,20 +587,11 @@ async function load() {
   // Owner 2 Dec: a board with no projects opens on the new-project screen itself.
   if (!d.projects.length && d.editEnabled) { list.innerHTML = ""; if (onb.hidden || onb.classList.contains("in-dlg")) showOnboard(false); return; }
   if (!onb.classList.contains("in-dlg") && !onb.hidden) { onb.hidden = true; }
-  list.innerHTML = d.projects.map((p) => '<div class="prow ' + p.session + (p.running ? "" : " stopped") + '" data-ray="' + esc(p.ray) + '">' +
-    '<button class="caret" data-more="' + esc(p.ray) + '" aria-label="expand">' + (open.has(p.ray) ? "▾" : "▸") + '</button>' +
-    '<span class="name"><span class="dot ' + p.session + '"></span> ' + esc(p.ray) + '</span>' +
-    '<span class="vision" title="' + esc(p.vision) + '">' + esc(p.vision) + '</span>' + bars(p.results) +
-    '<span class="ago">' + ago(p.lastActivity) + '</span></div>' +
-    '<div class="pmore' + (open.has(p.ray) ? " open" : "") + '">' + p.results.map((r) => '<div><span class="n">' + r.done + '/' + r.total +
-    '</span><span class="bar"><i style="width:' + (r.total ? Math.round(100 * r.done / r.total) : 0) + '%"></i></span>Result #' + esc(r.id) + ' ' + esc(r.title) + '</div>').join("") + '</div>').join("");
+  list.innerHTML = d.projects.map(p => '<a class="prow" href="/board/p/' + encodeURIComponent(p.ray) + '">' +
+    '<span class="name">' + esc(p.ray) + '</span>' +
+    '<span class="vision" title="' + esc(p.vision) + '">' + esc(p.vision) + '</span>' +
+    '<span class="ago">' + ago(p.lastActivity) + '</span></a>').join("");
 }
-list.addEventListener("click", (e) => {
-  const more = e.target.closest(".caret");
-  if (more) { const r = more.dataset.more; open.has(r) ? open.delete(r) : open.add(r); load(); return; }
-  const row = e.target.closest(".prow");
-  if (row) location.href = "/board/p/" + encodeURIComponent(row.dataset.ray);
-});
 const dlg = document.getElementById("dlg"), form = document.getElementById("form"), onb = document.getElementById("onb");
 const create = document.getElementById("create"), err = document.getElementById("err"), provEl = document.getElementById("onb-prov"), fixEl = document.getElementById("onb-fix");
 const missionEl = form.elements.mission, nameEl = form.elements.name;
@@ -662,23 +651,48 @@ load().then(() => { if (new URLSearchParams(location.search).get("new") && !docu
 </script></body></html>`;
 }
 
-export function projectPage(ray: string, decisionToken = "", place = ""): string {
-  const q = "?p=" + encodeURIComponent(ray);
-  const places = ["project", "services", "docs", "decisions", "code", "workers", "skills", "settings"].map(k => {
-    const href = k === "project" ? "/board/p/" + encodeURIComponent(ray) : "/board/" + k + q;
+export function projectPage(ray: string, decisionToken = "", place = "", taskBoard = false): string {
+  const q = "?p=" + encodeURIComponent(ray) + (taskBoard ? "&tasks=1" : "");
+  const places = ["project", "services", "docs", "decisions", "code", ...(taskBoard ? ["workers"] : []), "skills", "settings"].map(k => {
+    const href = k === "project" ? "/board/p/" + encodeURIComponent(ray) + (taskBoard ? "?tasks=1" : "") : "/board/" + k + q;
     const label = k === "project" ? "Board" : k === "docs" ? "Documents" : k[0]!.toUpperCase() + k.slice(1);
     return `<a href="${href}" data-place="${k}">${label}${k === "workers" ? ' <i id="workers-count"></i>' : k === "decisions" ? ' <i id="decisions-count" hidden></i>' : ""}</a>`;
   }).join("");
   return `${HEAD((place === "docs" ? "Documents" : place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board")}<body>
-<div class="proj project-shell" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Projects"><div class="pick"><button id="pick-btn" aria-label="Switch project" aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b><i>▾</i></button><div class="pick-menu" id="pick-menu" hidden></div></div></nav>
+<div class="proj project-shell${taskBoard ? "" : " delivery-layout"}" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Workspaces"><div class="pick"><button id="pick-btn" aria-label="Switch workspace" aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b><i>▾</i></button><div class="pick-menu" id="pick-menu" hidden></div></div>
+<div class="mobile-panes" id="mobile-panes" role="group" aria-label="Workspace panes"><button type="button" data-mobile-pane="board" aria-pressed="true">Board</button><button type="button" data-mobile-pane="agents" aria-pressed="false">Details</button></div>
+</nav>
+<section class="workspace-intro" id="workspace-intro" aria-label="Workspace"><div id="workspace-brief"></div><button type="button" id="workspace-services" hidden>Services</button></section>
+<div class="delivery-project-nav-row" id="delivery-nav" hidden></div>
 <div class="project-nav-row"><nav class="project-nav" id="places" aria-label="Workspace pages">${places}</nav></div>
 <div class="main-pane"><div class="rpm" id="rpm"></div><main class="shared" id="shared" hidden><div class="shared-list" id="shared-list"></div></main>
 <main class="workspace-library" id="workspace-library" hidden></main>
 <section id="settings" class="settings-page" hidden><form id="floor-form"><h2>Settings</h2><h3>Provider</h3><div class="set-list" id="settings-provider"></div><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label><label class="switch">Steps show the command itself, not its title <input type="checkbox" id="raw-cmd"></label></div><output></output></form></section></div></div>
-<section class="chat"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header><span class="chat-title">Planner</span><select id="workspace-chats" aria-label="Workspace chat" hidden><option value="">Planner</option></select><button type="button" id="new-chat" hidden>New chat</button><button type="button" class="chat-usage" id="chat-usage" hidden>Context</button><button type="button" class="chat-usage" id="parallel-context" hidden>Context</button></header><div class="planner-brief"><button class="brief-line" id="dq-wait" type="button" hidden><span class="brief-label">Needs you</span><span data-decision-title></span></button><div class="brief-line" id="chat-now" aria-live="polite"></div><button type="button" class="wake-pause" id="wake-pause" hidden></button></div><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div id="parallel-meta" hidden></div><div class="chat-log" id="parallel-log" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><form class="chat-compose" id="chat-compose"><textarea id="chat-text" aria-label="Message the planner" rows="3" maxlength="16000" required placeholder="Message the planner"></textarea><div class="compose-bar"><label id="planner-model" class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><label id="parallel-model-label" class="chip-select" hidden><select id="parallel-model" aria-label="Chat model"><option value="default">Workspace default</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form></section></div>
-<dialog id="new-chat-dialog" aria-labelledby="new-chat-title"><form><h2 id="new-chat-title">New chat</h2><label>Chat name<input name="title" maxlength="160" required autofocus></label><label>Model<select name="model"><option value="default">Workspace default</option></select></label><p class="mute">This chat starts from the workspace’s latest commit and works on its own branch.</p><output class="bad" aria-live="polite"></output><div><button type="button" data-cancel>Cancel</button> <button type="submit" name="create">Create chat</button></div></form></dialog>
+<section class="chat${taskBoard ? "" : " parallel-active"}"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header class="project-sidebar-heading" id="project-sidebar-heading" hidden><strong id="sidebar-project-title"></strong></header><nav class="project-detail-tabs" id="project-detail-tabs" aria-label="Project sidebar" hidden><button type="button" data-project-detail="chat" aria-pressed="true">Chat</button><button type="button" data-project-detail="decisions" aria-pressed="false">Decisions<small id="project-decision-count" hidden></small></button><button type="button" data-project-detail="documents" aria-pressed="false">Documents</button><button type="button" data-project-detail="code" aria-pressed="false">Code</button><button type="button" data-project-detail="skills" aria-pressed="false">Skills</button></nav><header><span class="chat-title">${taskBoard ? "Planner" : "Project agent"}</span><select id="workspace-chats" aria-label="Workspace chat" hidden><option value="">Planner</option></select><button type="button" id="new-chat" hidden>${taskBoard ? "New chat" : "New agent"}</button><button type="button" class="chat-usage" id="chat-usage" hidden>Context</button><button type="button" class="chat-usage" id="parallel-context" hidden>Context</button><button type="button" class="chat-usage" id="reset-project-chat" hidden>Reset chat</button><span id="agent-status" class="agent-status" hidden></span><button type="button" id="agent-menu-trigger" class="agent-menu-trigger" aria-label="Agent options" title="Agent options" popovertarget="agent-menu" hidden>···</button><div id="agent-menu" popover><div id="agent-menu-actions"></div></div></header><nav class="agent-tabs" id="agent-tabs" aria-label="Agent chats" hidden></nav><div id="no-project-agent" class="delivery-agent-empty" hidden><p></p><a href="/board/connect" id="project-connect" hidden>Connect AI</a></div><div class="planner-brief"><button class="brief-line" id="dq-wait" type="button" hidden><span class="brief-label">Needs you</span><span data-decision-title></span></button><div class="brief-line" id="chat-now" aria-live="polite"></div><button type="button" class="wake-pause" id="wake-pause" hidden></button></div><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div id="parallel-meta" hidden></div><div class="chat-log" id="parallel-log" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><form class="chat-compose" id="chat-compose"${taskBoard ? "" : " hidden"}><textarea id="chat-text" aria-label="Message the planner" rows="3" maxlength="16000" required placeholder="Message the planner"></textarea><div class="compose-bar"><label id="planner-model" class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><label id="parallel-model-label" class="chip-select" hidden><select id="parallel-model" aria-label="Chat model"><option value="default">Workspace default</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form><section class="project-details" id="project-details" aria-label="Project details" hidden></section></section></div>
+${DELIVERY_DIALOG}
+<dialog id="app-settings-dialog" aria-label="App settings"><button type="button" data-close>Done</button></dialog>
+<dialog id="new-chat-dialog" aria-labelledby="new-chat-title"><form>
+<h2 id="new-chat-title">${taskBoard ? "New chat" : "New agent"}</h2>
+<div class="agent-identity">
+<label>${taskBoard ? "Chat name" : "Agent name"}<input name="title" maxlength="160" required autofocus></label>
+<label id="watch-role" hidden><span>Role <small>(optional)</small></span><input name="role" maxlength="160" placeholder="e.g. Reviewer"></label>
+<label>Model<select name="model"><option value="default">Workspace default</option></select></label>
+</div>
+<section id="watch-setup" hidden>
+<nav class="watch-switcher" aria-label="Agent setup"><button type="button" data-watch-page="context" aria-pressed="true">Context</button><button type="button" data-watch-page="instructions" aria-pressed="false">Instructions</button></nav>
+<section data-watch-section="context">
+<div class="watch-switches"><label><input name="board" type="checkbox" checked> Include board overview</label>
+<label><input name="react" type="checkbox" checked> React to new failures and document changes</label></div>
+<div class="watch-sources" id="watch-sources"></div>
+</section>
+<section data-watch-section="instructions" hidden>
+<label>System prompt <small>(optional)</small><textarea name="system" maxlength="8000" rows="5"></textarea></label>
+<label>Opening message <small>(optional)</small><textarea name="initial" maxlength="16000" rows="3"></textarea></label>
+</section></section>
+<output class="bad" aria-live="polite"></output><div class="agent-dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit" name="create">${taskBoard ? "Create chat" : "Create agent"}</button></div></form></dialog>
 <div id="pveil" hidden></div><aside class="panel" id="panel" role="dialog" aria-modal="true" aria-label="Details" hidden><button class="close" id="pclose" aria-label="Close">×</button><div id="pbody"></div></aside>
 <script>const RAY = ${JSON.stringify(ray).replace(/</g, "\\u003c")};
+const TASK_BOARD = ${taskBoard} || location.hash.startsWith("#card");
 var VIEW = ${JSON.stringify(place || "project")};
 ${SHARED_JS}
 let DECISION_TOKEN = ${JSON.stringify(decisionToken).replace(/</g, "\\u003c")};
@@ -866,9 +880,17 @@ function decisionLinks(ray, id) {
   return modalLinks(url, url + "&print=1");
 }
 function render() {
+  if (!TASK_BOARD) {
+    renderDeliveryBoard();
+    renderLibrary();
+    drawDecisionCount();
+    paintComposer();
+    if (VIEW === "settings") for (const el of floorForm.elements) if (el.name) el.disabled = !P.editEnabled;
+    return;
+  }
   const pendingOnboarding = (P.decisionInbox || []).find(x => (x.id === "project-onboarding-v1" || x.id === "domain-discovery-v1") && (x.state === "pending" || x.applicationPending));
   const onboardingLink = pendingOnboarding ? '<p><a href="/board/p/' + encodeURIComponent(RAY) + '?decision=' + encodeURIComponent(pendingOnboarding.id) + '">' + esc(pendingOnboarding.applicationPending ? "Finish saved questionnaire" : pendingOnboarding.decision.title) + '</a></p>' : '';
-  const head = '<h1>' + esc(P.name) + '</h1>' + onboardingLink + ed("header", { key: "vision" }, P.vision, "vision") +
+  const head = '<a class="delivery-history" href="?">Back to projects</a><h1>' + esc(P.name) + '</h1>' + onboardingLink + ed("header", { key: "vision" }, P.vision, "vision") +
     (P.purpose || P.editEnabled ? '<div class="meta"><b>purpose</b>' + ed("header", { key: "purpose" }, P.purpose, "", "span") + '</div>' : "") +
     "";
   const columns = [["failing", "Failing"], ["running", "Running"], ["done", "Passing"]];
@@ -894,7 +916,8 @@ function render() {
       }).join("") + '</div>' + backlog + (r.now ? '<div class="rnow"><b>Now:</b> ' + esc(r.now) + '</div>' : "") + '</details>';
   }).join("");
   rpm.innerHTML = head + results;
-  document.getElementById("chat-compose").hidden = !P.editEnabled;
+  document.getElementById("chat-compose").hidden = !P.editEnabled || P.deliveryWorkflow;
+  if (P.deliveryWorkflow) document.getElementById("new-chat").hidden = true;
   openRequestedActivity();
   if (VIEW === "settings") for (const el of floorForm.elements) if (el.name) el.disabled = !P.editEnabled;
   for (const d of rpm.querySelectorAll("details.result, details.lib")) d.ontoggle = () => {
@@ -924,9 +947,9 @@ async function load(force) {
   try {
     const next = await (await fetch(API, { cache: "no-store" })).json();
     const getRows = async (url,key) => { try { const r=await fetch(url,{cache:"no-store"}); return r.ok ? (await r.json())[key] : null; } catch { return null; } };
-    [next.tasks,next.workers,next.cardHandoffs] = await Promise.all([getRows("/api/rays/"+encodeURIComponent(RAY)+"/tasks","tasks"),getRows("/api/workers","workers"),getRows("/api/board/rays/"+encodeURIComponent(RAY)+"/card-handoffs","cards")]);
+    if (TASK_BOARD) [next.tasks,next.workers,next.cardHandoffs] = await Promise.all([getRows("/api/rays/"+encodeURIComponent(RAY)+"/tasks","tasks"),getRows("/api/workers","workers"),getRows("/api/board/rays/"+encodeURIComponent(RAY)+"/card-handoffs","cards")]);
     if (panelCard || editing() || (!force && document.activeElement?.closest("#floor-form"))) return;
-    P = next; render(); if (P.editEnabled && typeof ensureModel === "function") setTimeout(ensureModel, 1500);
+    P = next; render(); if (TASK_BOARD && P.editEnabled && typeof ensureModel === "function") setTimeout(ensureModel, 1500);
     if (initialCard) {
       const wanted = initialCard; initialCard = null;
       if (P.results.some(r => r.id === wanted.id && r.cards.some(c => c.index === wanted.i))) {
@@ -952,8 +975,9 @@ document.getElementById("pick-name").textContent = RAY;
 async function tabs() {
   const d = await (await fetch("/api/board/projects", { cache: "no-store" })).json();
   const me = d.projects.find((p) => p.ray === RAY); if (me) document.getElementById("pick-dot").className = "dot " + me.session;
-  pickMenu.innerHTML = [...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => '<a href="/board/p/' + encodeURIComponent(p.ray) + '"' + (p.ray === RAY ? ' class="on"' : "") + '><span class="dot ' + p.session + '"></span>' + esc(p.ray) + '</a>').join("") +
-    '<hr><a href="/board/projects">All projects</a>' + (d.editEnabled ? '<a href="/board/projects?new=1">+ New project</a>' : "");
+  pickMenu.innerHTML = [...d.projects].sort((a, b) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0)).map((p) => '<a href="/board/p/' + encodeURIComponent(p.ray) + '"' + (p.ray === RAY ? ' class="on"' : "") + ' title="' + esc(p.ray) + '"><span class="dot ' + p.session + '"></span>' + esc(p.name || p.ray) + '</a>').join("") +
+    '<hr><a href="/board/projects">All workspaces</a>' + (d.editEnabled ? '<a href="/board/projects?new=1">+ New workspace</a>' : "") +
+    (TASK_BOARD ? "" : '<a href="' + placeHref("settings") + '" data-app-settings>App settings</a>');
 }
 pickBtn.onclick = (e) => { e.stopPropagation(); pickMenu.hidden = !pickMenu.hidden; pickBtn.setAttribute("aria-expanded", String(!pickMenu.hidden)); };
 document.addEventListener("click", (e) => { if (!pickMenu.hidden && !e.target.closest(".pick")) { pickMenu.hidden = true; pickBtn.setAttribute("aria-expanded", "false"); } });
@@ -1351,7 +1375,7 @@ function openCard(id, i) {
   pbody.querySelector("[data-card-new-chat]")?.addEventListener("click", () => showNewChat({ result:id, index:i, title:c.text }));
   drawCardChats();
   showPanel();
-  if (typeof history !== "undefined") history.replaceState({ ...history.state, boardModal: true }, "", "#card=" + id + "." + i);
+  if (TASK_BOARD && typeof history !== "undefined") history.replaceState({ ...history.state, boardModal: true }, "", "#card=" + id + "." + i);
   if (task) void fillTask(session);
 }
 async function hydrateJob(el, recovered = false) {
@@ -1630,12 +1654,14 @@ let chatLoading = false;
 const compose = document.getElementById("chat-compose"), chatText = document.getElementById("chat-text"), sendBtn = document.getElementById("chat-send"), chatStatus = document.getElementById("chat-status");
 compose.onsubmit = async (e) => {
   e.preventDefault(); if (sendBtn.disabled || !chatText.value.trim()) return;
-  const id = activeChat, text = chatText.value, state = composerState(id);
+  const id = activeChat, project = selectedProject, text = chatText.value, state = composerState();
   state.sending = true; state.error = false; state.status = "Sending…"; state.text = text;
   paintComposer();
   try {
     if (id) {
       await sendParallelMessage(id, text, state);
+    } else if (!TASK_BOARD) {
+      await sendFirstProjectMessage(project, text, state);
     } else {
       // Preserve the draft if waiting for the planner endpoint times out.
       await Promise.race([modelSave, new Promise((r) => setTimeout(r, 1500))]);
@@ -1656,7 +1682,7 @@ compose.onsubmit = async (e) => {
     state.error = true;
   } finally {
     state.sending = false;
-    if (activeChat === id) paintComposer();
+    if (activeChat === id && (id || TASK_BOARD || selectedProject === project)) paintComposer();
   }
 };
 ${CHAT_MARKDOWN_JS}
@@ -1728,7 +1754,7 @@ function toolGist(x) {
   if (/^exit \\d+$/.test(first)) first = first === "exit 0" ? (lines[1] || "done") : first + (lines[1] ? ": " + lines[1] : "");
   return first.length > 90 ? first.slice(0, 89) + "…" : first;
 }
-function spanMs(ms) { if (ms == null) return ""; if (ms < 1000) return ms + " ms"; const s = ms / 1000; return s < 10 ? s.toFixed(1) + " s" : s < 60 ? Math.round(s) + " s" : Math.floor(s / 60) + " min " + Math.round(s % 60) + " s"; }
+function spanMs(ms) { if (ms == null) return ""; if (ms < 1) return "<1 ms"; if (ms < 1000) return Math.round(ms) + " ms"; const s = ms / 1000; return s < 10 ? s.toFixed(1) + " s" : s < 60 ? Math.round(s) + " s" : Math.floor(s / 60) + " min " + Math.round(s % 60) + " s"; }
 function toolRow(x, registry = chatTools) {
   const key = "t" + (++chatToolSeq); registry.set(key, x);
   const label = rawCmd() && x.input && typeof x.input.command === "string" ? x.input.command.split(String.fromCharCode(10))[0].slice(0, 160) : x.name;
@@ -1748,8 +1774,8 @@ function toolActivity(t, registry = chatTools) {
   const n = tools.length, bad = tools.filter(x => x.ok === false).length, id = t.activityId || "tools:" + (t.turnId || t.at);
   const rows = steps.map(s => {
     const list = s.tools.map(x => toolRow(x, registry)).join("");
-    if (t.provider !== "claude" || steps.length === 1) return list;
-    return '<div class="tstep"><span class="mute">Response ' + (s.index + 1) + '</span>' + list + '</div>';
+    if (steps.length === 1) return list;
+    return '<div class="tstep"><span class="mute">' + esc(s.label || "Step " + (s.index + 1)) + '</span>' + list + '</div>';
   }).join("");
   return '<section class="tool-activity"><div>' +
     n + (n === 1 ? ' tool' : ' tools') + ' · <span class="tool-names">' + esc(namesLabel) + '</span>' +
@@ -1970,16 +1996,18 @@ function turnTraceHtml(t) {
   const native = t.provider === "codex";
   const money = v => "$" + v.toFixed(v < .01 ? 4 : 3);
   const estimate = t.estimate?.map(money).join("–") || "Unavailable";
-  const stats = t.input ? [["Input tokens", fmtN(t.input.total)], ["Fresh input", fmtN(t.input.fresh)], ["Cached input", fmtN(t.input.cached)],
+  const stats = t.input ? [[native ? "Aggregate input tokens" : "Input tokens", fmtN(t.input.total)], ["Fresh input", fmtN(t.input.fresh)], ["Cached input", fmtN(t.input.cached)],
     ...(t.input.written ? [["Cache writes", fmtN(t.input.written)]] : []), ["Output tokens", fmtN(t.output)],
     ...(t.reasoning ? [[native ? "Of which reasoning" : "Reasoning tokens", fmtN(t.reasoning)]] : []), ["API price estimate", estimate]] : [];
   const steps = (t.steps || []).map((step, i) => {
     const time = step.ms ? " · " + spanMs(step.ms) : "";
     const count = step.tools?.length || 0;
-    const caption = (native ? "Codex turn " + (i + 1) : t.modelResponseBoundaries ? "Model response " + (i + 1) : "Recorded activity") +
-      " · " + count + (count === 1 ? " tool call" : " tool calls");
+    const calls = count + (count === 1 ? " tool call" : " tool calls");
+    const caption = native ? "Codex App Server turn " + (i + 1) + " · " + calls +
+      (count && t.toolExecution === "after-runtime-response" ? " after the turn" : count && t.toolExecution === "inside-codex-turn" ? " during the turn" : "") :
+      (t.modelResponseBoundaries ? "Model response " + (i + 1) : "Recorded activity") + " · " + calls;
     const tools = (step.tools || []).map(tool => {
-      const timing = [tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "", spanMs(tool.ms)].filter(Boolean).join(" · ");
+      const timing = [tool.startedMs === 0 ? "At start" : tool.startedMs != null ? "+" + spanMs(tool.startedMs) : "", spanMs(tool.ms)].filter(Boolean).join(" · ");
       return '<div class="trace-tool"><h4><code>' + esc(tool.name) + '</code>' +
         (tool.title ? ' ' + esc(tool.title) : '') + '<small>' + esc([tool.error ? "Failed" : "", timing].filter(Boolean).join(" · ")) + '</small></h4>' +
         '<div class="trace-pair"><div><h5>Input</h5><pre>' + esc(tool.args || "Unavailable") + '</pre></div>' +
@@ -1989,12 +2017,14 @@ function turnTraceHtml(t) {
     return '<section class="trace-step"><h3>' + esc(caption + time) + '</h3>' +
       (tools ? '<div class="trace-tools scroll-pane" tabindex="0" aria-label="Recorded tool inputs and outputs">' + tools + '</div>' : "") +
       (step.responseText && step.responseText !== t.reply ? tracePayload("Response text", step.responseText) : "") + '<div class="trace-pair">' +
-      tracePayload(capture?.runtimeRequest ? "Raw request · runtime input" : "Raw request · harness input", capture?.request, capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Raw request was not captured for this turn.") +
-      tracePayload("Raw response · runtime output", capture?.response, capture?.responseOmitted ? "Capture exceeded the size limit or could not be serialized." : "Raw response was not captured for this turn.") + '</div></section>';
+      tracePayload(native && capture?.runtimeRequest ? "Codex App Server input" : native ? "Apetown prompt" : "Runtime input", capture?.request,
+        capture?.requestOmitted ? "Capture exceeded the size limit or could not be serialized." : "Input was not captured.") +
+      tracePayload(native ? "Codex App Server output" : "Runtime output", capture?.response,
+        capture?.responseOmitted ? "Capture exceeded the size limit or could not be serialized." : "Output was not captured.") + '</div></section>';
   }).join("");
   return '<div class="pcard trace"><h2>Turn details</h2><p class="trace-meta">' +
     esc([t.model, new Date(t.at).toLocaleTimeString(), spanMs(t.ms)].filter(Boolean).join(" · ")) + '</p>' +
-    (native && steps ? '<p class="mute">Each entry is an app-server turn. Tool timing is shown where recorded.</p>' : '') +
+    (native && steps ? '<p class="trace-meta">Codex reports aggregate usage for each turn. Its internal model request count is unavailable. Tool times measure local execution.</p>' : '') +
     (stats.length ? '<dl>' + stats.map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' : '') +
     (native && t.auth === "oauth" && stats.length ? '<p class="mute">ChatGPT sign-in · Actual plan charges are unavailable. The estimate uses published standard and long-context API rates.</p>' : '') +
     tracePayload("Recorded input message", t.inputMessage) + (steps || '<p class="mute">' + (t.busy ? "Turn in progress." : "No tool calls were recorded.") + '</p>') +
@@ -2221,16 +2251,16 @@ async function loadServiceLog(session) {
     if (panelCard === session && stream !== session.stream) void loadServiceLog(session);
   }
 }
-function openService(ray, name) {
+function openService(ray, name, selected) {
   const p = ((SHARED.services || {}).projects || []).find(x => x.ray === ray);
-  const s = p?.services.find(x => x.name === name);
+  const s = selected || p?.services.find(x => x.name === name);
   if (!s) return;
   const session = { service: name, url: "/api/rays/" + encodeURIComponent(ray) + "/services/" + encodeURIComponent(name), stream: s.managed && !s.separateLogs ? "history" : "stdout", managed: s.managed };
   beginPanel(session);
   panel.classList.add("wide");
   const status = [serviceState(s.status), s.pid ? "PID " + s.pid : "", s.since ? "Started " + plainTime(s.since) : "", s.restarts ? s.restarts + (s.restarts === 1 ? " restart" : " restarts") : ""].filter(Boolean);
   const tabs = [["stdout", "stdout"], ["stderr", "stderr"], ["history", "History"]];
-  pbody.innerHTML = '<div class="pcard service-detail"><h2>' + esc(s.name) + '</h2><p class="ctx">' + esc(status.join(" · ")) + '</p>' +
+  pbody.innerHTML = '<div class="pcard service-detail"><h2>' + esc(s.label || s.name) + '</h2><p class="ctx">' + esc(status.join(" · ")) + '</p>' +
     (s.address ? '<p><a href="' + esc(s.address) + '" target="_blank" rel="noopener">' + esc(s.address) + '</a></p>' : '') +
     (s.command ? '<pre class="codeblock service-command">' + esc(s.command) + '</pre>' : "") +
     (s.directory ? '<p class="ctx"><code>' + esc(s.directory) + '</code></p>' : "") +
@@ -2450,7 +2480,9 @@ function renderLibrary() {
   if (!P || (showDocs && !DOCS)) return update('<p class="empty">Loading…</p>');
   if (showDocs && DOCS.error) return update('<p class="err">' + esc(DOCS.error) + '</p>');
   const results = P.results || [];
-  const groups = results.length ? results : [{ id: "workspace", title: "" }];
+  const groups = !showDocs && !TASK_BOARD
+    ? [...(deliveryData?.projects || results), { id: "workspace", title: "Workspace decisions" }]
+    : results.length ? results : [{ id: "workspace", title: "" }];
   const primary = groups[0].id;
   const docOwners = new Map(), decisionOwners = new Map();
   for (const result of results) for (const card of result.cards) {
@@ -2466,7 +2498,8 @@ function renderLibrary() {
   const content = groups.map(({ id, title }) => {
     const rows = showDocs
       ? docsRows(docs.filter(x => (docOwners.get(x.path) ?? primary) === id))
-      : decisionRows(String(id), decisions.filter(x => (decisionOwners.get(x.id) ?? primary) === id), id === primary ? records : []);
+      : decisionRows(String(id), decisions.filter(x => (x.decision?.project || decisionOwners.get(x.id) || (TASK_BOARD ? primary : "workspace")) === id),
+        id === (TASK_BOARD ? primary : "workspace") ? records : []);
     if (!rows) return "";
     return '<section class="library-group">' + (title ? '<h2>' + esc(title) + '</h2>' : '') +
       '<div class="' + (showDocs ? 'library-strip' : 'decision-list') + '">' + rows + '</div></section>';
@@ -2553,7 +2586,9 @@ rpm.addEventListener("click", (e) => { const a = e.target.closest("a[data-doc]")
 chatText.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); compose.requestSubmit(); } });
 chatText.addEventListener("input", () => { chatText.style.height = "auto"; chatText.style.height = chatText.scrollHeight + "px"; });
 // The shared places switch in place (no reload); the address follows, so Back and a pasted link work.
-const placeHref = (v) => v === "project" ? "/board/p/" + encodeURIComponent(RAY) : "/board/" + v + "?p=" + encodeURIComponent(RAY);
+const placeHref = (v) => v === "project"
+  ? "/board/p/" + encodeURIComponent(RAY) + (TASK_BOARD ? "?tasks=1" : "")
+  : "/board/" + v + "?p=" + encodeURIComponent(RAY) + (TASK_BOARD ? "&tasks=1" : "");
 const placeTitle = { skills: "Skills", workers: "Workers", code: "Code", services: "Services", docs: "Documents", decisions: "Decisions", settings: "Settings" };
 function showView(v, push) {
   VIEW = v;
@@ -2590,23 +2625,27 @@ window.addEventListener("popstate", () => {
   if (place !== VIEW) showView(place, false);
 });
 ${PROJECT_CHAT_CLIENT}
+${DELIVERY_BOARD_CLIENT}
+${DELIVERY_SIDEBAR_CLIENT}
 const oldLibrary = { "#project-documents": "docs", "#project-decisions": "decisions" }[location.hash];
 if (VIEW === "project" && oldLibrary) {
   VIEW = oldLibrary;
   history.replaceState(history.state, "", placeHref(VIEW));
 }
-load(true); tabs(); loadChat(); restoreWorkspaceChat();
+load(true); tabs(); restoreWorkspaceChat(); loadDeliveryBoard();
 setInterval(() => { if (VIEW === "docs" && !document.hidden) loadDocs(); }, 15000);
-showView(VIEW, false); loadShared("workers");
+showView(VIEW, false);
 // 29 Nov (desktop: nine board windows hold about 3 GB): a hidden window stops polling and redrawing; it catches up
 // the moment it is shown again.
 const whenShown = (fn) => () => { if (document.visibilityState !== "hidden") fn(); };
-primeChat(); setInterval(whenShown(load), 15000); setInterval(whenShown(loadChat), 2000);
+if (TASK_BOARD) { primeChat(); loadChat(); loadShared("workers"); setInterval(whenShown(loadChat), 2000); }
+setInterval(whenShown(load), 15000);
+setInterval(whenShown(loadDeliveryBoard), 2000);
 setInterval(whenShown(loadParallelChat), 2000);
 setInterval(whenShown(loadParallelChats), 5000);
-setInterval(whenShown(() => loadShared("workers")), 5000);
+if (TASK_BOARD) setInterval(whenShown(() => loadShared("workers")), 5000);
 setInterval(whenShown(() => { if (VIEW === "code" || VIEW === "services") loadShared(VIEW); else if (VIEW === "skills") loadShared(VIEW); }), 30000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { load(); loadChat(); loadShared("workers"); if (["services", "code", "skills"].includes(VIEW)) loadShared(VIEW); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { load(); loadDeliveryBoard(); if (TASK_BOARD) { loadChat(); loadShared("workers"); } if (["services", "code", "skills"].includes(VIEW)) loadShared(VIEW); } });
 `;
 
 /** Owner 2 Dec: the "Fix" link on the new-project screen; how to sign in so Claude or Codex answers. */
