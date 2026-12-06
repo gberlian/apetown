@@ -1,4 +1,5 @@
 // @jsxImportSource jsx-ai
+import { configForModel } from "./model-catalog.ts";
 import { CHARS_PER_TOKEN, midTurnFoldTokens, readWorkspaceSettings } from "../workspace-settings.ts";
 import { contextPath } from "./chat-context.ts";
 import path from "node:path";
@@ -181,7 +182,8 @@ if (import.meta.main) {
   await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, project, record, recordTrace }) => {
     const saved = readConfig(root, ray);
     if (!saved) throw Error("Connect an AI account for this workspace first.");
-    const cfg = { ...saved, model: model || saved.model };
+    // The chat's model may be of the other connected provider (owner 7 Dec): its turn uses that provider.
+    const cfg = configForModel(saved, model || saved.model);
     const chat = getProjectChat(root, ray, id);
     const watch = projectChatWatch(chat);
     const selected = projectChatActiveProject(chat, project);

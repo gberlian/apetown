@@ -5,8 +5,9 @@ import { fileURLToPath } from "node:url";
 import { getBoardProject, projectCodeRepository, projectRepository, type DeliveryProject } from "../delivery-projects.ts";
 import type { AgentWatch } from "../agent-watch.ts";
 import { parseRpm } from "../rpm.ts";
-import { CLAUDE_DEFAULT, CODEX_DEFAULT, readConfig } from "./provider.ts";
+import { readConfig } from "./provider.ts";
 import { spawn } from "node:child_process";
+import { configForModel } from "./model-catalog.ts";
 import { spawnAsync } from "./tasks.ts";
 import { modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
@@ -411,9 +412,8 @@ export function pauseWatcher(root: string, ray: string, id: string, paused: bool
 function chatConfig(root: string, ray: string, chat: ProjectChat) {
   const cfg = readConfig(root, ray);
   if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
-  const model = chat.model && chat.model !== "default" ? chat.model
-    : cfg.model || (cfg.provider === "codex" ? CODEX_DEFAULT : CLAUDE_DEFAULT);
-  return { ...cfg, model };
+  // A chat may run on a model of the other connected provider (owner 7 Dec).
+  return configForModel(cfg, chat.model && chat.model !== "default" ? chat.model : undefined);
 }
 
 function isAlive(pid: number) {

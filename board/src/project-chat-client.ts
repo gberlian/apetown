@@ -130,12 +130,22 @@ function loadWorkspaceModels() {
 async function populateChatModels(select, model, isCurrent = () => true) {
   const catalog = await loadWorkspaceModels();
   if (!isCurrent()) return;
-  const choices = (catalog.models || []).map(m => [m.id, m.name || m.id]);
+  // Owner 7 Dec: every model of the connected providers, grouped by provider; the one the chat uses is ticked.
+  const models = [...(catalog.models || [])];
+  if (model && model !== "default" && !models.some(m => m.id === model)) models.push({ id:model, name:model, provider:/^claude/i.test(model) ? "claude" : "codex" });
   const inherited = catalog.saved !== "default" ? catalog.saved : catalog.defaultModel;
-  const title = choices.find(([id]) => id === inherited)?.[1] || inherited || "";
-  const options = [["default", "Workspace default" + (title ? " · " + title : "")], ...choices];
-  if (model && !options.some(([id]) => id === model)) options.push([model, model]);
-  select.replaceChildren(...options.map(([id, label]) => new Option(label, id)));
+  const title = models.find(m => m.id === inherited)?.name || inherited || "";
+  const own = model && model !== "default";
+  const label = m => (own && m.id === model ? "✓ " : "") + (m.name || m.id);
+  const groups = [["claude", "Claude"], ["codex", "Codex"]].map(([key, name]) => {
+    const items = models.filter(m => (m.provider || (/^claude/i.test(m.id) ? "claude" : "codex")) === key);
+    if (!items.length) return null;
+    const group = document.createElement("optgroup");
+    group.label = name;
+    group.append(...items.map(m => new Option(label(m), m.id)));
+    return group;
+  }).filter(Boolean);
+  select.replaceChildren(new Option((own ? "" : "✓ ") + "Workspace default" + (title ? " · " + title : ""), "default"), ...groups);
   select.value = model || "default";
 }
 async function changeChatModel() {

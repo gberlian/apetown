@@ -2,7 +2,7 @@
  * behind a turn. A project without harness.json falls through to the board's note-based chat. */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { codexModels } from "./harness/codex-models.ts";
+import { modelCatalog } from "./harness/model-catalog.ts";
 import { CODEX_DEFAULT, CLAUDE_DEFAULT, readConfig } from "./harness/provider.ts";
 import { hasDeliveryProjects } from "./delivery-projects.ts";
 
@@ -11,19 +11,9 @@ const json = (data: unknown, status = 200) => Response.json(data, { status, head
 export const harnessFile = (root: string, ray: string) => path.join(root, ray, ".board", "harness.json");
 export const isHarnessProject = (root: string, ray: string) => existsSync(harnessFile(root, ray));
 
-/** Models a project may pick without a relay catalog; RAY_BOARD_MODELS lists others (comma separated). */
-async function models(provider: string) {
-  const extra = (process.env.RAY_BOARD_MODELS ?? "").split(",").map(x => x.trim()).filter(Boolean);
-  const base = provider === "codex" ? [CODEX_DEFAULT] : ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
-  const catalog = provider === "codex" ? await codexModels() : [];
-  const entries = new Map([...base, ...extra].filter(id => provider === "codex" ? !/^claude/i.test(id) : /^claude/i.test(id)).map(id => [id, { id, name: id }]));
-  for (const model of catalog) entries.set(model.id, model);
-  return [...entries.values()];
-}
+/** Every model of the connected providers, grouped by provider (owner 7 Dec; model-catalog.ts). */
 export async function projectModelOptions(provider: string, saved: unknown) {
-  const list = await models(provider);
-  if (typeof saved === "string" && saved && !list.some(x => x.id === saved)) list.unshift({ id: saved, name: saved });
-  return list;
+  return modelCatalog({ provider: provider === "codex" ? "codex" : "claude" }, saved);
 }
 function turns(root: string, ray: string): any[] {
   try { return readFileSync(path.join(root, ray, ".board", "harness", "turns.jsonl"), "utf8").split(/\r?\n/).flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } }); }

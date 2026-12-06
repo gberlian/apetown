@@ -2,6 +2,7 @@
 /** The harness loop (SPEC "One step at a time, many tools at once"): per project, one turn at a time; a turn starts
  * from the board state plus everything the inbox collected, combined into one message; the model may call several
  * tools in one step (run concurrently); every turn is recorded in .board/harness/turns.jsonl. */
+import { configForModel } from "./model-catalog.ts";
 import { readWorkspaceSettings } from "../workspace-settings.ts";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -170,7 +171,7 @@ export async function runTurn(raysRoot: string, ray: string): Promise<TurnRecord
 }
 
 async function runTurnHere(raysRoot: string, ray: string): Promise<TurnRecord | null> {
-  const cfg = readConfig(raysRoot, ray);
+  const saved = readConfig(raysRoot, ray), cfg = saved && configForModel(saved);
   if (!cfg || cfg.workflow === "delivery" || running.has(ray) || hasDeliveryProjects(raysRoot, ray)) return null;
   const items = drain(raysRoot, ray);
   if (!items.length) return null;
