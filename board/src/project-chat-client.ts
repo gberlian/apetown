@@ -86,7 +86,7 @@ function syncProjectChat() {
   projectConnect.hidden = !project || !P?.editEnabled;
   if (changed && !activeChat) {
     chatText.value = composerState().text;
-    chatText.placeholder = "Message the project agent";
+    chatText.placeholder = "Message";
     chatText.setAttribute("aria-label", chatText.placeholder);
   }
   if ((selected?.id || "") !== activeChat) selectWorkspaceChat(selected?.id || "");
@@ -205,8 +205,7 @@ function selectWorkspaceChat(id) {
   parallelModel.replaceChildren(new Option("Workspace default", "default"));
   document.querySelector(".chat").classList.toggle("parallel-active", isParallel || !TASK_BOARD);
   chatText.value = composerState().text;
-  const title = parallelChats.find(chat => chat.id === id)?.title;
-  chatText.placeholder = isParallel ? title ? "Message " + title : "Message this agent" : TASK_BOARD ? "Message the planner" : "Message the project agent";
+  chatText.placeholder = TASK_BOARD && !isParallel ? "Message the planner" : "Message";
   chatText.setAttribute("aria-label", chatText.placeholder);
   parallelLog.innerHTML = isParallel ? '<p class="mute">Loading chat…</p>' : "";
   parallelMeta.replaceChildren();
@@ -335,11 +334,28 @@ function drawParallelChat(data) {
       '<div class="turn ' + (turn.source ? "board-event" : "owner") + '"><div class="msg" data-scroll-key="message:owner:' + esc(turn.id) + '">' + incoming + '</div></div>') +
       '<div class="turn session">' + meta + tools +
       (turn.answer ? '<div class="msg" data-scroll-key="message:reply:' + esc(turn.id) + '">' + chatMd(turn.answer) + '</div>' : "") +
-      (turn.error ? '<p class="bad" role="status">' + esc(turn.error) + '</p>' : "") + '</div></div>';
+      (turn.error ? '<p class="bad" role="status">' + esc(plainStop(turn.error)) + '</p>' +
+        (turn === data.turns.at(-1) && !data.busy && P?.editEnabled ? '<button type="button" class="quiet" data-continue-turn>Continue</button><output class="mute" aria-live="polite"></output>' : "") : "") + '</div></div>';
   }).join("") || '<p class="mute">' + (data.card ? "Tell the chat how you’d like it to work on this card." : "Send a message to start this chat.") + '</p>'));
   parallelLog.querySelector("details.earlier")?.addEventListener("toggle", event => { earlierOpen = event.currentTarget.open; });
   if (nearBottom) parallelLog.scrollTop = parallelLog.scrollHeight;
 }
+// Owner 6 Dec: a reply that stopped early says plainly what happened (older turns kept the agent's own wording) and
+// the last one offers one Continue, which sends the same request as typing it.
+function plainStop(error) {
+  const text = String(error || "");
+  if (!/ended before (a final reply|it replied)|stopped before it replied/i.test(text)) return text;
+  const reason = /\\((\\w+)\\)/.exec(text)?.[1] || "";
+  return (reason === "max_duration" ? "It ran out of time before replying." : reason === "aborted" ? "It was stopped before it replied."
+    : reason.startsWith("max_") ? "It reached its limit for one turn before replying." : "It stopped before replying.") + " What it changed so far is kept.";
+}
+parallelLog.addEventListener("click", async event => {
+  const button = event.target.closest("[data-continue-turn]"); if (!button || !activeChat) return;
+  const out = button.nextElementSibling;
+  button.disabled = true; button.textContent = "Continuing…"; if (out) out.textContent = "";
+  try { await sendParallelMessage(activeChat, "Continue where you stopped.", composerState(activeChat)); }
+  catch (error) { button.disabled = false; button.textContent = "Continue"; if (out) out.textContent = error.message; }
+});
 // Owner 6 Dec: the workspace's earlier conversation (one agent for the whole workspace) stays readable above each
 // project's own chat: loaded once per page, read-only, open while the project chat has nothing yet.
 let earlierTurns = null, earlierOpen = null, earlierLoading = false;

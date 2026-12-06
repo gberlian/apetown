@@ -229,6 +229,12 @@ details.earlier > summary:hover { color:var(--text); }
   .delivery-layout.agents-view :is(.main-pane,.project-nav-row,.workspace-intro) { display:none; }
 }
 @media(max-width:660px) {
+  /* Phone: the brief is two lines of the vision until tapped; the board starts right under it (6 Dec). */
+  .workspace-intro { padding:6px 14px; }
+  :is(.workspace-intro,.project-context):not(.open) .brief-field + .brief-field { display:none; }
+  :is(.workspace-intro,.project-context):not(.open) .brief-field-label { display:none; }
+  :is(.workspace-intro,.project-context):not(.open) .brief-field { grid-template-columns:minmax(0,1fr); }
+  :is(.workspace-intro,.project-context):not(.open) .brief-field > :last-child { display:block; max-height:2.7em; line-height:1.35; overflow:hidden; color:var(--mute); }
   .delivery-project-nav-row { padding-block:5px; }
   .delivery-project-nav { display:none; }
   .delivery-project-select { display:block; min-width:0; flex:1; min-height:36px; padding:4px; color:var(--text); border:1px solid var(--rule); border-radius:6px; background:var(--ink); font:inherit; text-overflow:ellipsis; }
@@ -258,6 +264,13 @@ const deliveryNav = document.getElementById("delivery-nav");
 const deliveryTabs = document.getElementById("delivery-tabs");
 const workspaceIntro = document.getElementById("workspace-intro");
 const workspaceBrief = document.getElementById("workspace-brief");
+// Phone: the first tap on the folded brief opens it (instead of starting an edit); a tap outside folds it again.
+document.addEventListener("click", event => {
+  const box = event.target.closest?.(".workspace-intro, .project-context");
+  for (const open of document.querySelectorAll(".workspace-intro.open, .project-context.open")) if (open !== box) open.classList.remove("open");
+  if (!box || !matchMedia("(max-width:660px)").matches || box.classList.contains("open")) return;
+  event.preventDefault(); event.stopPropagation(); box.classList.add("open");
+}, true);
 const appSettingsDialog = document.getElementById("app-settings-dialog");
 const workspaceServices = document.getElementById("workspace-services");
 let deliveryData = null, deliveryError = "", deliveryLoading = null, deliveryDraft, deliverySignature = "";

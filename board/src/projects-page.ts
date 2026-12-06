@@ -562,7 +562,7 @@ export function projectsPage(token = ""): string {
   return `${HEAD("Workspaces")}<body>
 <nav class="top"><a href="/board/projects">Workspaces</a><a href="/board/all">all</a><a href="/board/sharing">sharing</a><a href="/board/stats">stats</a><span class="grow"></span><button id="new" hidden>New workspace</button></nav>
 <main class="list" id="list"></main>
-<section style="padding:12px 18px"><a class="quiet" href="/board/sharing">Share / connect a company</a><div id="connected-companies"></div></section>
+<section style="padding:0 18px"><div id="connected-companies"></div></section>
 <dialog id="dlg"></dialog>
 <section class="onb" id="onb" hidden><form id="form" autocomplete="off">
 <h1>Create a workspace</h1>

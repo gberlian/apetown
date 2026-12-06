@@ -222,7 +222,11 @@ if (import.meta.main) {
       for (const step of result.steps) if (trace.steps[step.index]) trace.steps[step.index]!.ms = step.durationMs;
       const last = result.steps.at(-1)?.response;
       if (!last?.text?.trim() || !["no_tool_calls", "completed"].includes(result.reason)) {
-        throw Error(`The chat ended before a final reply (${result.reason}). Its work is still in the checkout.`);
+        // Owner 6 Dec: say plainly why it stopped; the board offers Continue under the message.
+        const why = result.reason === "max_duration" ? "It ran out of time before replying."
+          : result.reason === "aborted" ? "It was stopped before it replied."
+          : /^max_/.test(result.reason) ? "It reached its limit for one turn before replying." : "It stopped before replying.";
+        throw Error(why + " What it changed so far is kept.");
       }
       return last.text.trim();
     } finally {
