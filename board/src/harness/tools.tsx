@@ -29,6 +29,11 @@ export function DeliveryTools() {
         <param name="project" type="string" required>Project ID</param>
         <param name="task" type="string" required>Task ID from the board or the notification</param>
       </tool>
+      <tool name="merge" description="Commit everything in your checkout, rebase your branch onto the project's main branch and fast-forward main, so the owner sees your work in the project folder now. The board also does this at the end of every turn.">
+        <param name="description" type="string" required>{DESCRIBE}</param>
+        <param name="message" type="string" required>Commit message for uncommitted changes: one summary line, then details if useful</param>
+        <param name="project" type="string">Project ID (default: the active project)</param>
+      </tool>
       <tool name="task_check" description="Run the saved validation for a watched project's task against your checkout and record the result on the board.">
         <param name="description" type="string" required>{DESCRIBE}</param>
         <param name="project" type="string" required>Project ID</param>

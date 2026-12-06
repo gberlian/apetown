@@ -368,23 +368,20 @@ function drawParallelChat(data) {
   const nearBottom = parallelLog.scrollHeight - parallelLog.scrollTop - parallelLog.clientHeight < 60;
   parallelTools.clear();
   const card = linkedParallelCard(data.card);
-  const changesUrl = "/board/diff?" + new URLSearchParams({ repo: "rays/" + RAY, base: data.base, head: data.head || data.base,
-    ...(data.projectId ? { ray:RAY, project:data.projectId } : {}) });
   const brief = data.card ? (card ? '<button type="button" data-open-chat-card>' + esc(data.card.title) + '</button>' : '<span>' + esc(data.card.title) + '</span>') : "";
   const watch = data.watch;
   const watched = watch?.react && (watch.projects.length || watch.documents.length);
   const names = watch?.projects.map(id => deliveryData?.projects.find(p => p.id === id)?.title).filter(Boolean) || [];
   const scope = watched ? [names.length === watch.projects.length ? names.join(", ") : watch.projects.length + " projects",
     watch.documents.length ? watch.documents.length + (watch.documents.length === 1 ? " document" : " documents") : ""].filter(Boolean).join(" · ") : "";
-  const review = data.head && data.head !== data.base ? '<a href="' + esc(changesUrl) + '" data-chat-changes>Review changes</a>' : "";
+  // Owner 7 Dec: no Review changes link; the agent merges its own work and the Repo tab lists the commits.
   const automatic = watched ? '<button type="button" data-watch-pause>' + (data.paused ? "Resume automatic work" : "Pause automatic work") + '</button>' :
     data.projectId && deliveryData?.connected ? '<button type="button" data-enable-project-agent>Enable automatic work</button>' : "";
   if (!TASK_BOARD) {
-    const actions = (P?.editEnabled ? automatic : "") + review;
+    const actions = P?.editEnabled ? automatic : "";
     if (agentMenuActions.innerHTML !== actions) agentMenuActions.innerHTML = actions;
   }
   const metadata = brief + (watch?.role && watch.role.toLowerCase() !== data.title.toLowerCase() ? '<strong>' + esc(watch.role) + '</strong>' : "") +
-    (TASK_BOARD ? review : "") +
     (scope && (!data.projectId || watch.documents.length) ? '<div class="agent-watch-summary">Watching ' + esc(scope) + '</div>' : "") +
     (data.projectId || watch ? "" : '<div class="checkout-location" tabindex="0" aria-label="Checkout path" data-scroll-key="checkout:' + esc(data.id) + '">Checkout <code>' + esc(data.checkout) + '</code></div>');
   replaceScrollContent(parallelMeta, metadata);
@@ -775,11 +772,6 @@ function projectAgentAction(e) {
       .catch(error => { pause.disabled = false; pause.textContent = error.message; });
     return;
   }
-  const link = e.target.closest("a[data-chat-changes]");
-  if (!link || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-  e.preventDefault();
-  if (!TASK_BOARD) agentMenu.hidePopover();
-  openCommitDiff(link);
 }
 parallelMeta.onclick = agentMenuActions.onclick = projectAgentAction;
 async function restoreWorkspaceChat() {

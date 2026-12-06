@@ -6,11 +6,11 @@ import path from "node:path";
 import { readFileSync } from "node:fs";
 import { extract, runAgent, type CanonicalToolCall } from "jsx-ai";
 import { readConfig } from "./provider.ts";
-import { checkoutPath, checkpointChatContext, getProjectChat, integrateProjectCommit, prepareProjectCheckout, projectChatActiveProject, projectChatWatch, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
+import { checkoutPath, checkpointChatContext, getProjectChat, mergeChatProjects, prepareProjectCheckout, projectChatActiveProject, projectChatWatch, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
 import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, WATCH_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import { capturePayload, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
-import { DELIVERY_ID, deliveryProjectFolder, projectCodeRepository, publishArtifact } from "../delivery-projects.ts";
+import { deliveryProjectFolder, publishArtifact } from "../delivery-projects.ts";
 import { ensurePort } from "../project-port.ts";
 import { waitUp } from "./service-tools.ts";
 import { atomicWrite } from "./tasks.ts";
@@ -81,6 +81,16 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       try { return { content: await boardCardAction(root, ray, project, String(call.args.card ?? ""), String(call.args.action ?? "") as CardAction) }; }
       catch (error) { return { content: (error as Error).message, isError: true }; }
     }
+    if (call.name === "merge") {
+      // Owner 7 Dec: the agent merges its own branch whenever it wants; the board also merges at the end of every turn.
+      const project = typeof call.args.project === "string" && call.args.project.trim() ? call.args.project.trim() : activeProject || projectId;
+      if (!chat || !project) return { content: "Select a project checkout first.", isError: true };
+      if (watch && project !== projectId && !watch.projects.includes(project)) return { content: "Choose a project this agent watches.", isError: true };
+      const message = typeof call.args.message === "string" && call.args.message.trim() ? call.args.message : String(call.args.description ?? "Agent changes");
+      const [result] = await mergeChatProjects(root, ray, chat.id, message, project);
+      if (!result) return { content: "This project has no separate checkout to merge; your edits are already in its folder." };
+      return { content: result.line || "Nothing to merge: " + (result.main ?? "main") + " already has your work.", isError: result.status !== "merged" && result.status !== "nothing" };
+    }
     if (watch) {
       const selected = typeof call.args.project === "string" && watch.projects.includes(call.args.project) ? call.args.project : "";
       if (["project_checkout", "task_info", "task_check", "publish_artifact", "serve_preview"].includes(call.name) && !selected) {
@@ -117,12 +127,8 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         return withTaskCheck(root, ray, selected, taskId, async task => {
           if (!task.script || !task.verdict) return { content: "The board is still preparing this validator.", isError: true };
           const cwd = await switchProject(selected);
-          let verdict = await runBoardValidation(task.script, cwd, chat!.id);
-          const repo = DELIVERY_ID.test(selected) ? projectCodeRepository(root, ray, selected) : undefined;
-          if (repo && verdict.exit === 0 && verdict.commit) {
-            try { await integrateProjectCommit(repo, verdict.commit); }
-            catch (error) { verdict = { ...verdict, exit: 2, output: (error as Error).message }; }
-          }
+          // Owner 7 Dec: task_check only runs the check and records it; the work reaches main through merge.
+          const verdict = await runBoardValidation(task.script, cwd, chat!.id);
           saveBoardTask(root, ray, applyBoardVerdict(task, verdict));
           return { content: JSON.stringify(verdict), isError: verdict.exit !== 0 };
         });

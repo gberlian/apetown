@@ -13,6 +13,8 @@ import { modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
 import { appendTurnRecord, contextHistory, parseContextFile, renderContextFile, replaceContextSection, compactTurnRecords, extract } from "jsx-ai";
 import { readWorkspaceSettings } from "../workspace-settings.ts";
+import { conflictNote, mergeAgentBranch, readMerges, saveMerge, type MergeResult } from "./agent-merge.ts";
+import { configuredCodeRoot } from "../doc-build.ts";
 import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -188,7 +190,7 @@ export async function prepareProjectCheckout(root: string, ray: string, chat: Pr
     const exists = await git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch]).then(() => true, () => false);
     await addWorktree(root, ray, project, repo, exists ? [checkout, branch] : ["-b", branch, checkout, head]);
     if (chat.projectId === project) {
-      // The chat's Review changes compares against this repository now.
+      // The chat records its base in this repository.
       const file = path.join(directory(root, ray, chat.id), "chat.json"), saved = read<ProjectChat>(file);
       if (saved) save(file, { ...saved, base: exists ? await git(checkout, ["rev-parse", "HEAD"]) : head });
     }
@@ -199,14 +201,22 @@ export async function prepareProjectCheckout(root: string, ray: string, chat: Pr
   return checkout;
 }
 
-export async function integrateProjectCommit(repo: string, commit: string) {
-  if (await git(repo, ["status", "--porcelain"])) throw new ChatError("Commit the edits in the project repository before integrating this task.", 409);
-  await git(repo, ["merge", "--ff-only", commit]).catch(() => {
-    throw new ChatError("The project changed. Rebase your checkout onto main, verify the result, and rerun the check.", 409);
-  });
-  if (await git(repo, ["rev-parse", "HEAD"]) !== commit) {
-    throw new ChatError("The project has a newer version. Update your checkout and validate again.", 409);
+/** Owner 7 Dec: the agent merges its own branch. At the end of a turn (and when it calls merge) each of the chat's
+ * project checkouts is committed, rebased onto its repository's main branch and fast-forwarded into it (agent-merge.ts).
+ * Returns the outcome per project; the last one is kept in the chat's merge.json. */
+export async function mergeChatProjects(root: string, ray: string, id: string, summary: string, only?: string): Promise<MergeResult[]> {
+  const chat = getProjectChat(root, ray, id), dir = directory(root, ray, id);
+  const projects = only ? [only] : [...new Set([chat.projectId, ...(projectChatWatch(chat)?.projects ?? [])].filter((p): p is string => !!p))];
+  const results: MergeResult[] = [];
+  for (const project of projects) {
+    const repo = projectAgentRepository(root, ray, project), checkout = projectAgentCheckout(root, ray, chat, project);
+    if (!repo || !existsSync(path.join(checkout, ".git")) || samePath(repo, checkout) || !checkoutOfRepository(checkout, repo)) continue;
+    const result = await mergeAgentBranch({ repo, checkout, summary, project,
+      docs: { workspace: path.join(root, ray), repoName: path.basename(repo), opts: { codeRoot: configuredCodeRoot() } } });
+    if (result.status !== "nothing" || readMerges(dir)[project]?.status !== "nothing") saveMerge(dir, project, result);
+    results.push(result);
   }
+  return results;
 }
 
 /** Git prints long Windows paths (C:/Users/name); a workspace under the temp folder may be named by its 8.3 short form
@@ -618,11 +628,14 @@ export async function runProjectChatTurn(
   }
   if (turn?.pid !== process.pid || !busy(turn)) return;
   const context = readChatContext(root, ray, id), heading = messageHeading(turn.source);
+  // A merge that conflicted at the end of the last turn: this turn starts by resolving it (owner 7 Dec).
+  const message = conflictNote(readMerges(dir)) + turn.text;
   let traced: ChatTrace | undefined;
   try {
-    const answer = await reply({ context, message: turn.text, heading, history: contextHistory(context, turn.text, heading), model: turn.model, project: turn.project,
+    let answer = await reply({ context, message, heading, history: contextHistory(context, message, heading), model: turn.model, project: turn.project,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
       recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); } });
+    answer = await mergeAtTurnEnd(root, ray, id, dir, turnId, answer);
     turn = { ...turn, answer, endedAt: new Date().toISOString() };
   } catch (error) {
     turn = { ...turn, error: (error as Error).message || "The chat ended before it replied.", endedAt: new Date().toISOString() };
@@ -631,6 +644,25 @@ export async function runProjectChatTurn(
   try { foldChatTurn(dir, turn, readEvents(dir, turnId), traced ?? read<ChatTrace>(traceFile(dir, turnId))); }
   catch (error) { console.error("Could not fold the turn into the context file:", error); }
   save(file, turn);
+}
+
+/** The end-of-turn merge: one step in the turn per project, and a plain line under the reply when it did not merge. */
+async function mergeAtTurnEnd(root: string, ray: string, id: string, dir: string, turnId: string, answer: string) {
+  let results: MergeResult[] = [];
+  const started = new Date().toISOString(), t0 = Date.now();
+  try { results = await mergeChatProjects(root, ray, id, answer); }
+  catch (error) { results = [{ status: "failed", line: "Not merged: " + (error as Error).message + ". It tries again at the end of the next turn." }]; }
+  const notes: string[] = [];
+  for (const [i, r] of results.entries()) {
+    if (r.status === "nothing") continue;
+    const stepId = "merge-" + turnId.slice(0, 8) + "-" + i;
+    appendFileSync(eventFile(dir, turnId), JSON.stringify({ kind: "start", id: stepId, at: started, name: "merge",
+      title: r.status === "merged" ? "Merge into " + (r.main ?? "main") : "Merge not done", input: { project: r.project } }) + "\n");
+    appendFileSync(eventFile(dir, turnId), JSON.stringify({ kind: "end", id: stepId, at: new Date().toISOString(), durationMs: Date.now() - t0,
+      output: r.line, size: r.line.length, failed: r.status !== "merged" }) + "\n");
+    if (r.status !== "merged") notes.push(r.line);
+  }
+  return notes.length ? answer + "\n\n" + notes.join("\n") : answer;
 }
 
 /** Appends a finished turn's record to the context file (re-read now: the agent or the owner may have edited it). */

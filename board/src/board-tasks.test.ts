@@ -93,6 +93,10 @@ test("a revised Inbox task validates and delivers from its own repository", asyn
     const checked = await run({ name: "task_check", id: "check", args: { project: project.id, task: task.id } });
     expect(checked.isError).toBe(false);
     expect(taskColumn(boardTask(root, ray, project.id, task.id))).toBe("Passing");
+    // Owner 7 Dec: a passing check no longer delivers; the agent's merge (or the end of its turn) brings it into main.
+    expect(existsSync(path.join(repo, "README.md"))).toBe(false);
+    const merged = await run({ name: "merge", id: "merge", args: { project: project.id, message: "Write the guide" } });
+    expect([merged.isError, String(merged.content)]).toEqual([false, expect.stringMatching(/^Merged 1 commit into main/)]);
     expect(existsSync(path.join(repo, "README.md"))).toBe(true);
     expect(existsSync(path.join(projectRepository(root, ray, sibling.id)!, "README.md"))).toBe(false);
     expect(readFileSync(workspaceReadme, "utf8")).toBe(initialReadme);
