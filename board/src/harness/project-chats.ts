@@ -21,7 +21,7 @@ export type ProjectChat = {
   /** Older chats saved a "lean" harness choice; every chat now uses the context file, so it is ignored. */
   harness?: "lean";
 };
-type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; endedAt?: string; source?: "task" | "document" | "decision"; project?: string };
+type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; endedAt?: string; source?: "task" | "document" | "decision" | "restart"; project?: string; resumedBy?: string };
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
   ms?: number; usage?: TurnRecord["usage"];
   toolExecution?: "inside-codex-turn" | "after-runtime-response";
@@ -391,6 +391,8 @@ export async function projectChatView(root: string, ray: string, id: string) {
   const head = headFromFiles(checkout) ?? await git(checkout, ["rev-parse", "--verify", "HEAD"]).catch(() => null);
   return {
     ...chat, watch:projectChatWatch(chat), provider:readConfig(root, ray)?.provider, checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length,
+    // The context file's size in estimated tokens, shown on the Context button (owner 7 Dec).
+    contextTokens:(() => { try { return Math.ceil(statSync(contextPath(dir)).size / 4); } catch { return undefined; } })(),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
     turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source }) => {
       const trace = read<ChatTrace>(traceFile(dir, id));
@@ -537,3 +539,40 @@ export function syncProjectChatTitle(root: string, ray: string, id: string, titl
 
 /** The chat folder, for tools that back up or migrate its files. */
 export const projectChatFolder = directory;
+
+/** Turns running right now in a workspace (a live agent process with no reply yet). */
+export function runningTurns(root: string, ray: string) {
+  return entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id)).flatMap(id => {
+    const last = getTurns(directory(root, ray, id)).at(-1);
+    return last && busy(last) && last.pid ? [{ ray, chat: id, turn: last.id, at: last.at }] : [];
+  });
+}
+
+/** Owner 7 Dec: a board restart killed a running turn (20 tools in, about to reply). When the board starts again it
+ * continues every turn that was cut off that way: the turn is marked as interrupted, and a new turn tells the agent the
+ * board restarted, lists what had already run, and asks it to finish. The chat shows "Resumed after a board restart".
+ * Only a chat's newest turn younger than `maxAgeMs` is resumed, and only once. */
+export function resumeInterruptedTurns(root: string, ray: string, { maxAgeMs = 6 * 3_600_000, now = Date.now(), queue = queueProjectChat } = {}) {
+  const resumed: string[] = [];
+  for (const id of entries(chatRoot(root, ray)).filter(id => CHAT_ID.test(id))) {
+    const dir = directory(root, ray, id);
+    const files = entries(path.join(dir, "turns")).filter(file => file.endsWith(".json") && CHAT_ID.test(file.slice(0, -5)));
+    const raw = files.flatMap(file => read<Turn>(path.join(dir, "turns", file)) ?? []).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+    if (!raw || raw.answer !== undefined || raw.error || raw.resumedBy || !raw.pid || isAlive(raw.pid)) continue;
+    if (now - Date.parse(raw.at) > maxAgeMs) continue;
+    const ran = readEvents(dir, raw.id).filter(event => event.kind === "start" && event.name !== "context_fold")
+      .map(event => "- " + String((event as { title?: string }).title || event.name)).slice(-40);
+    const text = ["The board restarted while your previous turn was running, so that turn stopped before it replied.",
+      ran.length ? "What had already run in it (" + ran.length + " steps):\n" + ran.join("\n") : "Nothing had run in it yet.",
+      "Check what is already done, finish the work, and reply to the message it was answering:", raw.text.slice(0, 4000)].join("\n\n");
+    const next = randomUUID();
+    save(turnFile(dir, raw.id), { ...raw, error: "Interrupted by a board restart; it continues in the next turn.", resumedBy: next });
+    try {
+      queue(root, ray, id, { id: next, text, source: "restart", project: raw.project });
+      resumed.push(id);
+    } catch (error) {
+      console.error("Resuming " + ray + "/" + id + ":", (error as Error).message);
+    }
+  }
+  return resumed;
+}

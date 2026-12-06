@@ -26,6 +26,7 @@ import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts
 import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
 import { startBoardValidator } from './board-validator.ts';
 import { startAgentWatches } from './agent-watch.ts';
+import { resumeInterruptedTurns, runningTurns } from './harness/project-chats.ts';
 import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
 import { handleThemes, readThemes, injectTheme } from './themes.ts';
@@ -58,6 +59,8 @@ startHarness(s.root);
 startServiceManager(s.root,config.features);
 startBoardValidator(s.root);
 startAgentWatches(s.root);
+// Owner 7 Dec: turns a restart cut off continue by themselves once the board is back.
+setTimeout(() => { for (const ray of projectNames(s.root)) { try { const resumed = resumeInterruptedTurns(s.root, ray); if (resumed.length) console.log('Resumed after a board restart: ' + ray + ' ' + resumed.join(', ')); } catch (error) { console.error('Resuming turns in ' + ray + ':', error); } } }, 4000).unref?.();
 // Owner 6 Dec: every project's checks run after each agent turn; a failure starts the next turn.
 startTurnChecks(s.root,checks);
 }
@@ -113,6 +116,9 @@ const server=createServer(async(req,res)=>{
       else r=(await handleChecksApi(await request(req),u,checks))!;
     } else if(p.startsWith('/api/decisions') && p!=='/api/decisions/answer') {
       r=(await handleDecisionsApi(await request(req),u,decisions,loopback,req.socket.remoteAddress))??new Response('not found',{status:404});
+    } else if(p==='/api/board/running-turns'&&req.method==='GET') {
+      // Turns running anywhere: restart only when this is empty (src/wait-idle.ts waits for it; owner 7 Dec).
+      r=Response.json({turns:projectNames(s.root).flatMap(ray=>{try{return runningTurns(s.root,ray);}catch{return [];}})},{headers:{'cache-control':'no-store'}});
     } else if(p==='/api/board/themes') {
       r=req.method==='GET'||req.headers.origin===selfOrigin?await handleThemes(await request(req),config):Response.json({error:'Forbidden'},{status:403});
     } else if(DELIVERY_ROUTE.test(p)) {

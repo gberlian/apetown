@@ -1,0 +1,36 @@
+#!/usr/bin/env bun
+/** Waits until no agent turn is running on the board, so a restart never cuts one off (owner 7 Dec: a restart killed a
+ * turn 20 tools in, just before it replied).
+ *
+ *   bun C:/Code/arpe/board/src/wait-idle.ts [--port 5195] [--timeout 300]
+ *
+ * Asks the running board for its running turns every 3 s. Exit 0 when none run (or the board does not answer: nothing
+ * to cut off), 1 when turns are still running after the timeout (default 300 s); it prints which. */
+const arg = (name: string, fallback: number) => {
+  const i = Bun.argv.indexOf("--" + name);
+  const v = i > 0 ? Number(Bun.argv[i + 1]) : NaN;
+  return Number.isFinite(v) && v > 0 ? v : fallback;
+};
+const port = arg("port", 5195), timeoutMs = arg("timeout", 300) * 1000;
+const url = "http://127.0.0.1:" + port + "/api/board/running-turns";
+type Running = { ray: string; chat: string; turn: string; at: string };
+
+async function running(): Promise<Running[] | null> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return null;
+    return ((await response.json()) as { turns: Running[] }).turns;
+  } catch { return null; }
+}
+
+const started = Date.now();
+let last = "";
+for (;;) {
+  const turns = await running();
+  if (!turns) { console.log("Board not answering on port " + port + ": nothing to wait for."); process.exit(0); }
+  if (!turns.length) { console.log("No turn running" + (Date.now() - started > 1000 ? " (waited " + Math.round((Date.now() - started) / 1000) + " s)" : "") + "."); process.exit(0); }
+  const line = turns.map(t => t.ray + "/" + t.chat.slice(0, 8) + " since " + t.at).join(", ");
+  if (line !== last) { console.log("Waiting for " + turns.length + " running turn(s): " + line); last = line; }
+  if (Date.now() - started > timeoutMs) { console.log("Still running after " + Math.round(timeoutMs / 1000) + " s; not safe to restart."); process.exit(1); }
+  await Bun.sleep(3000);
+}
