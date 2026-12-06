@@ -10,7 +10,16 @@ import path from "node:path";
 export type HarnessConfig = { provider: "claude" | "codex"; auth: "relay" | "oauth" | "apikey"; model: string; wakeMinutes?: number; wakePrecheck?: "on" | "shadow" | "off"; replyLanguage?: ReplyLanguage; workflow?: "delivery" };
 export type Connection = { ok: boolean; model: string; detail: string };
 
-export const RELAY = process.env.HARNESS_RELAY_URL || "";
+/** The relay for auth "relay": HARNESS_RELAY_URL, else the endpoint Claude Code itself is configured with
+ * (ANTHROPIC_BASE_URL in the environment or in ~/.claude/settings.json "env"), so a machine whose Claude Code goes
+ * through a relay sends the board's turns the same way without extra settings. */
+function relayUrl(): string {
+  if (process.env.HARNESS_RELAY_URL) return process.env.HARNESS_RELAY_URL;
+  if (process.env.ANTHROPIC_BASE_URL) return process.env.ANTHROPIC_BASE_URL;
+  try { const v = JSON.parse(readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(process.env.USERPROFILE || process.env.HOME || "", ".claude"), "settings.json"), "utf8"))?.env?.ANTHROPIC_BASE_URL; if (typeof v === "string") return v; } catch {}
+  return "";
+}
+export const RELAY = relayUrl();
 export const CLAUDE_DEFAULT = "claude-sonnet-5-5";
 /** A ChatGPT login only accepts models in its account's catalog: 30 Nov e2e, through the app server, gpt-5-codex and
  * the CLI's own configured gpt-6.1-sol were refused (model_not_in_accessible_catalog); gpt-5.6-sol answered. */
