@@ -18,7 +18,9 @@ export function taskFolders(root: string, ray: string) {
 
 export class ChangeGate {
   private seen = new Map<string, { sig: string; at: number }>();
-  constructor(private rescanMs = 15_000) {}
+  // A plain field, not a parameter property: the board also runs under Node's type stripping, which refuses those.
+  private rescanMs: number;
+  constructor(rescanMs = 15_000) { this.rescanMs = rescanMs; }
   /** True when `sig` differs from the last marked one for `key`, or the last full read is older than the rescan time. */
   changed(key: string, sig: string, now = Date.now()) {
     const last = this.seen.get(key);

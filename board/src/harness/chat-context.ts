@@ -11,7 +11,7 @@ import {
   type ContextToolRecord, type ContextTurnRecord,
 } from "jsx-ai";
 import { modelUsage } from "./turn-trace.ts";
-import { splitMessage, stripFooter } from "./chat-view.ts";
+import { splitMessage, stripFooter } from "./chat-text.ts";
 import type { ChatEvent, ChatTrace, ProjectChat } from "./project-chats.ts";
 
 /** The owner can save up to this much text from the editor. */

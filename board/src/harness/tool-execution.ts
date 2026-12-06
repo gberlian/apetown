@@ -30,7 +30,9 @@ export class Confined {
   readonly roots: string[];
   readonly raysRoot: string;
   readonly ray: string;
-  constructor(raysRoot: string, ray: string, readonly jobOwner?: JobOwner, roots = projectDirs(raysRoot, ray)) {
+  readonly jobOwner?: JobOwner;
+  constructor(raysRoot: string, ray: string, jobOwner?: JobOwner, roots = projectDirs(raysRoot, ray)) {
+    this.jobOwner = jobOwner;
     this.raysRoot = raysRoot;
     this.ray = ray;
     this.roots = roots;

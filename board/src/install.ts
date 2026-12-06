@@ -52,7 +52,12 @@ async function install(args:string[]){const previous=existsSync(file)?settings()
   // The built-in agent needs jsx-ai (board/package.json); install it next to the copied board.
   { const b=path.join(dir,'board'); const bun=process.versions.bun?process.execPath:'bun';
     const r=spawnSync(bun,['install','--production','--no-save'],{cwd:b,stdio:'inherit',windowsHide:true});
-    if(r.status!==0){const n=spawnSync(process.platform==='win32'?'npm.cmd':'npm',['install','--omit=dev','--no-audit','--no-fund'],{cwd:b,stdio:'inherit',windowsHide:true,shell:process.platform==='win32'});if(n.status!==0)throw new Error('Could not install the agent library (jsx-ai): run bun install in '+b);} }
+    if(r.status!==0){const n=spawnSync(process.platform==='win32'?'npm.cmd':'npm',['install','--omit=dev','--no-audit','--no-fund'],{cwd:b,stdio:'inherit',windowsHide:true,shell:process.platform==='win32'});if(n.status!==0)throw new Error('Could not install the agent library (jsx-ai): run bun install in '+b);}
+    // 6 Dec: the board code needs jsx-ai 0.23 (context file) while the registry still has 0.22, so an installed board
+    // failed to start. A checkout that carries a different jsx-ai than the registry gave installs its own copy.
+    const ver=(d:string)=>{try{return JSON.parse(readFileSync(path.join(d,'package.json'),'utf8')).version as string;}catch{return '';}};
+    const own=path.join(source,'board','node_modules','jsx-ai'),got=path.join(b,'node_modules','jsx-ai');
+    if(ver(own)&&ver(own)!==ver(got)){rmSync(got,{recursive:true,force:true});cpSync(own,got,{recursive:true,dereference:true});} }
   mkdirSync(path.join(dir,'tools'),{recursive:true});cpSync(path.join(source,'tools','rpm-check.ts'),path.join(dir,'tools','rpm-check.ts'));
   writeFileSync(file,JSON.stringify(s,null,2)+'\n',{mode:0o600});mkdirSync(root,{recursive:true});
   copyMissing(path.join(source,'templates'),path.join(root,'templates'));mkdirSync(path.join(root,'tools'),{recursive:true});
