@@ -38,8 +38,8 @@ A **task** starts in Inbox. A missing deliverable moves to Failing once the boar
 You need Git, Bash, `curl`, and `unzip`. The installer uses Bun and sets up the local board.
 
 ```sh
-git clone https://github.com/gberlian/arpe.git
-cd arpe
+git clone https://github.com/gberlian/apetown.git
+cd apetown
 bash install.sh
 export PATH="$HOME/.arpe/bin:$PATH"
 ```
@@ -51,8 +51,8 @@ Run the `export` in your current terminal if `apetown` is unavailable after inst
 Use Git and PowerShell 5.1 or later.
 
 ```powershell
-git clone https://github.com/gberlian/arpe.git
-cd arpe
+git clone https://github.com/gberlian/apetown.git
+cd apetown
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
