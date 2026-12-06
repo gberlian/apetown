@@ -5,12 +5,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { appendTurnRecord, parseContextFile, renderContextFile } from "jsx-ai";
 import { autoCompact } from "./harness/chat-context.ts";
-import { DEFAULT_FOLD_TOKENS, DEFAULT_KEEP_TURNS, estimateTokens, handleWorkspaceSettings, readWorkspaceSettings, workspaceDisplayName, writeWorkspaceSettings, workspaceSettingsFile } from "./workspace-settings.ts";
+import { DEFAULT_FOLD_TOKENS, DEFAULT_KEEP_TURNS, estimateTokens, handleWorkspaceSettings, midTurnFoldTokens, modelContextWindow, readWorkspaceSettings, workspaceDisplayName, writeWorkspaceSettings, workspaceSettingsFile } from "./workspace-settings.ts";
 
 test("defaults: fold past 20k tokens, keep 8 turns, no display name", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "ws-settings-"));
   try {
-    assert.deepEqual(readWorkspaceSettings(dir), { foldTokens: 20_000, keepTurns: 8, maxSteps: 100 });
+    assert.deepEqual(readWorkspaceSettings(dir), { foldTokens: 20_000, keepTurns: 8, maxSteps: 100, foldPercent: 90 });
     assert.equal(DEFAULT_FOLD_TOKENS, 20_000);
     assert.equal(DEFAULT_KEEP_TURNS, 8);
     assert.equal(estimateTokens("x".repeat(4001)), 1001);
@@ -56,4 +56,17 @@ test("a chat context folds by the workspace's token limit and keeps its number o
   // A lower limit folds all but the kept turns.
   assert.equal(parseContextFile(autoCompact(text, { foldTokens: 5_000, keepTurns: 3 })).turns.length, 3);
   assert.equal(parseContextFile(autoCompact(text, { foldTokens: 5_000, keepTurns: 8 })).turns.length, 8);
+});
+
+test("the mid-turn fold is a share of the model's window, default 90%", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "ws-settings-"));
+  try {
+    assert.equal(modelContextWindow("claude", "claude-sonnet-4-5"), 200_000);
+    assert.equal(modelContextWindow("codex", "gpt-5-codex"), 272_000);
+    assert.equal(midTurnFoldTokens(readWorkspaceSettings(dir), "claude", "claude-sonnet-4-5"), 180_000);
+    assert.equal(writeWorkspaceSettings(dir, { foldPercent: 80 }).foldPercent, 80);
+    assert.equal(midTurnFoldTokens(readWorkspaceSettings(dir), "claude", "claude-opus"), 160_000);
+    assert.throws(() => writeWorkspaceSettings(dir, { foldPercent: 100 }), /mid-turn fold/);
+    assert.throws(() => writeWorkspaceSettings(dir, { foldPercent: 10 }), /mid-turn fold/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

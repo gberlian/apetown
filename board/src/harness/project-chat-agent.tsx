@@ -1,5 +1,5 @@
 // @jsxImportSource jsx-ai
-import { CHARS_PER_TOKEN, readWorkspaceSettings } from "../workspace-settings.ts";
+import { CHARS_PER_TOKEN, midTurnFoldTokens, readWorkspaceSettings } from "../workspace-settings.ts";
 import { contextPath } from "./chat-context.ts";
 import path from "node:path";
 import { readFileSync } from "node:fs";
@@ -156,9 +156,13 @@ function recordCodexItems(raw: unknown, step: number, record: (event: ChatEvent)
 
 /** A turn may run one long command (run takes up to 30 minutes) and still reply. */
 const TURN_MS = 45 * 60_000;
-/** Mid-turn fold threshold: 90% of a 200k-token context window (Claude's; Codex models have more), estimated from the
- * previous request's size at 4 characters per token. */
+/** Mid-turn fold threshold for a 200k-token window at the default 90%. The live threshold is the workspace's setting
+ * (Settings > Board, a share of the model's window; workspace-settings.ts), estimated from the previous request's size
+ * at 4 characters per token. */
 export const OVERFLOW_FOLD_TOKENS = 180_000;
+/** The line a mid-turn fold leaves in the turn's steps, in plain words (owner 7 Dec). */
+export const foldNote = (tokens: number) =>
+  `Context was getting full (${tokens.toLocaleString("en")} tokens); earlier tool output in this turn was shortened to one-line records`;
 
 if (import.meta.main) {
   const [root, ray, id, turnId] = process.argv.slice(2) as [string, string, string, string];
@@ -181,7 +185,8 @@ if (import.meta.main) {
     const started = Date.now();
     const signal = AbortSignal.timeout(TURN_MS);
     // Steps per turn are the workspace's own setting (Settings > Board, default 100; owner 6 Dec).
-    const maxSteps = readWorkspaceSettings(path.join(root, ray)).maxSteps;
+    const settings = readWorkspaceSettings(path.join(root, ray)), maxSteps = settings.maxSteps;
+    const foldAt = midTurnFoldTokens(settings, cfg.provider, options.model || cfg.model);
     const execute = projectChatTools(root, ray, checkout, signal, chat.projectId, chat, selected);
     // The opening message (context file + new message) stays fixed for the whole turn, so the provider can cache the
     // request prefix (owner 6 Dec): a checkpoint rewrites the file now and takes effect from the next turn. One
@@ -201,12 +206,12 @@ if (import.meta.main) {
     };
     const overflowFold = (before: number, step: number) => {
       const estimate = Math.ceil(previousPromptBytes / CHARS_PER_TOKEN);
-      if (estimate < OVERFLOW_FOLD_TOKENS || compactThrough >= before) return;
+      if (estimate < foldAt || compactThrough >= before) return;
       // Everything before the last step's results shrinks; the results the model has not seen yet stay whole.
       compactThrough = before;
       try { context = readFileSync(contextPath(path.join(root, ray, ".board", "harness", "chats", id)), "utf8"); } catch {}
-      const note = `Context near the model's window (about ${estimate.toLocaleString("en")} tokens at step ${step + 1}): folded mid-turn, earlier tool output of this turn shortened.`;
-      console.error("Project chat " + ray + "/" + id + ": " + note);
+      const note = foldNote(estimate);
+      console.error("Project chat " + ray + "/" + id + ": " + note + " (step " + (step + 1) + ")");
       (trace as ChatTrace & { folds?: { step: number; tokens: number; at: string }[] }).folds = [
         ...((trace as ChatTrace & { folds?: { step: number; tokens: number; at: string }[] }).folds ?? []), { step, tokens: estimate, at: new Date().toISOString() }];
       record({ kind: "start", id: "fold-" + step, step, at: new Date().toISOString(), name: "context_fold", title: note, input: { tokens: estimate } });
