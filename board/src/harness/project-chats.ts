@@ -42,6 +42,12 @@ export function projectChatWatch(chat: ProjectChat) {
   return chat.watch ?? (chat.projectId ? defaultProjectWatch(chat.projectId) : undefined);
 }
 
+export function projectChatActiveProject(chat: ProjectChat, requested?: string) {
+  const watch = projectChatWatch(chat);
+  if (requested && watch?.projects.includes(requested)) return requested;
+  return watch?.projects.length === 1 ? watch.projects[0] : chat.projectId;
+}
+
 const chatRoot = (root: string, ray: string) => path.join(root, ray, ".board", "harness", "chats");
 const directory = (root: string, ray: string, id: string) => path.join(chatRoot(root, ray), id);
 export const checkoutPath = (root: string, ray: string, id: string) => path.join(directory(root, ray, id), "checkout");
@@ -281,10 +287,15 @@ function turnHistory(turns: Turn[]) {
 export async function projectChatContext(root: string, ray: string, id: string) {
   const chat = getProjectChat(root, ray, id);
   const cfg = chatConfig(root, ray, chat);
-  const { projectChatPrompt } = await import("./project-chat-prompt.ts");
-  const { system, toolList } = projectChatPrompt(ray, chat, checkoutPath(root, ray, id), cfg, root);
+  const { projectChatPrompt, projectChatRequest } = await import("./project-chat-prompt.ts");
+  const { extract } = await import("jsx-ai");
+  const project = projectChatActiveProject(chat);
+  const checkout = project ? projectAgentCheckout(root, ray, chat, project) : checkoutPath(root, ray, id);
+  const { system, toolList, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, project);
   const turns = getTurns(directory(root, ray, id));
-  return { model: cfg.model, system, toolList, history: turnHistory(turns), busy: busy(turns.at(-1)) };
+  const history = turnHistory(turns);
+  const raw = { model:cfg.model, ...extract(projectChatRequest(system, tools, history)) };
+  return { model:cfg.model, system, toolList, history, raw, busy:busy(turns.at(-1)) };
 }
 
 export function projectChatTurnDetails(root: string, ray: string, id: string, turnId: string) {

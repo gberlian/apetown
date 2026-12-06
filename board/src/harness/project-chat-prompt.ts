@@ -1,25 +1,37 @@
 import { projectChatWatch, type ProjectChat } from "./project-chats.ts";
-import type { CallOptions } from "jsx-ai";
+import type { CallOptions, ExtractedMessage, FragmentNode, ToolNode } from "jsx-ai";
+import { jsx } from "jsx-ai/jsx-runtime";
 import { callOptions, CLAUDE_CODE_LINE, type HarnessConfig } from "./provider.ts";
 import { replyInstruction } from "./reply-language.ts";
 import { DeliveryTools, HarnessTools } from "./tools.tsx";
-import { deliveryContext } from "../delivery-projects.ts";
+import { deliveryContext, getBoardProject } from "../delivery-projects.ts";
 import { watchedContext } from "../agent-watch.ts";
 
 export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", "card_acceptance"]);
 export const CHAT_TOOLS = new Set(["read_file", "list_dir", "write_file", "edit_file", "run", "web_fetch", "skill_read", "view_image", ...CHAT_BOARD_TOOLS]);
 
-type ToolNode = { props: { name: string; description: string } };
 export const DELIVERY_TOOLS = new Set(["read_file", "list_dir", "write_file", "edit_file", "run", "web_fetch", "skill_read", "view_image", "screenshot", "publish_artifact", "serve_preview", "ask_decision", "decision_answer_read"]);
 export const WATCH_TOOLS = new Set([...DELIVERY_TOOLS, "project_checkout", "task_info", "task_check", "watched_document"]);
 
+export function projectChatRequest(system: string, tools: FragmentNode, messages: readonly ExtractedMessage[]) {
+  return jsx("prompt", { children: [
+    jsx("system", { children:system }),
+    tools,
+    ...messages.map(message => jsx("message", {
+      role:message.role, toolCalls:message.toolCalls, toolCallId:message.toolCallId, toolName:message.toolName,
+      isError:message.isError, attachments:message.attachments, children:message.content,
+    })),
+  ] });
+}
+
 export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string, selected?: string) {
-  const all = HarnessTools() as unknown as { children: ToolNode[] };
+  const all = HarnessTools() as FragmentNode;
   const watch = projectChatWatch(chat);
-  const children = all.children.filter(tool => (watch ? DELIVERY_TOOLS : CHAT_TOOLS).has(tool.props.name));
+  const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && (watch ? DELIVERY_TOOLS : CHAT_TOOLS).has(tool.props.name));
   if (watch) {
-    children.push(...(DeliveryTools() as unknown as { children: ToolNode[] }).children.filter(tool => WATCH_TOOLS.has(tool.props.name)));
+    children.push(...(DeliveryTools() as FragmentNode).children.filter((tool): tool is ToolNode => tool.type === "tool" && WATCH_TOOLS.has(tool.props.name)));
     const active = selected || chat.projectId;
+    const project = active ? getBoardProject(root, ray, active) : undefined;
     const system = [
       cfg.provider === "claude" ? CLAUDE_CODE_LINE : "",
       "You are an independent Apetown agent. Work according to the owner's role and instructions. This chat may receive board task or document events, and other agents may receive the same events.",
@@ -30,8 +42,8 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       "If you need the owner's choice, use ask_decision for the active project and refer to the decision's title in chat. Publish project notes with publish_artifact using kind note.",
       watch.role ? "Role: " + watch.role : "", watch.system,
       replyInstruction(cfg.replyLanguage),
-      "Checkout: " + checkout + (active ? "\nActive project ID: " + active : ""),
-      chat.projectId ? deliveryContext(root, ray, chat.projectId) : "",
+      [project && "Active project: " + project.title + " (ID " + project.id + ")", "Use this checkout for file and shell tools: " + checkout].filter(Boolean).join("\n"),
+      active ? deliveryContext(root, ray, active) : "",
       watchedContext(root, ray, chat.projectId ? { ...watch, board:false } : watch),
     ].filter(Boolean).join("\n\n");
     return { system, tools: { ...all, children }, toolList: children.map(({ props }) => ({ name: props.name, description: props.description })) };

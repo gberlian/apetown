@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createDeliveryProject, deliveryContext, listArtifacts, openArtifact, publishArtifact } from "./delivery-projects.ts";
+import { createDeliveryProject, deliveryContext, deliveryProjectFolder, listArtifacts, openArtifact, publishArtifact, readDeliveryPreviews } from "./delivery-projects.ts";
 import { createNewProject } from "./new-project.ts";
 import { checkoutPath, createProjectChat, projectChatContext, resetDeliveryChat } from "./harness/project-chats.ts";
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
@@ -45,6 +45,8 @@ test("manual projects keep their expectations and delivered snapshots when the p
     const context = await projectChatContext(root, ray, id);
     expect(context.history).toEqual([]);
     expect(context.system).toContain(deliveryContext(root, ray, id));
+    expect(context.raw.system).toBe(context.system);
+    expect(context.raw.tools.find(tool => tool.name === "task_info")?.parameters.required).toContain("project");
     expect(context.system).toContain("Link check");
     expect(context.toolList.map(tool => tool.name)).toContain("publish_artifact");
     expect(context.toolList.map(tool => tool.name)).not.toContain("plan_task");
@@ -72,6 +74,15 @@ test("manual projects keep their expectations and delivered snapshots when the p
     expect(event).toMatchObject({ source:"task", project:id });
     expect(event?.text).toContain("opening time is missing");
     expect(collectAgentEvents(root, ray, chat).pending).toHaveLength(1);
+
+    writeFileSync(path.join(deliveryProjectFolder(root, ray, id), "preview.json"), JSON.stringify({ port:47758, microphone:true }));
+    expect(readDeliveryPreviews(path.join(root, ray))).toEqual([]);
+    const listed = await handleDeliveryProjects(new Request("http://localhost/api/rays/demo/projects"), root, [ray], true);
+    expect((await listed.json()).projects[0]).toMatchObject({ previewPort:47758, previewMicrophone:true });
+    await handleDeliveryProjects(new Request("http://localhost/api/rays/demo/projects/" + id + "/edit", {
+      method:"POST", body:JSON.stringify({ previewSource:"live" }),
+    }), root, [ray], true);
+    expect((await projectChatContext(root, ray, id)).system).toContain("Current preview: Live service on port 47758");
 
     const response = await handleDeliveryProjects(new Request("http://localhost/api/rays/demo/projects", {
       method: "POST", body: JSON.stringify({ ...brief, id: randomUUID() }),

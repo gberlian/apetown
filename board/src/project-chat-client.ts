@@ -392,10 +392,26 @@ contextButton.onclick = () => {
   openChatInspection("Chat context", thisChatUrl(activeChat) + "/context", data => {
     const history = data.history.map(m => (m.role === "user" ? "You" : "Chat") + ": " + m.content).join(String.fromCharCode(10,10));
     const tools = data.toolList.map(tool => tool.name + " · " + tool.description).join(String.fromCharCode(10));
+    const raw = JSON.stringify(data.raw, null, 2);
     pbody.innerHTML = '<div class="pcard trace"><h2>Chat context</h2><p class="trace-meta">' + esc(data.model) + '</p>' +
+      '<div class="watch-switcher" role="group" aria-label="Context display">' +
+      '<button type="button" data-context-mode="overview" aria-pressed="true">Overview</button>' +
+      '<button type="button" data-context-mode="raw" aria-pressed="false">Raw context</button></div>' +
+      '<div data-context-view="overview">' +
       tracePayload("Instructions", data.system) + tracePayload("Tools (" + data.toolList.length + ")", tools) +
-      tracePayload("Conversation (" + data.history.length + " messages)", history || null, "The chat is empty.") +
+      tracePayload("Conversation (" + data.history.length + " messages)", history || null, "The chat is empty.") + '</div>' +
+      '<div data-context-view="raw" hidden><p class="trace-meta">Current context assembled for the chat. Open a message timestamp to see that turn’s recorded requests.</p>' +
+      tracePayload("JSON", raw) + '<button class="trace-copy" type="button" data-copy-context>Copy JSON</button></div>' +
       '</div>';
+    for (const button of pbody.querySelectorAll("[data-context-mode]")) button.onclick = () => {
+      for (const choice of pbody.querySelectorAll("[data-context-mode]")) choice.setAttribute("aria-pressed", String(choice === button));
+      for (const view of pbody.querySelectorAll("[data-context-view]")) view.hidden = view.dataset.contextView !== button.dataset.contextMode;
+    };
+    const copy = pbody.querySelector("[data-copy-context]");
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(raw); copy.textContent = "Copied"; }
+      catch { copy.textContent = "Copy unavailable"; }
+    };
   });
 };
 resetProjectChat.onclick = async () => {

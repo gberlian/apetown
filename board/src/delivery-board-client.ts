@@ -325,23 +325,26 @@ function previewOptions(project) {
       sources.add(item.source);
       return { key:"file:" + item.id, title:item.title, name:item.source, href, repeat };
     });
-  const live = project.previewPort ? [{ key:"live", title:"Live site", name:"index.html", href:"http://" + location.hostname + ":" + project.previewPort + "/" }] : [];
+  const live = project.previewPort ? [{ key:"live", title:"Live site", name:"index.html",
+    href:"http://" + location.hostname + ":" + project.previewPort + "/", microphone:project.previewMicrophone }] : [];
   return [...live, ...artifacts, ...repository.filter(file => !sources.has(file.name))];
 }
 function projectPreview(project) {
   const options = previewOptions(project);
-  return options.find(preview => preview.key === project.previewSource) || options[0];
+  return options.find(preview => preview.key === project.previewKey) || options[0];
 }
 function previewHtml(preview) {
   if (!preview) return '<section class="delivery-preview" data-preview-key=""></section>';
   const label = esc(preview.title), href = esc(preview.href || "");
   const website = /\\.html$/i.test(preview.name), image = /\\.(png|jpe?g|gif|webp)$/i.test(preview.name);
-  return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + '">' +
+  const microphone = preview.key === "live" && preview.microphone && new URL(preview.href).origin !== location.origin;
+  return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + (microphone ? ' microphone' : '') + '">' +
     '<div class="delivery-artifact-caption"><span>' + (preview.key === "live" ? label : esc(preview.name)) + '</span>' +
     (website ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open site ↗</a>' :
       image ? '<a href="' + href + '" target="_blank" rel="noopener noreferrer">Open image ↗</a>' :
       '<button type="button" class="quiet" data-open-delivery-document>Read document</button>') + '</div>' +
-    (website ? '<div class="delivery-site"><iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms"></iframe></div>' :
+    (website ? '<div class="delivery-site"><iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms' +
+      (microphone ? ' allow-same-origin" allow="microphone"' : '"') + '></iframe></div>' :
       image ? '<img alt="' + label + '" src="' + href + '">' :
       '<div class="preview-document board-document" data-document-preview data-document-src="' + href + '" tabindex="0" aria-label="' + label + '">Loading preview…</div>') + '</section>';
 }

@@ -143,7 +143,7 @@ export function updateDeliveryProject(root: string, ray: string, id: string, inp
   if (typeof source !== "string") throw new DeliveryError("Choose an available preview.");
   const repo = projectRepository(root, ray, id);
   const available = source === "" || source === existing.previewSource ||
-    source === "live" && !!projectPreviewPort(root, ray, id) ||
+    source === "live" && !!projectPreviewSettings(root, ray, id).port ||
     !!repo && repositoryPreviews(repo).some(file => "repo:" + file.name === source) ||
     listArtifacts(root, ray, id).some(artifact => artifact.kind === "file" && /\.(html|md|txt|png|jpe?g|gif|webp)$/i.test(artifact.filename) && "file:" + artifact.id === source);
   if (!available) throw new DeliveryError("Choose an available preview.");
@@ -157,13 +157,16 @@ function artifactFolder(root: string, ray: string, id: string) {
 }
 export function readDeliveryPreviews(workspace: string): ServiceSpec[] {
   const dir = deliveryStore(workspace);
-  return entries(dir).filter(id => DELIVERY_ID.test(id) || /^\d{1,12}$/.test(id)).flatMap(id =>
-    read<ServiceSpec>(path.join(dir, id, "preview.json")) ?? []
-  );
+  return entries(dir).filter(id => DELIVERY_ID.test(id) || /^\d{1,12}$/.test(id)).flatMap(id => {
+    const spec = read<ServiceSpec>(path.join(dir, id, "preview.json"));
+    return typeof spec?.name === "string" && typeof spec.command === "string" ? [spec] : [];
+  });
 }
-export function projectPreviewPort(root: string, ray: string, id: string) {
-  const port = Number(read<ServiceSpec>(path.join(deliveryProjectFolder(root, ray, id), "preview.json"))?.env?.PORT);
-  return Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : undefined;
+export function projectPreviewSettings(root: string, ray: string, id: string) {
+  const spec = read<Partial<ServiceSpec> & { port?: number; microphone?: boolean }>(path.join(deliveryProjectFolder(root, ray, id), "preview.json"));
+  const port = Number(spec?.port ?? spec?.env?.PORT);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) return {};
+  return { port, microphone:spec?.microphone === true };
 }
 export function listArtifacts(root: string, ray: string, id: string) {
   const dir = artifactFolder(root, ray, id);
@@ -249,6 +252,21 @@ export function repositoryPreviews(repo: string, published: string[] = []) {
   });
 }
 
+export function selectProjectPreview(project: DeliveryProject, artifacts: Artifact[], files: ReturnType<typeof repositoryPreviews>, port?: number) {
+  const published = [...artifacts].reverse().flatMap(item =>
+    item.kind === "file" && /\.(html|md|txt|png|jpe?g|gif|webp)$/i.test(item.filename) ? [item] : []);
+  const options = [
+    ...(port ? [{ key:"live", description:"Live service on port " + port }] : []),
+    ...published.map(item => ({
+      key:"file:" + item.id,
+      description:(files.some(file => file.name === item.source) ? "Repository file " : "Published file ") + item.source,
+    })),
+    ...files.filter(file => !published.some(item => item.source === file.name))
+      .map(file => ({ key:"repo:" + file.name, description:"Repository file " + file.name })),
+  ];
+  return options.find(option => option.key === project.previewSource) ?? options[0];
+}
+
 function isPreviewPath(relativePath: string) {
   return relativePath.split("/").every(part => part && !part.startsWith(".") && part !== "node_modules") && !relativePath.includes("\\");
 }
@@ -289,11 +307,18 @@ export function openArtifact(root: string, ray: string, projectId: string, id: s
 export function deliveryContext(root: string, ray: string, id: string) {
   const project = getBoardProject(root, ray, id);
   const { vision, purpose } = parseRpm(readFileSync(path.join(root, ray, "GOALS.md"), "utf8"), ray);
-  const board = listDeliveryProjects(root, ray).map(p => "- " + p.title);
+  const board = boardProjects(root, ray).map(p => "- " + p.title + " (" + p.id + ")");
   const artifacts = listArtifacts(root, ray, id);
+  const repository = projectCodeRepository(root, ray, id);
+  const files = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : [])) : [];
+  const preview = selectProjectPreview(project, artifacts, files, projectPreviewSettings(root, ray, id).port);
+  const deliveries = [
+    ...(preview ? ["Current preview: " + preview.description] : []),
+    ...artifacts.map(a => `Published for expectation ${a.expectation}: ${a.title} (${a.kind === "file" ? a.source : a.kind === "link" ? a.url : "note"})`),
+  ];
   return [
     `## Workspace board\nWorkspace: ${ray}\nVision: ${vision}\nPurpose: ${purpose}\nProjects:\n${board.join("\n")}`,
     `## Your project\n${project.title}\n\nExpectations:\n${project.expectations.map((text, i) => `${i + 1}. ${text}`).join("\n")}`,
-    `## Delivered artifacts\n${artifacts.length ? artifacts.map(a => `Expectation ${a.expectation}: ${a.title} (${a.kind === "file" ? a.source : a.kind === "link" ? a.url : "note"})`).join("\n") : "None yet."}`,
+    "## Project preview and artifacts\n" + (deliveries.length ? deliveries.join("\n") : "No preview or published artifacts."),
   ].join("\n\n");
 }

@@ -2,8 +2,8 @@
 import path from "node:path";
 import { extract, runAgent, type CanonicalToolCall } from "jsx-ai";
 import { readConfig } from "./provider.ts";
-import { checkoutPath, getProjectChat, integrateProjectCommit, prepareProjectCheckout, projectChatWatch, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
-import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, WATCH_TOOLS, projectChatOptions, projectChatPrompt } from "./project-chat-prompt.ts";
+import { checkoutPath, getProjectChat, integrateProjectCommit, prepareProjectCheckout, projectChatActiveProject, projectChatWatch, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
+import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, WATCH_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import { capturePayload, type RuntimeCapture } from "./turn-trace.ts";
 import { DELIVERY_ID, deliveryProjectFolder, projectCodeRepository, publishArtifact } from "../delivery-projects.ts";
@@ -145,8 +145,7 @@ if (import.meta.main) {
     const cfg = { ...saved, model: model || saved.model };
     const chat = getProjectChat(root, ray, id);
     const watch = projectChatWatch(chat);
-    const selected = project && watch?.projects.includes(project) ? project
-      : watch?.projects.length === 1 ? watch.projects[0] : chat.projectId;
+    const selected = projectChatActiveProject(chat, project);
     const checkout = selected ? await prepareProjectCheckout(root, ray, chat, selected) : checkoutPath(root, ray, id);
     const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, selected);
     const options = projectChatOptions(cfg, checkout);
@@ -175,17 +174,7 @@ if (import.meta.main) {
         history,
         signal,
         buildPrompt: (messages, { step }) => {
-          const prompt = (
-            <prompt>
-              <system>{system}</system>
-              {tools}
-              {messages.map(m => (
-                <message role={m.role} toolCalls={m.toolCalls} toolCallId={m.toolCallId} toolName={m.toolName} isError={m.isError} attachments={m.attachments}>
-                  {m.content}
-                </message>
-              ))}
-            </prompt>
-          );
+          const prompt = projectChatRequest(system, tools, messages);
           const capture = (trace.steps[step] ??= { index: step, capture: {} }).capture;
           try { capturePayload(capture, "request", extract(prompt)); } catch { capture.requestOmitted = true; }
           return prompt;
