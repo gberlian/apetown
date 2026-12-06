@@ -29,6 +29,31 @@ const parallelMeta = document.getElementById("parallel-meta");
 const parallelModel = document.getElementById("parallel-model");
 const parallelModelLabel = document.getElementById("parallel-model-label");
 const contextButton = document.getElementById("parallel-context");
+// Owner 7 Dec: Stop ends the running turn: its model call and commands end, the turn is recorded as stopped by the
+// owner, and what it changed is merged as at the end of any turn.
+const stopTurnButton = Object.assign(document.createElement("button"), { type: "button", id: "stop-turn", className: "chat-usage", textContent: "Stop", hidden: true });
+stopTurnButton.onclick = async () => {
+  const id = activeChat;
+  if (!id || stopTurnButton.dataset.chat) return;
+  stopTurnButton.dataset.chat = id;
+  stopTurnButton.disabled = true;
+  stopTurnButton.textContent = "Stopping…";
+  const state = composerState(id);
+  try {
+    const response = await withPageToken(thisChatUrl(id) + "/stop", "{}", AbortSignal.timeout(6 * 60_000));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(data.error || "Could not stop this turn.");
+    state.status = ""; state.error = false;
+  } catch (error) {
+    state.status = error.name === "TimeoutError" ? "Still stopping; it ends within a few minutes." : error.message;
+    state.error = true;
+  } finally {
+    delete stopTurnButton.dataset.chat;
+    paintComposer();
+    void loadParallelChat();
+    void loadParallelChats();
+  }
+};
 const resetProjectChat = document.getElementById("reset-project-chat");
 const noProjectAgent = document.getElementById("no-project-agent");
 const chatTitle = workspaceLayout.querySelector(".chat-title");
@@ -61,7 +86,7 @@ else {
   const stateEl = document.createElement("small");
   stateEl.id = "sidebar-agent-state";
   stateEl.hidden = true;
-  agentBar.append(stateEl, contextButton);
+  agentBar.append(stateEl, stopTurnButton, contextButton);
   compose.before(agentBar);
   agentMenu.append(resetProjectChat);
   agentMenuTrigger.onclick = () => {
@@ -347,9 +372,11 @@ function agentStateHtml(data) {
   const last = turns.at(-1), finished = [...turns].reverse().find(turn => turn.answer !== undefined || turn.error);
   const reason = text => String(text).split(String.fromCharCode(10))[0].slice(0, 90);
   const state = data.preparing ? '<span class="working">' + esc(preparingLine(data.preparing)) + '</span>'
+    : data.busy && last?.stopping ? '<span class="working">Stopping turn ' + esc(data.turnCount || turns.length) + '</span>'
     : data.busy ? '<span class="working">Working on turn ' + esc(data.turnCount || turns.length) + '</span>'
     : data.paused ? '<span class="stopped">Stopped: paused</span>'
-    : last?.error ? '<span class="stopped" title="' + esc(last.error) + '">Stopped: ' + esc(reason(last.error)) + '</span>'
+    : last?.stopped ? '<span class="stopped" title="' + esc(last.error) + '">Stopped by the ' + esc(last.stopped.by) + '</span>'
+    : last?.error ?'<span class="stopped" title="' + esc(last.error) + '">Stopped: ' + esc(reason(last.error)) + '</span>'
     : "Idle";
   const facts = finished ? [agentClock(finished.endedAt || finished.at), Number.isFinite(finished.ms) ? checkDuration(finished.ms) : "",
     [].concat(finished.usd ?? []).length ? "$" + [].concat(finished.usd).map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : ""].filter(Boolean) : [];
@@ -361,7 +388,12 @@ function drawAgentState(data) {
   const html = TASK_BOARD || !data ? "" : agentStateHtml(data);
   if (el.innerHTML !== html) el.innerHTML = html;
   el.hidden = !html;
-  const label = !TASK_BOARD && Number.isFinite(data?.contextTokens) ? "Context · " + kTokens(data.contextTokens) : "Context";
+  // Stop shows only while a turn runs (not while its working copy is prepared); it reads Stopping… until it ended.
+  const stopping = !!data?.turns?.at(-1)?.stopping || stopTurnButton.dataset.chat === activeChat;
+  stopTurnButton.hidden = TASK_BOARD || !data?.busy || !!data.preparing || !P?.editEnabled;
+  stopTurnButton.disabled = stopping;
+  stopTurnButton.textContent = stopping ? "Stopping…" : "Stop";
+  const label =!TASK_BOARD && Number.isFinite(data?.contextTokens) ? "Context · " + kTokens(data.contextTokens) : "Context";
   if (contextButton.textContent !== label) contextButton.textContent = label;
 }
 function drawParallelChat(data) {

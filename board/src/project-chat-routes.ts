@@ -1,13 +1,13 @@
 import { validName } from "./projects.ts";
 import { randomUUID } from "node:crypto";
 import { answerByRevision } from "./conditional.ts";
-import { ChatError, createProjectChat, listProjectChats, pauseWatcher, preparingProjects, projectChatContext, projectChatRevision, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, updateProjectChatModel } from "./harness/project-chats.ts";
+import { ChatError, createProjectChat, listProjectChats, pauseWatcher, preparingProjects, projectChatContext, projectChatRevision, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
 import { projectModelOptions } from "./harness-routes.ts";
 import { readConfig } from "./harness/provider.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
 import { agentChoices, collectAgentEvents, validateAgentWatch } from "./agent-watch.ts";
 
-export const PROJECT_CHAT_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chats(?:\/([a-z0-9-]+)(?:\/(context|model|turns|reset|pause)(?:\/([a-z0-9-]+))?)?)?$/;
+export const PROJECT_CHAT_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chats(?:\/([a-z0-9-]+)(?:\/(context|model|turns|reset|pause|stop)(?:\/([a-z0-9-]+))?)?)?$/;
 
 export async function handleProjectChats(req: Request, root: string, names: string[], trusted: boolean) {
   const [, ray, id, section, turnId] = PROJECT_CHAT_ROUTE.exec(new URL(req.url).pathname)!;
@@ -32,6 +32,10 @@ export async function handleProjectChats(req: Request, root: string, names: stri
       return Response.json(await projectChatContext(root, ray, id));
     }
     if (id && section === "turns" && turnId) return Response.json(projectChatTurnDetails(root, ray, id, turnId));
+    // Owner 7 Dec: Stop ends a running turn (model call, commands), records it as stopped by the owner and merges what
+    // it changed. POST /chats/<id>/stop, or /chats/all/stop for every running turn; answers once the turns ended.
+    if (id === "all" && section === "stop" && !turnId) return Response.json({ stopped: await stopAllTurns(root, ray) });
+    if (id && section === "stop" && !turnId) return Response.json(await stopProjectChatTurn(root, ray, id));
     if (id && section === "reset" && !turnId) return Response.json(resetDeliveryChat(root, ray, id));
     const input = await req.json().catch(() => null);
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new ChatError("Invalid request.");

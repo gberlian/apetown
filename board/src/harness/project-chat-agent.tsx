@@ -185,7 +185,7 @@ export const foldNote = (tokens: number) =>
 
 if (import.meta.main) {
   const [root, ray, id, turnId] = process.argv.slice(2) as [string, string, string, string];
-  await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, project, record, recordTrace }) => {
+  await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, project, record, recordTrace, stop }) => {
     const saved = readConfig(root, ray);
     if (!saved) throw Error("Connect an AI account for this workspace first.");
     // The chat's model may be of the other connected provider (owner 7 Dec): its turn uses that provider.
@@ -194,6 +194,7 @@ if (import.meta.main) {
     const watch = projectChatWatch(chat);
     const selected = projectChatActiveProject(chat, project);
     const checkout = selected ? await prepareProjectCheckout(root, ray, chat, selected) : checkoutPath(root, ray, id);
+    if (stop.aborted) throw stop.reason;
     const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, selected);
     const options = projectChatOptions(cfg, checkout);
     // 6 Dec: a 429 with a long retry-after held a turn 20 min at 0 tokens. Claude calls go streamed with a first-byte
@@ -203,7 +204,9 @@ if (import.meta.main) {
     const trace: ChatTrace = { model: options.model || cfg.model, provider: cfg.provider, auth: cfg.auth, steps: [],
       toolExecution:insideCodexTurn ? "inside-codex-turn" : "after-runtime-response" };
     const started = Date.now();
-    const signal = AbortSignal.timeout(TURN_MS);
+    // The turn ends at its time limit or when the owner stops it (Stop on the board, stop-turn.ts): the model call,
+    // running commands and the Codex turn all listen to this signal.
+    const signal = AbortSignal.any([AbortSignal.timeout(TURN_MS), stop]);
     // Steps per turn are the workspace's own setting (Settings > Board, default 100; owner 6 Dec).
     const settings = readWorkspaceSettings(path.join(root, ray)), maxSteps = settings.maxSteps;
     const foldAt = midTurnFoldTokens(settings, cfg.provider, options.model || cfg.model);

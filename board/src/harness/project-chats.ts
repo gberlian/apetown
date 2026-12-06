@@ -8,7 +8,7 @@ import { parseRpm } from "../rpm.ts";
 import { readConfig } from "./provider.ts";
 import { spawn } from "node:child_process";
 import { configForModel } from "./model-catalog.ts";
-import { spawnAsync } from "./tasks.ts";
+import { killProcessTree, spawnAsync } from "./tasks.ts";
 import { modelUsage, turnDetails, type RuntimeCapture } from "./turn-trace.ts";
 import type { TurnRecord } from "./runner.tsx";
 import { appendTurnRecord, contextHistory, parseContextFile, renderContextFile, replaceContextSection, compactTurnRecords, extract } from "jsx-ai";
@@ -25,7 +25,9 @@ export type ProjectChat = {
   /** Older chats saved a "lean" harness choice; every chat now uses the context file, so it is ignored. */
   harness?: "lean";
 };
-type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; endedAt?: string; source?: "task" | "document" | "decision" | "restart"; project?: string; resumedBy?: string };
+/** A turn the owner (or a session, through the stop command) stopped: who, when, and the steps that had run. */
+export type TurnStop = { by: string; at: string; ran: string[]; killed?: boolean };
+type Turn = { id: string; at: string; text: string; pid?: number; answer?: string; error?: string; model?: string; endedAt?: string; source?: "task" | "document" | "decision" | "restart"; project?: string; resumedBy?: string; stopped?: TurnStop };
 export type ChatTrace = Pick<TurnRecord, "provider" | "auth" | "model"> & {
   ms?: number; usage?: TurnRecord["usage"];
   toolExecution?: "inside-codex-turn" | "after-runtime-response";
@@ -65,6 +67,9 @@ export const checkoutPath = (root: string, ray: string, id: string) => path.join
 const turnFile = (dir: string, id: string) => path.join(dir, "turns", id + ".json");
 const eventFile = (dir: string, id: string) => path.join(dir, "turns", id + ".jsonl");
 const traceFile = (dir: string, id: string) => path.join(dir, "turns", id + ".trace.json");
+/** A request to stop a running turn; the turn's process acknowledges it by adding `ack` (owner 7 Dec). */
+const stopFile = (dir: string, id: string) => path.join(dir, "turns", id + ".stop.json");
+type StopRequest = { at: string; by: string; ack?: string };
 function read<T>(file: string): T | undefined {
   try { return JSON.parse(readFileSync(file, "utf8")); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -515,10 +520,11 @@ export async function projectChatView(root: string, ray: string, id: string) {
     // A working copy being made for this chat's project, shown as "Preparing working copy · 70%" (owner 7 Dec).
     preparing:(() => { const all = preparingProjects(root, ray); return all[projectChatActiveProject(chat) ?? ""] ?? all[id]; })(),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
-    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source }) => {
+    turns: turns.slice(-50).map(({ id, at, endedAt, text, answer, error, source, stopped }) => {
       const trace = read<ChatTrace>(traceFile(dir, id));
       const usd = trace?.usage ? modelUsage({ provider: trace.provider, model: trace.model, usage: trace.usage }).estimate : null;
-      return { id, at, endedAt, text, answer, error, source, events: readEvents(dir, id),
+      return { id, at, endedAt, text, answer, error, source, stopped, stopping: busy(turns.at(-1)) && id === turns.at(-1)!.id && existsSync(stopFile(dir, id)) || undefined,
+        events: readEvents(dir, id),
         ms: trace?.ms ?? (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined), usd: usd ?? undefined };
     }),
   };
@@ -617,7 +623,9 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
 export async function runProjectChatTurn(
   root: string, ray: string, id: string, turnId: string,
   reply: (input: { context: string; message: string; heading: string; history: ReturnType<typeof contextHistory>; model?: string; project?: string;
-    record: (event: ChatEvent) => void; recordTrace: (trace: ChatTrace) => void }) => Promise<string>,
+    record: (event: ChatEvent) => void; recordTrace: (trace: ChatTrace) => void;
+    /** Aborted when the owner stops the turn (stopProjectChatTurn): the model call and running commands end. */
+    stop: AbortSignal }) => Promise<string>,
 ) {
   const dir = directory(root, ray, id), file = turnFile(dir, turnId);
   let turn = read<Turn>(file);
@@ -631,19 +639,94 @@ export async function runProjectChatTurn(
   // A merge that conflicted at the end of the last turn: this turn starts by resolving it (owner 7 Dec).
   const message = conflictNote(readMerges(dir)) + turn.text;
   let traced: ChatTrace | undefined;
+  // Owner 7 Dec: Stop on the board (or the stop command) writes a stop request; the turn acknowledges it and aborts.
+  const stop = new AbortController();
+  const watchStop = () => {
+    if (stop.signal.aborted) return;
+    try {
+      const request = read<StopRequest>(stopFile(dir, turnId));
+      if (!request) return;
+      save(stopFile(dir, turnId), { ...request, ack: new Date().toISOString() });
+      stop.abort(Error("Stopped by the " + request.by + "."));
+    } catch {}
+  };
+  const stopTimer = setInterval(watchStop, 300);
+  watchStop();
   try {
-    let answer = await reply({ context, message, heading, history: contextHistory(context, message, heading), model: turn.model, project: turn.project,
+    let answer = await reply({ context, message, heading, history: contextHistory(context, message, heading), model: turn.model, project: turn.project, stop: stop.signal,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
       recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); } });
+    clearInterval(stopTimer);
     answer = await mergeAtTurnEnd(root, ray, id, dir, turnId, answer);
     turn = { ...turn, answer, endedAt: new Date().toISOString() };
   } catch (error) {
-    turn = { ...turn, error: (error as Error).message || "The chat ended before it replied.", endedAt: new Date().toISOString() };
+    clearInterval(stopTimer);
+    if (stop.signal.aborted) turn = await recordStoppedTurn(root, ray, id, dir, turn, read<StopRequest>(stopFile(dir, turnId)));
+    else turn = { ...turn, error: (error as Error).message || "The chat ended before it replied.", endedAt: new Date().toISOString() };
   }
   // Fold the finished turn into the context file before the board sees it finished, so the next turn reads it.
   try { foldChatTurn(dir, turn, readEvents(dir, turnId), traced ?? read<ChatTrace>(traceFile(dir, turnId))); }
   catch (error) { console.error("Could not fold the turn into the context file:", error); }
   save(file, turn);
+}
+
+/** The steps a turn ran, in plain words (a tool's description, else its name), for a stopped turn's record. */
+function ranSteps(dir: string, turnId: string) {
+  return readEvents(dir, turnId).flatMap(event =>
+    event.kind === "start" && event.name !== "context_fold" && event.name !== "merge" ? [String(event.title || event.name)] : []);
+}
+export const stoppedLine = (by: string, steps: number) =>
+  "Stopped by the " + by + " after " + (steps ? steps + (steps === 1 ? " step" : " steps") : "no steps") + ". What it changed so far is kept.";
+
+/** Records a stopped turn: who stopped it and what ran, then the end-of-turn merge for what it changed, as for a reply.
+ * Called by the turn's own process when it aborts, or by the board when that process had to be killed. */
+async function recordStoppedTurn(root: string, ray: string, id: string, dir: string, turn: Turn, request: StopRequest | undefined, killed = false) {
+  const ran = ranSteps(dir, turn.id), by = request?.by || "owner";
+  const stopped: TurnStop = { by, at: request?.at ?? new Date().toISOString(), ran: ran.slice(-40), ...(killed ? { killed } : {}) };
+  let record: Turn = { ...turn, error: stoppedLine(by, ran.length), stopped, endedAt: new Date().toISOString() };
+  // Saved before the merge when the board finishes it: a dead turn without a record would be resumed after a restart.
+  if (killed) save(turnFile(dir, turn.id), record);
+  const summary = "Stopped by the " + by + ": " + (turn.text.split("\n").find(line => line.trim())?.trim().slice(0, 120) ?? "turn");
+  const merged = await mergeAtTurnEnd(root, ray, id, dir, turn.id, summary);
+  const notes = merged.slice(summary.length).trim();
+  if (notes) record = { ...record, error: record.error + "\n" + notes };
+  return record;
+}
+
+/** Owner 7 Dec: stops a chat's running turn without restarting the board. Writes a stop request; the turn's process
+ * aborts its model call and running commands, records the turn as stopped with what ran, and merges what it changed.
+ * When the process does not acknowledge within `graceMs` (or dies), its whole process tree is killed and the board
+ * records and merges the turn itself. Resolves once the turn has ended. */
+export async function stopProjectChatTurn(root: string, ray: string, id: string,
+  { by = "owner", graceMs = 15_000, finishMs = 5 * 60_000, poll = 250 }: { by?: string; graceMs?: number; finishMs?: number; poll?: number } = {}) {
+  getProjectChat(root, ray, id);
+  const dir = directory(root, ray, id), turn = getTurns(dir).at(-1);
+  if (!turn || !busy(turn)) return { chat: id, stopped: false, killed: false, line: "Nothing is running in this chat." };
+  const file = stopFile(dir, turn.id);
+  if (!read<StopRequest>(file)) save(file, { at: new Date().toISOString(), by } satisfies StopRequest);
+  const ended = () => { const t = read<Turn>(turnFile(dir, turn.id)); return t && (t.answer !== undefined || t.error) ? t : undefined; };
+  const done = (t: Turn, killed = false) => ({ chat: id, turn: turn.id, stopped: true, killed, line: t.error ?? "It replied before it stopped." });
+  const started = Date.now();
+  for (;;) {
+    const t = ended();
+    if (t) return done(t);
+    const acknowledged = !!read<StopRequest>(file)?.ack, dead = !!turn.pid && !isAlive(turn.pid), waited = Date.now() - started;
+    if (dead || !acknowledged && waited > graceMs || waited > finishMs) break;
+    await Bun.sleep(poll);
+  }
+  if (turn.pid) await killProcessTree(turn.pid);
+  const t = ended();
+  if (t) return done(t);
+  const record = await recordStoppedTurn(root, ray, id, dir, read<Turn>(turnFile(dir, turn.id)) ?? turn, read<StopRequest>(file), true);
+  try { foldChatTurn(dir, record, readEvents(dir, turn.id), read<ChatTrace>(traceFile(dir, turn.id))); }
+  catch (error) { console.error("Could not fold the stopped turn into the context file:", error); }
+  save(turnFile(dir, turn.id), record);
+  return done(record, true);
+}
+
+/** Stops every running turn of a workspace (stop-turn.ts <workspace> all). */
+export async function stopAllTurns(root: string, ray: string, options: Parameters<typeof stopProjectChatTurn>[3] = {}) {
+  return Promise.all(runningTurns(root, ray).map(t => stopProjectChatTurn(root, ray, t.chat, options)));
 }
 
 /** The end-of-turn merge: one step in the turn per project, and a plain line under the reply when it did not merge. */

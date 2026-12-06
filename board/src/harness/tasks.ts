@@ -49,6 +49,22 @@ export function createTask(root:string,ray:string,plan:Plan,now=new Date()):Task
 export function outputFiles(dir:string):string[]{const out:string[]=[];function walk(d:string,prefix:string){if(!fs.existsSync(d))return; if(fs.lstatSync(d).isSymbolicLink())throw Error('symlink output refused');for(const e of fs.readdirSync(d,{withFileTypes:true})){const rel=prefix+e.name;if(!relative(rel))throw Error('unsafe output path');if(e.isDirectory())walk(path.join(d,e.name),rel+'/');else if(e.isFile())out.push(rel);else throw Error('non-regular output refused')}}walk(dir,'');return out.sort()}
 export function taskDetail(root:string,ray:string,id:string){const task=readTask(root,ray,id),dir=taskDir(root,ray,id);return {task,input:optional(path.join(dir,'input.md')),files:JSON.parse(optional(path.join(dir,'files.json'))||'[]'),validate:optional(path.join(dir,'validate.ts')),attempts:task.attempts.map((a,i)=>{const n=i+1;return {...a,n,reply:optional(path.join(dir,'output',String(n),'reply.md')),log:optional(path.join(dir,'validation',n+'.log')),files:outputFiles(path.join(dir,'output',String(n),'files'))}}),diff:optional(path.join(dir,'diff.patch'))}}
 export function handoffText(root:string,ray:string,id:string){const d=taskDetail(root,ray,id);if(d.task.status!=='done')return '';const last=d.attempts.at(-1);return `Task ${id}: ${d.task.title} is done. Use apply_task to apply the passing output.\n${last?.reply??''}\nOutput files:\n${last?.files.join('\n')??''}`}
+/** Kills a process and everything it started. On Windows a shell's children outlive it, so a stopped or timed-out
+ * command left its programs running (owner 7 Dec: Stop must end what the turn ran): taskkill /T ends the whole tree,
+ * then the process itself. Asynchronous, like every command here. Elsewhere the process is killed directly. */
+export function killProcessTree(pid: number): Promise<void> {
+  const kill = () => { try { process.kill(pid, "SIGKILL"); } catch {} };
+  if (process.platform !== "win32") { kill(); return Promise.resolve(); }
+  return new Promise(resolve => {
+    const done = () => { clearTimeout(timer); kill(); resolve(); };
+    const timer = setTimeout(done, 10_000);
+    try {
+      const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      killer.once("exit", done);
+      killer.once("error", done);
+    } catch { done(); }
+  });
+}
 /** 1 Dec: spawnSync here froze the board for 94 s; every command is async, with a timeout and an output cap. */
 export function spawnAsync(
   cmd: string,
@@ -76,7 +92,8 @@ export function spawnAsync(
     const stop = (error: Error) => {
       if (group && child.pid) {
         try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
-      } else child.kill("SIGKILL");
+      } else if (child.pid) void killProcessTree(child.pid);
+      else child.kill("SIGKILL");
       child.stdout.destroy();
       child.stderr.destroy();
       finish(null, error);
