@@ -136,6 +136,8 @@ export const DELIVERY_BOARD_CSS = `
 .task-edit { display:grid; gap:8px; margin-top:14px; }
 .task-edit textarea { width:100%; resize:vertical; color:var(--text); background:var(--ink); border:1px solid var(--rule); border-radius:6px; padding:8px; font:inherit; }
 .task-edit .task-detail-actions { margin:0; }
+.task-edit textarea.check-editor { font:12px/1.45 ui-monospace,Consolas,monospace; white-space:pre; overflow:auto; }
+.task-heading .task-detail-actions { margin:0; display:flex; gap:6px; }
 .task-detail-actions a { text-underline-offset:3px; }
 .task-detail h3 { margin:16px 0 6px; font-size:15px; }
 .task-detail pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow:auto; padding:10px; }
@@ -797,7 +799,55 @@ function inspectBoardTask(task, reopen = false) {
       task.error || task.checking ? '' : '<p class="mute">' + esc(task.queue?.note || "Waiting for a check") + '</p>') +
     boardTaskReactions(task, project?.watchers || [], project?.agent?.id) +
     (task.reason ? '<p>' + esc(task.reason) + '</p>' : "") +
-    (task.script ? '<h3>Validation script</h3><pre class="scroll-pane" data-scroll-key="task-script">' + esc(task.script) + '</pre>' : "") + '</div>');
+    (task.script || P?.editEnabled ? '<div class="task-heading"><h3>Check script</h3>' + (P?.editEnabled && !task.checking ? '<span class="task-detail-actions">' +
+      (task.script ? '<button type="button" class="quiet" data-edit-check>Edit</button>' : '') +
+      '<button type="button" class="quiet" data-regenerate-check>' + (task.script ? "Regenerate" : "Write check") + '</button></span>' : '') + '</div>' +
+      (task.script ? '<pre class="scroll-pane" data-scroll-key="task-script">' + esc(task.script) + '</pre>' : "") : "") + '</div>');
+  pbody.querySelector("[data-edit-check]")?.addEventListener("click", () => {
+    session.editing = true;
+    const pre = pbody.querySelector('[data-scroll-key="task-script"]');
+    const form = document.createElement("form");
+    form.className = "task-edit";
+    form.innerHTML = '<textarea name="script" rows="16" maxlength="24000" required aria-label="Check script" spellcheck="false" class="check-editor"></textarea>' +
+      '<div class="task-detail-actions"><button type="submit">Save and run</button><button type="button" class="quiet" data-cancel>Cancel</button></div>';
+    pre.replaceWith(form);
+    pbody.querySelector("[data-edit-check]").parentElement.hidden = true;
+    form.elements.script.value = task.script;
+    form.elements.script.focus();
+    form.querySelector("[data-cancel]").onclick = () => { session.editing = false; inspectBoardTask(task, true); };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const script = form.elements.script.value;
+      for (const control of form.elements) control.disabled = true;
+      form.querySelector("[type=submit]").textContent = "Running…";
+      try {
+        const next = await projectAction(deliveryUrl + "/" + task.project + "/tasks/" + task.id, { script });
+        session.editing = false;
+        if (panelCard === session) inspectBoardTask(next, true);
+        void loadDeliveryBoard();
+      } catch (error) {
+        if (panelCard === session) pbody.querySelector("output").textContent = error.message;
+        for (const control of form.elements) control.disabled = false;
+        form.querySelector("[type=submit]").textContent = "Save and run";
+      }
+    };
+  });
+  pbody.querySelector("[data-regenerate-check]")?.addEventListener("click", async e => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    button.textContent = "Writing check…";
+    try {
+      const next = await projectAction(deliveryUrl + "/" + task.project + "/tasks/" + task.id, { regenerate:true });
+      writingChecks.add(task.id);
+      setTimeout(() => writingChecks.delete(task.id), 6000);
+      if (panelCard === session) inspectBoardTask(next, true);
+      void loadDeliveryBoard();
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = "Regenerate";
+      if (panelCard === session) pbody.querySelector("output").textContent = error.message;
+    }
+  });
   if (!reopen) showPanel();
   for (const link of pbody.querySelectorAll("[data-verification-commit]")) link.addEventListener("click", e => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;

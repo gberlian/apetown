@@ -122,6 +122,21 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         return Response.json(task, { status: 201 });
       }
       const input = await req.json().catch(() => ({}));
+      // Edit: the owner's own script replaces the check and runs at once. Regenerate: the drafter writes a new one from
+      // the card's text and runs it (owner 6 Dec).
+      if (typeof input?.script === "string") {
+        const script = input.script.trim();
+        if (!script || script.length > 24_000) throw new DeliveryError("Enter a check script of up to 24,000 characters.");
+        const cwd = projectCodeRepository(root, ray!, id) || path.join(root, ray!);
+        return Response.json(await withTaskCheck(root, ray!, id, artifact, async task =>
+          saveBoardTask(root, ray!, applyBoardVerdict({ ...task, script, verdict: undefined, error: undefined }, await runBoardValidation(script, cwd)))));
+      }
+      if (input?.regenerate === true) {
+        await withTaskCheck(root, ray!, id, artifact, async task =>
+          saveBoardTask(root, ray!, { ...task, script: undefined, reason: undefined, verdict: undefined, error: undefined }));
+        writeBoardCheck(root, ray!, id, artifact);
+        return Response.json({ ...boardTask(root, ray!, id, artifact), checking: true }, { status: 202 });
+      }
       if (input?.prepare === true) {
         if (boardTask(root, ray!, id, artifact).verdict) throw new DeliveryError("This task already has a check result.", 409);
         writeBoardCheck(root, ray!, id, artifact);
