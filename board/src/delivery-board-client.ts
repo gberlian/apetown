@@ -134,7 +134,7 @@ export const DELIVERY_BOARD_CSS = `
 .task-add-error { margin:.35rem 0 0; }
 .task-detail h2 { line-height:1.25; white-space:pre-wrap; overflow-wrap:anywhere; }
 .task-detail .task-detail-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0 18px; }
-.pcard.task-detail h2 .inline-value { font:inherit; color:inherit; padding:0; border:0; border-radius:0; background:none; min-height:0; text-align:start; }
+aside.panel .pcard.task-detail h2 .inline-value { font:inherit; color:inherit; padding:0; border:0; border-radius:0; background:none; min-height:0; text-align:start; }
 .pcard.task-detail h2 .inline-input { font:inherit; }
 .task-details { margin:4px 0 0; color:var(--soft); white-space:pre-wrap; overflow-wrap:anywhere; }
 .task-needs-detail { margin:12px 0 0; }
@@ -906,7 +906,7 @@ function inspectBoardTask(task, reopen = false) {
   const needsDetail = task.question && !task.checking ? '<section class="task-needs-detail"><p>' + esc(task.question) + '</p>' +
     (P?.editEnabled ? '<form data-task-detail><textarea name="detail" rows="2" maxlength="2000" required aria-label="Add detail" placeholder="Add detail"></textarea>' +
       '<div class="task-detail-actions"><button type="submit">Add detail</button></div></form>' : "") + '</section>' : "";
-  const scriptActions = P?.editEnabled && !task.checking ? '<span class="task-detail-actions">' +
+  const scriptActions = P?.editEnabled && !task.checking && (task.script || !task.question) ? '<span class="task-detail-actions">' +
     (task.script ? '<button type="button" class="quiet" data-edit-check>Edit</button>' : '') +
     (task.question ? '' : '<button type="button" class="quiet" data-regenerate-check>' + (task.script ? "Regenerate" : "Write check") + '</button>') + '</span>' : '';
   const run = runs[session.run];
