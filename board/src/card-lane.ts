@@ -45,8 +45,33 @@ export function cardLaneWord(card: { mark?: string; check?: string | null; check
   return card.checkStatus ? "" : "Done · check not run";
 }
 
+/** The one line a card shows under its title for its check's last run (owner 8 Dec: "bun test v1.4.3 (c6da4a4d3) - wtf is
+ * this after each passing card"). Passed: the test count when the output has one ("217 tests pass"), else nothing.
+ * Failed: the most telling line: the first error or assertion line, else the first failed test, else the fail count,
+ * else the first line that is not noise. Version banners, file headings, passing test lines and timing lines never show;
+ * the full output stays in the card's window. */
+export function checkLine(output: string | null | undefined, passed: boolean): string {
+  const lines = String(output ?? "").replace(/\x1b\[[0-9;]*m/g, "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const noise = /^(bun test v\d|TAP version|# Subtest|# (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)\b|\(pass\)|✓|ok \d|-{3}$|\.{3}$|duration_ms|1\.\.\d|note:|Learn more|Ran \d+ tests? across|\d+ expect\(\) calls|\d+ pass$|0 fail$|\S+\.(test|spec)\.[cm]?[jt]sx?:$|>\s|\$\s)/i;
+  const tests = (count: number) => count + (count === 1 ? " test passes" : " tests pass");
+  if (passed) {
+    for (const line of lines) {
+      const count = line.match(/^(\d+) pass$/i)?.[1] ?? line.match(/^# pass (\d+)$/i)?.[1] ?? line.match(/^Tests:?\s+(\d+) passed/i)?.[1] ?? line.match(/^(\d+) passing\b/i)?.[1];
+      if (count && +count > 0) return tests(+count);
+    }
+    return "";
+  }
+  const useful = lines.filter(line => !noise.test(line));
+  const short = (line: string) => line.length > 160 ? line.slice(0, 159) + "…" : line;
+  const telling = useful.find(line => /\b(error|assert\w*|expected|received|exception|cannot|can't|not found|no such|denied|refused|timed? ?out|did not match|missing|ENOENT|ECONNREFUSED)\b/i.test(line))
+    ?? useful.find(line => /^\(fail\)|^not ok\b|^✗|^×|FAIL\b/.test(line))
+    ?? lines.find(line => /^[1-9]\d* fail$/i.test(line) || /^# fail [1-9]/i.test(line))
+    ?? useful[0];
+  return telling ? short(telling) : "";
+}
+
 /** The lane as the agent and the starter page name it. */
 export const laneTitle = (lane: Lane) => lane === "passing" ? "Passing" : lane === "failing" ? "Failing" : "Inbox";
 
 /** The functions above as page-script source. */
-export const CARD_LANE_JS = [taskLane, taskWord, cardLane, cardLaneWord].map(String).join("\n");
+export const CARD_LANE_JS = [taskLane, taskWord, checkLine, cardLane, cardLaneWord].map(String).join("\n");

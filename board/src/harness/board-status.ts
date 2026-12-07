@@ -4,7 +4,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { boardTasks, taskColumn } from "../board-tasks.ts";
-import { taskWord } from "../card-lane.ts";
+import { checkLine, taskWord } from "../card-lane.ts";
 import { syncPlanCardsIfChanged } from "../plan-cards.ts";
 import { boardProjects, getBoardProject } from "../delivery-projects.ts";
 import { readDecision } from "../decisions.ts";
@@ -33,7 +33,7 @@ export function boardStatus(root: string, ray: string, projectId: string) {
     ...tasks.map(task => {
       const lane = taskColumn(task);
       const detail = lane === "Inbox" ? " (" + taskWord(task) + ")"
-        : lane === "Failing" && task.verdict ? " — " + firstLine(task.verdict.output, 120) : "";
+        : lane === "Failing" && task.verdict ? " — " + firstLine(checkLine(task.verdict.output, false), 120) : "";
       return { lane, line: taskLine(task, detail) };
     }),
   ];

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { CARD_LANE_JS, cardLane, cardLaneWord, taskLane, taskWord } from "./card-lane.ts";
+import { CARD_LANE_JS, cardLane, cardLaneWord, checkLine, taskLane, taskWord } from "./card-lane.ts";
 import { syncPlanCards } from "./plan-cards.ts";
 import { boardTasks, saveBoardTask, taskColumn, type BoardTask } from "./board-tasks.ts";
 import { cardCheckId } from "./checks.ts";
@@ -104,4 +104,22 @@ test("an Inbox card says where its check stands in plain words, never Queued", (
   assert.equal(taskWord(task({ question: "Which page?", error: "Which page?" })), "Needs detail");
   const page = new Function(CARD_LANE_JS + "\nreturn { taskWord };")();
   assert.equal(page.taskWord(task({})), "No check yet");
+});
+
+test("a card's line under its title: a test count when it passed, the telling line when it failed, never a banner", () => {
+  const bunPass = "bun test v1.4.3 (c6da4a4d3)\n\ntest\a.test.ts:\n(pass) one [2.23ms]\n\n 217 pass\n 0 fail\n 15 expect() calls\nRan 217 tests across 38 files. [746.00ms]";
+  assert.equal(checkLine(bunPass, true), "217 tests pass");
+  assert.equal(checkLine("TAP version 13\nok 1 - x\n1..27\n# tests 27\n# pass 27\n# fail 0", true), "27 tests pass");
+  assert.equal(checkLine("bun test v1.4.3 (c6da4a4d3)\n\n 1 pass\n 0 fail", true), "1 test passes");
+  assert.equal(checkLine("", true), "");
+  assert.equal(checkLine("built in 120 ms", true), "", "no count: nothing");
+  const bunFail = "bun test v1.4.3 (c6da4a4d3)\n\ntest\a.test.ts:\n(pass) fine\n12 |   expect(x).toBe(2);\nerror: expect(received).toBe(expected)\n\nExpected: 2\nReceived: 1\n(fail) adds [1ms]\n\n 1 pass\n 1 fail";
+  assert.equal(checkLine(bunFail, false), "error: expect(received).toBe(expected)");
+  assert.equal(checkLine("bun test v1.4.3 (c6da4a4d3)\nThe following filters did not match any test files:\n test/x.test.ts", false), "The following filters did not match any test files:");
+  assert.equal(checkLine("bun test v1.4.3 (c6da4a4d3)\n(fail) adds [1ms]\n 1 fail", false), "(fail) adds [1ms]");
+  assert.equal(checkLine("package.json 0.23.0, npm 0.22.0", false), "package.json 0.23.0, npm 0.22.0");
+  assert.equal(checkLine("FAIL: no", false), "FAIL: no");
+  const page = new Function(CARD_LANE_JS + "\nreturn { checkLine };")();
+  assert.equal(page.checkLine(bunPass, true), "217 tests pass");
+  assert.equal(page.checkLine(bunFail, false), "error: expect(received).toBe(expected)");
 });
