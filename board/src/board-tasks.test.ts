@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { addBoardTask, applyBoardVerdict, boardTask, taskColumn } from "./board-tasks.ts";
+import { addBoardTask, applyBoardVerdict, boardTask, reviseInboxTask, taskColumn } from "./board-tasks.ts";
 import { prepareBoardTask } from "./board-validator.ts";
 import { createDeliveryProject, projectRepository } from "./delivery-projects.ts";
 import { getProjectChat, prepareProjectCheckout } from "./harness/project-chats.ts";
@@ -95,13 +95,13 @@ test("a project's agent checks, merges and reads documents only for its own proj
     for (const hidden of [".board/harness/chats/" + agent.id + "/chat.json", ".board/x.md", "../outside.md"]) {
       expect((await run({ name: "document_read", id: "hidden", args: { path: hidden } })).content).toBe("This document is unavailable.");
     }
-    // Owner 7 Dec: a title edits in place at any time; new words are a new requirement, so the old check and verdict go
-    // and the run history stays.
-    expect(boardTask(root, ray, project.id, task.id).runs?.at(-1)?.exit).toBe(0);
+    // Owner 8 Dec: a title edits in place at any time and keeps the card's check, its verdict, its runs and its lane.
+    const before = boardTask(root, ray, project.id, task.id);
+    expect(before.runs?.at(-1)?.exit).toBe(0);
     expect((await revise("Change the title.")).status).toBe(200);
     const revised = boardTask(root, ray, project.id, task.id);
-    expect([revised.text, revised.verdict, revised.script]).toEqual(["Change the title.", undefined, undefined]);
-    expect(revised.runs?.length).toBeGreaterThan(0);
+    expect([revised.text, revised.verdict, revised.script, revised.runs]).toEqual(["Change the title.", before.verdict, before.script, before.runs]);
+    expect(taskColumn(revised)).toBe("Passing");
     const preview = await handleDeliveryProjects(new Request(base + "/preview/README.md"), root, [ray], false);
     expect(await preview.text()).toBe("# Welcome\n");
     expect((await handleDeliveryProjects(new Request(base + "/preview/%2egit/config"), root, [ray], false)).status).toBe(404);
@@ -165,4 +165,15 @@ test("commands sent in one step run in parallel; a checkpoint waits for them (ow
   expect(started).toEqual(["a", "b", "c", "save"]);
   release.get("save")!();
   await Promise.all([a, b, c, save]);
+});
+
+test("editing a card's words keeps its check, its run history and its lane (owner 8 Dec: a typo fix moved a passing card to the Inbox)", () => {
+  const task = { id: "t", project: "p", text: "Show the club opning time", at: "2026-12-08T00:00:00Z", failures: [], script: "bun test",
+    verdict: { at: "2026-12-08T00:01:00Z", exit: 0, output: " 3 pass" }, runs: [{ at: "2026-12-08T00:01:00Z", exit: 0, output: " 3 pass" }] };
+  const fixed = reviseInboxTask(task as any, "Show the club opening time");
+  expect(fixed.text).toBe("Show the club opening time");
+  expect(fixed.script).toBe("bun test");
+  expect(fixed.verdict).toEqual(task.verdict);
+  expect(fixed.runs).toEqual(task.runs);
+  expect(taskColumn(fixed)).toBe("Passing");
 });

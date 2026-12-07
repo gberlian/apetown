@@ -99,12 +99,13 @@ function taskText(value: unknown) {
   return text;
 }
 
-/** A task's title is edited in place (owner 7 Dec). New words mean a new requirement: the check written for the old
- * words and its verdict go, and the board writes and runs a check for the new ones. Earlier failures stay. */
+/** A task's title is edited in place (owner 7 Dec). Owner 8 Dec ("i just wanted to fix a typo"): editing the words keeps
+ * the card's check, its run history and its lane; only an explicit Regenerate replaces the check. A card without a check
+ * drops the check writer's failed draft or question about the old words, so the new words can be drafted. */
 export function reviseInboxTask(task: BoardTask, value: unknown): BoardTask {
   const text = taskText(value);
   if (text === task.text) return task;
-  return { ...task, text, error: undefined, question: undefined, script: undefined, reason: undefined, verdict: undefined };
+  return task.script ? { ...task, text } : { ...task, text, error: undefined, question: undefined, reason: undefined };
 }
 
 /** The owner's answer to the check writer's question: appended to the task's details, and the check is written again. */
