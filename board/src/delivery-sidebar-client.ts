@@ -257,6 +257,21 @@ async function openSummaryEditor(projectId) {
     };
   } catch (error) { if (panelCard === session) card.querySelector(".board-document").textContent = error.message; }
 }
+// The summary page in the reader (owner 7 Dec: "it can be opened in modal"): the same page at full size, live, with
+// Edit as its one action.
+function openSummaryReader(projectId) {
+  const frame = rpm.querySelector('.delivery-preview[data-summary] iframe');
+  if (!frame) return;
+  const session = { summaryView:projectId };
+  beginPanel(session);
+  panel.classList.add("wide");
+  const title = deliveryData?.projects.find(item => item.id === projectId)?.title || "Summary";
+  pbody.innerHTML = '<div class="pcard summary-reader"><h2>' + esc(title) + '</h2><iframe title="' + esc(title) + '" src="' + esc(frame.src) +
+    '" sandbox="' + esc(frame.getAttribute("sandbox") || "") + '"></iframe>' +
+    (P?.editEnabled ? '<div class="task-detail-actions"><button type="button" class="quiet" data-edit-summary="' + esc(projectId) + '">Edit</button></div>' : '') + '</div>';
+  pbody.querySelector("[data-edit-summary]")?.addEventListener("click", () => void openSummaryEditor(projectId));
+  showPanel();
+}
 // A click on an embed opens its source in the same reader, at the quoted lines.
 async function openSourceInPanel(source, start) {
   const session = { source };

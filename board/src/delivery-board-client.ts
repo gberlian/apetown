@@ -91,7 +91,17 @@ export const DELIVERY_BOARD_CSS = `
 #agent-menu:popover-open { display:grid; gap:2px; }
 #agent-menu :is(button,a) { display:block; text-align:left; font:inherit; color:var(--soft); background:none; text-decoration:none; border:0; border-radius:4px; padding:8px 10px; }
 #agent-menu :is(button,a):hover { background:var(--hover); color:var(--text); }
-.project-work { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.project-lead { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; margin-bottom:22px; }
+.project-lead:has(.delivery-preview:not([data-preview-key=""])) .project-context { margin-bottom:0; }
+.project-work { display:grid; grid-template-columns:minmax(0,1fr); gap:18px 22px; align-items:start; }
+.project-work .task-lanes { display:contents; }
+@container (min-width:730px) {
+  .project-lead:has(.delivery-preview:not([data-preview-key=""])) { grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:22px; align-items:start; }
+  .project-work { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@container (max-width:729px) { .task-lane.empty { display:none; } }
+.summary-reader iframe { display:block; width:100%; height:min(74dvh,900px); border:1px solid var(--rule); border-radius:6px; color-scheme:light; background:white; }
+.summary-reader .task-detail-actions { margin:12px 0 0; }
 .delivery-preview { min-width:0; border:1px solid var(--rule); border-radius:8px; overflow:hidden; }
 .delivery-preview[data-preview-key=""] { display:none; }
 .delivery-site { --site-scale:.66; overflow:hidden; height:clamp(210px,37dvh,380px); }
@@ -104,18 +114,7 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-preview > img { display:block; max-width:100%; max-height:380px; margin:0 auto; object-fit:contain; }
 .delivery-preview > p { margin:0 0 12px; color:var(--mute); }
 .project-work .task-inbox { margin:0; min-width:0; }
-.task-lanes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
-@container (min-width:730px) {
-  .project-work:has(.delivery-preview:not([data-preview-key=""])) {
-    grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);
-    grid-template-rows:auto 1fr;
-    gap:16px 22px;
-    align-items:start;
-  }
-  .project-work:has(.delivery-preview:not([data-preview-key=""])) .delivery-preview { grid-row:1 / 3; }
-  .project-work:has(.delivery-preview:not([data-preview-key=""])) :is(.task-inbox,.task-lanes) { grid-column:2; }
-}
-.task-lane { border-top:1px solid var(--rule); padding-top:10px; min-width:0; }
+.task-inbox, .task-lane { border-top:1px solid var(--rule); padding-top:10px; min-width:0; }
 .task-heading { display:flex; justify-content:space-between; gap:8px; align-items:center; margin:0 0 8px; }
 .task-heading h3 { margin:0; font-size:15px; font-weight:600; }
 .task-count { font-variant-numeric:tabular-nums; font-size:12px; color:var(--mute); }
@@ -125,9 +124,8 @@ export const DELIVERY_BOARD_CSS = `
 .task-lane.turn-failures { grid-column:1 / -1; }
 .task-items { display:flex; flex-direction:column; gap:7px; }
 .task-items:empty { display:none; }
-.task-inbox .task-items { flex-direction:row; gap:8px; overflow:auto; margin-top:9px; padding-bottom:3px; }
+.task-inbox .task-items { margin-top:9px; }
 .board-task-card { display:block; width:100%; padding:9px 11px; color:var(--text); background:var(--card); border:1px solid var(--rule); border-radius:7px; text-align:left; text-decoration:none; font:inherit; line-height:1.4; overflow-wrap:anywhere; cursor:pointer; }
-.task-inbox .board-task-card { flex:0 0 min(245px,85%); }
 .board-task-card:hover, .board-task-card:focus-visible { border-color:var(--mute); background:var(--hover); }
 .board-task-card small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; color:var(--mute); margin-top:4px; }
 .board-task-card small.bad { color:var(--fail); }
@@ -200,7 +198,6 @@ pre.check-log { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mon
 .task-result .passing { color:var(--pass); }
 .task-result .failing { color:var(--fail); }
 .task-result strong { color:var(--text); }
-@media(max-width:480px) { .task-lanes { grid-template-columns:1fr; } }
 
 .delivery-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .delivery-actions button, .task-add button { min-height:32px; padding:5px 10px; }
@@ -465,6 +462,8 @@ function previewHtml(preview, project) {
     // Owner 7 Dec: the summary is not a site, so no "Open site" label: one icon button, its name in the tooltip.
     // Owner 7 Dec: the owner edits the summary page too; Edit sits beside Open, the same icon button.
     (summary && project && P?.editEnabled ? '<button type="button" class="open-tab" data-edit-summary="' + esc(project.id) + '" aria-label="Edit the summary page" title="Edit">✎</button>' : '') +
+    // Owner 7 Dec: the summary opens in the board's reader too, at full size.
+    (summary ? '<button type="button" class="open-tab" data-open-summary="' + esc(project?.id || "") + '" aria-label="Open the summary page" title="Open">⤢</button>' : '') +
     (website || image ? '<a class="open-tab"href="' + href + '" target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" title="Open in a new tab">↗</a>' :
       '') + '</div>' +
     (website ? '<div class="delivery-site"><iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms' +
@@ -609,9 +608,10 @@ function projectTasksHtml(project) {
   // One project-level action for every card without a check (owner 7 Dec): a single message to the project's agent.
   const missing = live.filter(task => !task.script).length;
   const writeAll = P?.editEnabled && missing ? '<button type="button" class="quiet" data-write-missing="' + esc(project.id) + '">Write missing checks</button>' : "";
-  // An empty lane is left out (no "None" sections).
-  const lane = (title, list) => list.length ? '<section class="task-lane ' + title.toLowerCase() + '">' + heading(title, list.length) +
-    '<div class="task-items">' + list.join("") + '</div></section>' : "";
+  // Owner 7 Dec: Inbox, Failing and Passing are three columns side by side; an empty lane keeps its heading there (no
+  // "None" text) and is left out on a narrow screen, where the lanes stack.
+  const lane = (title, list) => '<section class="task-lane ' + title.toLowerCase() + (list.length ? '' : ' empty') + '">' + heading(title, list.length) +
+    '<div class="task-items">' + list.join("") + '</div></section>';
   const error = taskErrors.get(project.id);
   return '<section class="task-inbox" aria-label="Requirements">' + heading("Inbox", inbox.length, writeAll) +
     (P?.editEnabled ? '<form class="task-add" data-add-task="' + esc(project.id) +
@@ -708,8 +708,10 @@ function renderDeliveryBoard() {
     briefField("Objective", "expectations", project.expectations.join(String.fromCharCode(10))) +
     briefField("Purpose", "purpose", project.purpose) + '</div>' : "";
   const selected = project ? '<article class="delivery-project" id="delivery-' + esc(project.id) + '">' +
-    '<div class="delivery-heading"><h1>' + inlineBrief("Edit project name", "title", project.title) + '</h1></div>' + context +
-    '<div class="project-work">' + previewHtml(preview, project) + projectTasksHtml(project) + '</div></article>' :
+    // Owner 7 Dec: the brief and the summary page share the top row, each its own column; the requirement lanes
+    // (Inbox, Failing, Passing) fill three columns under it, each list in full.
+    '<div class="project-lead"><div class="project-brief"><div class="delivery-heading"><h1>' + inlineBrief("Edit project name", "title", project.title) + '</h1></div>' + context + '</div>' +
+    previewHtml(preview, project) + '</div><div class="project-work">' + projectTasksHtml(project) + '</div></article>' :
     data ? '<p class="delivery-empty">Create a project to add its first requirement.</p>' : "";
   const html = '<section class="delivery-board"><p class="delivery-error" role="alert">' + esc(deliveryError) + '</p>' + selected + '</section>';
   if (project && rpm.querySelector(".delivery-project")?.id === "delivery-" + project.id) {
@@ -1147,6 +1149,7 @@ rpm.addEventListener("click", e => {
   if (control.dataset.writeMissing) { void writeMissingChecks(control); return; }
   const { taskId, taskProject } = control.dataset;
   if (control.dataset.editSummary) { void openSummaryEditor(control.dataset.editSummary); return; }
+  if (control.dataset.openSummary) { openSummaryReader(control.dataset.openSummary); return; }
   if (control.dataset.previewTab) {
     const files = control.dataset.previewTab === "files";
     if (files) { previewFiles.add(selectedProject); previewSite.delete(selectedProject); }
