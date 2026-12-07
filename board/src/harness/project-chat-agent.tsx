@@ -20,6 +20,7 @@ import { applyBoardVerdict, boardTask, findBoardTask, runBoardValidation, saveBo
 import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
+import { historySearch } from "./history-search.ts";
 import { addRequirement, boardCardAction, saveTaskCheck, type CardAction } from "../card-actions.ts";
 import { guardedModelFetch, modelErrorMessage } from "./model-fetch.ts";
 import { checkoutFingerprint, LiveOutput, NoProgressGuard } from "./turn-progress.ts";
@@ -31,7 +32,7 @@ const RUNTIME_TOOLS: Record<string, string> = {
 // Calls sent in one step that may run side by side. Owner 7 Dec: bash (run) is the agent's main tool, so its commands from
 // one step run in parallel too (the prompt asks for independent calls only); board writes, checkpoint and task_check
 // still wait for everything before them.
-const READ_TOOLS = new Set(["run", "read_file", "list_dir", "web_fetch", "view_image", "skill_read", "task_info", "document_read", "decision_answer_read", "board_status"]);
+const READ_TOOLS = new Set(["run", "read_file", "list_dir", "web_fetch", "view_image", "skill_read", "task_info", "document_read", "decision_answer_read", "board_status", "history_search"]);
 
 export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number) => Promise<T>) {
   let write: Promise<unknown> = Promise.resolve();
@@ -80,6 +81,10 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         const state = task.error ? "could not be checked (exit 2)" : task.verdict!.exit === 0 ? "PASS" : "FAIL";
         return { content: head + ".\nRan it: " + state + (run?.ms == null ? "" : " in " + Math.round(run.ms / 1000) + " s") + "; " + (task.runs?.length ?? 0) + " runs in the card's history.\n" + (run?.output ?? task.error ?? ""), isError: !!task.error };
       } catch (error) { return { content: (error as Error).message, isError: true }; }
+    }
+    if (call.name === "history_search") {
+      try { return { content: historySearch({ workspace: path.join(root, ray), chatId: chat?.id, projectId }, call.args) }; }
+      catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     if (!projectId || !chat) return executeTool(CHAT_BOARD_TOOLS.has(call.name) ? board : files, call, signal, onOutput);
     if (call.name === "ask_decision" || call.name === "decision_answer_read") {

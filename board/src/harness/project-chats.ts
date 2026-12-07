@@ -14,6 +14,7 @@ import { appendTurnRecord, contextHistory, parseContextFile, renderContextFile, 
 import { readWorkspaceSettings } from "../workspace-settings.ts";
 import { conflictNote, mergeAgentBranch, readMerges, saveMerge, type MergeResult } from "./agent-merge.ts";
 import { configuredCodeRoot } from "../doc-build.ts";
+import { HISTORY_NOTE, updateHistoryIndex } from "./history-search.ts";
 import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -722,7 +723,18 @@ async function mergeAtTurnEnd(root: string, ray: string, id: string, dir: string
 export function foldChatTurn(dir: string, turn: StoredTurn, events: ChatEvent[], trace?: ChatTrace) {
   const current = existsSync(contextPath(dir)) ? readFileSync(contextPath(dir), "utf8") : "";
   // dir is <workspace>/.board/harness/chats/<id>: the fold limits are the workspace's own (Settings > Board).
-  writeContext(dir, autoCompact(appendTurnRecord(current, storedTurnRecord(turn, events, trace)), readWorkspaceSettings(path.resolve(dir, "..", "..", "..", ".."))));
+  const workspace = path.resolve(dir, "..", "..", "..", "..");
+  writeContext(dir, withHistoryNote(autoCompact(appendTurnRecord(current, storedTurnRecord(turn, events, trace)), readWorkspaceSettings(workspace))));
+  // The raw logs are the memory; the SQLite index history_search queries is a cache brought up to date here.
+  if (process.versions.bun) try { updateHistoryIndex(workspace); } catch (error) { console.error("Could not update the history index:", error); }
+}
+
+/** The Earlier section opens with the line that the full raw history is searchable (owner 7 Dec). */
+export function withHistoryNote(text: string) {
+  const file = parseContextFile(text);
+  if (file.earlier.includes(HISTORY_NOTE)) return text;
+  file.earlier = [HISTORY_NOTE, file.earlier].filter(Boolean).join("\n\n");
+  return renderContextFile(file);
 }
 
 /** A project's agent chat carries the project's current title (the board can rename or replace projects). */

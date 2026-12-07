@@ -6,13 +6,14 @@ import { replyInstruction } from "./reply-language.ts";
 import { DeliveryTools, HarnessTools } from "./tools.tsx";
 import { deliveryContext, getBoardProject } from "../delivery-projects.ts";
 import { projectAgentContext } from "../project-agent-context.ts";
+import { HISTORY_SEARCH_DESCRIPTION } from "./history-search.ts";
 
 export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", "card_acceptance"]);
 // Owner 6 Dec: the lean tool set is the only one. bash (run) covers reading, listing, writing and fetching files.
-export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", "board_card", ...CHAT_BOARD_TOOLS]);
+export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", "board_card", "history_search", ...CHAT_BOARD_TOOLS]);
 
 /** A project's agent (one per project, owner 7 Dec): its own project's board, checks, merge and the workspace documents. */
-export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "merge", "publish_artifact", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_info", "task_check", "document_read"]);
+export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "merge", "publish_artifact", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint", "task_info", "task_check", "document_read", "history_search"]);
 
 /** Owner 6 Dec: every chat sends the system text, the native tools and ONE user message: the chat's context file and
  * the new message. The current turn's own tool calls and results follow as ordinary provider messages. */
@@ -30,6 +31,22 @@ export const checkpointTool = () => jsx("tool", {
     jsx("param", { name:"earlier", type:"string", children:"New text for the whole Earlier section. Up to 12,000 characters." }),
   ],
 }) as ToolNode;
+
+/** history_search (owner 7 Dec): the agent's own raw chat logs, by regex or read-only SQL, instead of trusting summaries. */
+export const historySearchTool = () => jsx("tool", {
+  name:"history_search", description:HISTORY_SEARCH_DESCRIPTION,
+  children:[
+    jsx("param", { name:"pattern", type:"string", children:"Text mode: a regular expression, e.g. checks? (live|belong)|where.*checks" }),
+    jsx("param", { name:"sql", type:"string", children:"SQL mode instead: one SELECT over events, e.g. SELECT turn, at, input FROM events WHERE kind='owner' AND input LIKE '%check%' ORDER BY at" }),
+    jsx("param", { name:"kinds", type:"string", children:"Text mode: only these kinds, comma-separated (owner, board, reply, tool_end, check, merge, stop)." }),
+    jsx("param", { name:"all_chats", type:"boolean", children:"Search every chat of the workspace, not only this project's." }),
+    jsx("param", { name:"max_results", type:"number", children:"Text mode: matches to show, newest kept (default 20, at most 100)." }),
+    jsx("param", { name:"context", type:"number", children:"Text mode: characters shown around each match (default 160)." }),
+  ],
+}) as ToolNode;
+
+/** Owner 7 Dec: summaries lose the owner's exact words; claims about the past are checked in the raw history. */
+export const HISTORY_LINE = "Before you state what the owner asked or decided, or what was done in an earlier turn, check it in the raw history with history_search (your context file holds only summaries), and quote the owner's exact words when they matter.";
 
 /** board_status: the project's board as the owner sees it (inbox, failing and passing checks, decisions waiting). */
 export const boardStatusTool = () => jsx("tool", {
@@ -83,7 +100,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
   const children = all.children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name));
   if (projectId) children.push(...(DeliveryTools() as FragmentNode).children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name)));
   if (projectId) children.push(boardStatusTool());
-  children.push(boardCardTool(), checkpointTool());
+  children.push(boardCardTool(), checkpointTool(), historySearchTool());
   if (allowed.has("check_save")) children.push(requirementAddTool(), checkSaveTool());
   if (projectId) {
     const project = getBoardProject(root, ray, projectId);
@@ -98,6 +115,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       "Keep the project's outcome page, .apetown/index.html in its repository, up to date and commit it: one self-contained HTML page the owner sees on the board as the project's outcome, summarising what the project makes and where it stands. Until you write it, the board shows a starter summary in its place (the project's title, its result line, the requirements with their last check state, the live site in a frame, and the repository's files); write your own from that, keep those parts and a Files list, and maintain it after each change. It runs without scripts: plain HTML and CSS; it may embed the live site in an iframe, screenshots and status.",
       "If you need the owner's choice, use ask_decision and refer to the decision's title in chat. Publish project notes with publish_artifact using kind note. Read the workspace's Markdown documents (README.md, docs/...) with document_read.",
       CONTEXT_LINE,
+      HISTORY_LINE,
       replyInstruction(cfg.replyLanguage),
       ["Project: " + project.title + " (ID " + project.id + ")",
         projectAgentRepository(root, ray, projectId) ? "Project repository: " + projectAgentRepository(root, ray, projectId) + " (branch " + chat.branch + " in your checkout)" : "",
@@ -115,6 +133,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
     BATCH_LINE,
     "For completed code or document edits, run the relevant checks, commit only your changes on this chat's branch, and report what you verified. Leave integration and card status to the workspace.",
     CONTEXT_LINE,
+    HISTORY_LINE,
     `Workspace: ${ray}\nCheckout: ${checkout}\nBranch: ${chat.branch}`,
     replyInstruction(cfg.replyLanguage),
   ].join("\n\n");
