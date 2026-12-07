@@ -3,10 +3,10 @@
  * one section per file (path, +/- counts), a unified view with green/red line backgrounds and old/new
  * line numbers, collapsed unchanged ranges between hunks, syntax highlighting, and Markdown files
  * rendered as Markdown with added and removed blocks marked (toggle to the raw diff).
- * Highlighting and Markdown use md-aio's local bundle (served at /board/vendor/libs.js); without it the
- * page still renders, just uncoloured. No CDN. */
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+ * Highlighting is the board's own (code-highlight.ts, bash-highlight.ts), embedded in the page by file language;
+ * Markdown renders with the board's markdown-it (/board/vendor/markdown-it.js). No CDN. */
+import { highlightBashHtml } from "./bash-highlight.ts";
+import { codeLanguageOf, highlightCodeHtml } from "./code-highlight.ts";
 
 export type DiffLine = { t: " " | "+" | "-"; s: string; o: number | null; n: number | null };
 export type Hunk = { oldStart: number; newStart: number; head: string; lines: DiffLine[] };
@@ -48,17 +48,6 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
   return files;
 }
 
-/** md-aio's vendored MarkdownIt + highlight.js bundle, if installed next to the code root. */
-export function renderLibsPath(codeRoot: string): string | null {
-  const p = process.env.RAY_BOARD_RENDER_LIBS ?? join(codeRoot, "md-aio", "public", "vendor", "libs.js");
-  return existsSync(p) ? p : null;
-}
-export function serveRenderLibs(codeRoot: string): Response {
-  const p = renderLibsPath(codeRoot);
-  if (!p) return new Response("// render libraries not installed\nexport {};", { headers: { "content-type": "text/javascript" } });
-  return new Response(readFileSync(p), { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "max-age=3600" } });
-}
-
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
 export function renderDiffHtml(o: { title: string; meta: string[]; message?: string; extraHtml?: string; files: DiffFile[]; embedded?: boolean; note?: string; raw?: string }): string {
@@ -92,7 +81,8 @@ tr.gap td { background:var(--diff-gap); color:var(--mute); font-family:var(--fon
 .md table { font:inherit; } .md td, .md th { border:1px solid var(--rule); padding:2px 6px; }
 .bin { padding:10px 14px; color:var(--mute); }
 .hljs-keyword,.hljs-built_in,.hljs-selector-tag { color:var(--syntax-keyword); } .hljs-string,.hljs-attr,.hljs-template-tag { color:var(--syntax-string); } .hljs-number,.hljs-literal { color:var(--syntax-number); }
-.hljs-comment { color:var(--diff-comment); font-style:italic; } .hljs-title,.hljs-function .hljs-title,.hljs-title.function_ { color:var(--syntax-title); } .hljs-type,.hljs-class .hljs-title { color:var(--syntax-type); }
+.hljs-comment { color:var(--diff-comment); font-style:italic; } .hljs-attr,.hljs-variable { color:var(--syntax-title); } .hljs-operator,.hljs-bullet { color:var(--mute); }
+.hljs-section,.hljs-strong { color:var(--syntax-title); font-weight:600; } .hljs-link,.hljs-selector-class,.hljs-selector-pseudo,.hljs-name { color:var(--syntax-type); } .hljs-title,.hljs-function .hljs-title,.hljs-title.function_ { color:var(--syntax-title); } .hljs-type,.hljs-class .hljs-title { color:var(--syntax-type); }
 .imgs { padding:0 18px; } .pair { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .pair img { max-width:100%; border:1px solid var(--rule); } figure { margin:12px 0; } figcaption { color:var(--mute); }
 .note { padding:8px 18px; color:var(--busy); }
 </style>
@@ -107,20 +97,25 @@ ${o.raw ? `<noscript><pre>${esc(o.raw)}</pre></noscript>` : ""}
 <script type="application/json" id="diff-data">${data}</script>
 <script type="module">
 const files = JSON.parse(document.getElementById("diff-data").textContent);
-let hljs = null, md = null;
-try { const L = await import("/board/vendor/libs.js"); hljs = L.hljs || null; if (L.MarkdownIt) md = new L.MarkdownIt({ html: false, linkify: true }); } catch {}
+let md = null;
+try { const { default: MarkdownIt } = await import("/board/vendor/markdown-it.js"); md = new MarkdownIt({ html: false, linkify: true }); } catch {}
+${highlightCodeHtml.toString()}
+${highlightBashHtml.toString()}
+${codeLanguageOf.toString()}
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const LANG = { ts:"typescript", tsx:"typescript", js:"javascript", mjs:"javascript", cjs:"javascript", jsx:"javascript", rs:"rust", py:"python", sh:"bash", ps1:"bash", json:"json", toml:"ini", ini:"ini", sql:"sql", c:"c", h:"c", cpp:"c", sol:"solidity" };
-const langOf = (p) => LANG[(p.split(".").pop() || "").toLowerCase()];
-const hl = (s, lang) => { if (!hljs || !lang) return esc(s); try { return hljs.highlight(s, { language: lang, ignoreIllegals: true }).value; } catch { return esc(s); } };
+const hl = (s, lang, state) => { if (!lang) return esc(s); try { return lang === "bash" ? highlightBashHtml(s) : highlightCodeHtml(s, lang, state); } catch { return esc(s); } };
 const gapRow = (from, to) => to >= from ? '<tr class="gap"><td colspan="4">⋯ lines ' + from + (to > from ? '–' + to : '') + ' unchanged</td></tr>' : "";
 function table(f) {
-  const lang = langOf(f.path); let rows = "", nextOld = 1;
+  const lang = codeLanguageOf(f.path); let rows = "", nextOld = 1;
   for (const h of f.hunks) {
     rows += gapRow(nextOld, h.oldStart - 1);
+    // Each side carries its own open comment or string from line to line; a hunk starts fresh.
+    const before = {}, after = {};
     for (const l of h.lines) {
+      const code = l.t === "-" ? hl(l.s, lang, before) : hl(l.s, lang, after);
+      if (l.t === " ") hl(l.s, lang, before);
       const cls = l.t === "+" ? "a" : l.t === "-" ? "d" : "";
-      rows += '<tr class="' + cls + '"><td class="num">' + (l.o ?? "") + '</td><td class="num">' + (l.n ?? "") + '</td><td class="sign">' + (l.t === " " ? "" : l.t) + '</td><td class="code">' + (hl(l.s, lang) || " ") + '</td></tr>';
+      rows += '<tr class="' + cls + '"><td class="num">' + (l.o ?? "") + '</td><td class="num">' + (l.n ?? "") + '</td><td class="sign">' + (l.t === " " ? "" : l.t) + '</td><td class="code">' + (code || " ") + '</td></tr>';
       if (l.o != null) nextOld = l.o + 1;
     }
   }
