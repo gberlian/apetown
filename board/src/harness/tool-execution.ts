@@ -6,6 +6,7 @@ import { createTask, applyTask, listTasks, readTask, spawnAsync } from "./tasks.
 import { runValidation } from "./executor.ts";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 /** Runs a planned validate.ts once in a throwaway folder at a task folder's depth, with an empty output folder. */
 export async function precheck(raysRoot: string, ray: string, validate: string, timeout = 120_000) {
@@ -22,6 +23,7 @@ import { jobStatus, runBackground, type JobOwner } from "./background-jobs.ts";
 import type { MessageAttachment } from "jsx-ai";
 import { serviceAdd, serviceRestart, statusText } from "./service-tools.ts";
 import { skillRead } from "./skills.ts";
+import { keepUntilTurnEnds, leftovers } from "./run-background.ts";
 
 const OUT_MAX = 8_000;
 const tail = (s: string) => (s.length > OUT_MAX ? "…" + s.slice(-OUT_MAX) : s);
@@ -48,16 +50,53 @@ export class Confined {
 /** Owner 7 Dec: a turn sat 6 minutes on a spellchecker install the agent gave 600 s. Commands get 60 s or less; a
  * longer timeout names the build or test it is for (reason). The agent still chooses its own timeout. */
 export const RUN_DEFAULT_S = 60, RUN_SHORT_S = 60, RUN_MAX_S = 1800;
+/** How long output is still collected after bash exits while a background child holds the pipes (fastsh: 150 ms). */
+export const RUN_SETTLE_MS = 150;
+/** 7 Dec (after fastsh): a Git Bash login shell (-lc) spent about 250 ms of every run on /etc/profile, and the only
+ * thing the profile gives a command is its environment (PATH, MSYSTEM, ...; the rest is prompt and completion
+ * functions). So the login environment is read once per process, as a native program sees it, and later commands
+ * start as plain `bash -c` with it (about 30 ms). Until it is ready a command runs as a login shell, as before.
+ * A persistent bash per chat was measured at about 11 ms but let a background job's later output land in the next
+ * command's output and could not name the job, so each command keeps its own process. */
+let login: { base: string; env?: NodeJS.ProcessEnv } | undefined;
+export function loginEnv(shell: string, base: NodeJS.ProcessEnv): NodeJS.ProcessEnv | undefined {
+  const key = JSON.stringify(base);
+  if (login?.base === key) return login.env;
+  const entry: NonNullable<typeof login> = login = { base: key };
+  const dump = `'${process.execPath.replace(/'/g, "'\\''")}' -e 'process.stdout.write(JSON.stringify(process.env))'`;
+  void spawnAsync(shell, ["-lc", dump], { env: base, timeout: 30_000 }).then(r => {
+    try { if (r.status === 0) { const env = JSON.parse(r.stdout); delete env.PWD; delete env.OLDPWD; delete env.SHLVL; delete env._; entry.env = env; } } catch {}
+  });
+  return undefined;
+}
 async function runCommand(command: string, cwd: string, timeout: number, signal?: AbortSignal, onOutput?: (chunk: string) => void): Promise<ToolOutput> {
   const gitBash = "C:/Program Files/Git/bin/bash.exe";
   const shell = process.platform === "win32" && existsSync(gitBash) ? gitBash : "bash";
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_")));
-  const started = performance.now();
-  const { status, stdout, stderr, error } = await spawnAsync(shell, ["-lc", command], { cwd, env, timeout, max: OUT_MAX * 4, signal, onData: onOutput });
+  const loginVars = shell === gitBash ? loginEnv(shell, env) : undefined;
+  // Git Bash notes its own pid (the process group its background jobs keep) so a leftover can be told from the many
+  // other sleeps and servers on the machine; on one line, so the command's own line numbers stay the same.
+  const pidFile = shell === gitBash ? path.join(tmpdir(), "apetown-run-" + randomUUID() + ".pid").replace(/\\/g, "/") : "";
+  const script = pidFile ? `printf %s $$ >'${pidFile}' 2>/dev/null; ${command}` : command;
+  const started = performance.now(), since = Date.now();
+  const { status, stdout, stderr, error, lingering, pid } = await spawnAsync(shell, [loginVars ? "-c" : "-lc", script],
+    { cwd, env: loginVars ?? env, timeout, max: OUT_MAX * 4, signal, onData: onOutput, settleMs: RUN_SETTLE_MS });
   const elapsed = ((performance.now() - started) / 1000).toFixed(1) + " s";
   const timedOut = !!error?.message.endsWith(" timed out");
   const code = timedOut ? 124 : status ?? 1;
-  const detail = tail(stdout + stderr);
+  let detail = tail(stdout + stderr);
+  if (lingering && pid) {
+    let msysPid: number | undefined;
+    try { msysPid = Number(readFileSync(pidFile, "utf8")) || undefined; } catch {}
+    const { sure, likely } = await leftovers(pid, since, msysPid);
+    keepUntilTurnEnds(sure, signal);
+    const names = (l: typeof sure) => l.map(f => `${f.name} (PID ${f.pid})`).join(", ");
+    detail += (detail && !detail.endsWith("\n") ? "\n" : "") + "A background process the command started still holds its output open, so output after the command exited is not shown. " + (
+      sure.length ? `Still running: ${names(sure)}; it ends when the turn ends or is stopped.`
+      : likely.length ? `Probably: ${names(likely)} (not stopped at the end of the turn; end it yourself when you are done).`
+      : "");
+  }
+  if (pidFile) rmSync(pidFile, { force: true });
   const head = timedOut
     ? `exit 124 · timed out after ${elapsed}: the command reached its ${timeout / 1000} s timeout and was stopped. If it is a build or test, run it again with a larger timeout_seconds (up to ${RUN_MAX_S}) and reason; if it was installing or downloading a tool for a small question, stop and reply with what you found or ask the owner.`
     : `exit ${code} · ${elapsed}`;

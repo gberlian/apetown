@@ -71,8 +71,12 @@ export function spawnAsync(
   args: string[],
   opts: { cwd?: string; env?: NodeJS.ProcessEnv; timeout: number; shell?: boolean; max?: number; signal?: AbortSignal;
     /** Every chunk of stdout and stderr as it arrives, for the live view of a running command (owner 7 Dec). */
-    onData?: (chunk: string) => void },
-): Promise<{ status: number | null; stdout: string; stderr: string; error?: Error }> {
+    onData?: (chunk: string) => void;
+    /** 7 Dec (fastsh): a background child that inherited stdout or stderr kept the pipes open, so a command that had
+     * exited waited for its whole timeout. With settleMs, output is collected for at most that long after the main
+     * process exits; then the pipes are closed and `lingering` is set. The background child keeps running. */
+    settleMs?: number },
+): Promise<{ status: number | null; stdout: string; stderr: string; error?: Error; lingering?: boolean; pid?: number }> {
   return new Promise(resolve => {
     const group = process.platform !== "win32";
     const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, shell: opts.shell, windowsHide: true, detached: group });
@@ -87,10 +91,14 @@ export function spawnAsync(
     };
     child.stdout.on("data", collect(stdout));
     child.stderr.on("data", collect(stderr));
-    const finish = (status: number | null, error?: Error) => {
+    let ended = false, settle: ReturnType<typeof setTimeout> | undefined;
+    const finish = (status: number | null, error?: Error, lingering?: boolean) => {
+      if (ended) return;
+      ended = true;
       clearTimeout(timer);
+      clearTimeout(settle);
       opts.signal?.removeEventListener("abort", abort);
-      resolve({ status, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), error });
+      resolve({ status, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), error, pid: child.pid, ...(lingering ? { lingering } : {}) });
     };
     const stop = (error: Error) => {
       if (group && child.pid) {
@@ -105,6 +113,9 @@ export function spawnAsync(
     const timer = setTimeout(() => stop(new Error(cmd + " timed out")), opts.timeout);
     child.once("error", error => finish(null, error));
     child.once("close", status => finish(status));
+    if (opts.settleMs != null) child.once("exit", status => {
+      settle = setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); finish(status, undefined, true); }, opts.settleMs);
+    });
     if (opts.signal?.aborted) { abort(); return; }
     opts.signal?.addEventListener("abort", abort, { once: true });
   });
