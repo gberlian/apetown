@@ -5,13 +5,14 @@ import { DOC_STYLE, DOC_RENDER_JS } from "./docs-page.ts";
 import { DELIVERY_BOARD_CLIENT, DELIVERY_BOARD_CSS, DELIVERY_DIALOG } from "./delivery-board-client.ts";
 import { DELIVERY_SIDEBAR_CLIENT } from "./delivery-sidebar-client.ts";
 import { CARD_LANE_JS } from "./card-lane.ts";
+import { NOTIFY_BELL, NOTIFY_CLIENT, NOTIFY_CSS, appHead } from "./turn-notify-client.ts";
 /** HTML for /board/projects and /board/p/<ray>. Same palette and type as /board: dense, few words. */
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
-const HEAD = (title: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+const HEAD = (title: string, extra = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8">${extra}
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
-<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${CSS}${DOC_STYLE}${DELIVERY_BOARD_CSS}</style></head>`;
+<style>::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--scrollbar);border-radius:8px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);background-clip:padding-box}*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}${CSS}${NOTIFY_CSS}${DOC_STYLE}${DELIVERY_BOARD_CSS}</style></head>`;
 
 const CSS = `
 
@@ -664,9 +665,9 @@ export function projectPage(ray: string, decisionToken = "", place = "", taskBoa
     const label = k === "project" ? "Board" : k === "docs" ? "Documents" : k[0]!.toUpperCase() + k.slice(1);
     return `<a href="${href}" data-place="${k}">${label}${k === "workers" ? ' <i id="workers-count"></i>' : k === "decisions" ? ' <i id="decisions-count" hidden></i>' : ""}</a>`;
   }).join("");
-  return `${HEAD((place === "docs" ? "Documents" : place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board")}<body>
+  return `${HEAD((place === "docs" ? "Documents" : place ? place[0]!.toUpperCase() + place.slice(1) : ray) + " · board", appHead(ray))}<body>
 <div class="proj project-shell${taskBoard ? "" : " delivery-layout"}" id="project-layout"><div class="left-pane"><nav class="top project-top" aria-label="Workspaces"><div class="pick"><button id="pick-btn" aria-label="Switch workspace" aria-haspopup="true" aria-expanded="false"><span class="dot" id="pick-dot"></span><b id="pick-name"></b><i>▾</i></button><div class="pick-menu" id="pick-menu" hidden></div></div>
-<div class="mobile-panes" id="mobile-panes" role="group" aria-label="Show"><button type="button" data-mobile-pane="board" aria-pressed="true">Project</button><button type="button" data-mobile-pane="agents" aria-pressed="false">Chat</button></div>
+<div class="mobile-panes" id="mobile-panes" role="group" aria-label="Show"><button type="button" data-mobile-pane="board" aria-pressed="true">Project</button><button type="button" data-mobile-pane="agents" aria-pressed="false">Chat</button></div>${taskBoard ? "" : NOTIFY_BELL}
 </nav>
 <section class="workspace-intro" id="workspace-intro" aria-label="Workspace brief"><div id="workspace-brief"></div></section>
 <div class="delivery-project-nav-row" id="delivery-nav" hidden><div id="delivery-tabs"></div><button type="button" id="workspace-services" hidden>Services</button></div>
@@ -2682,6 +2683,7 @@ window.addEventListener("popstate", () => {
 ${PROJECT_CHAT_CLIENT}
 ${DELIVERY_BOARD_CLIENT}
 ${DELIVERY_SIDEBAR_CLIENT}
+${NOTIFY_CLIENT}
 const oldLibrary = { "#project-documents": "docs", "#project-decisions": "decisions" }[location.hash];
 if (VIEW === "project" && oldLibrary) {
   VIEW = oldLibrary;

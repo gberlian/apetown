@@ -405,8 +405,21 @@ export function listProjectChats(root: string, ray: string) {
     if (!chat) return [];
     const last = getTurns(dir).at(-1);
     return [{ id, title: chat.title, card: chat.card, projectId: chat.projectId, busy: busy(last),
-      running: !!last?.pid && busy(last), createdAt: chat.createdAt, updatedAt: last?.at ?? chat.createdAt }];
+      running: !!last?.pid && busy(last), createdAt: chat.createdAt, updatedAt: last?.at ?? chat.createdAt,
+      ...turnNotice(dir, last) }];
   }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+/** Owner 7 Dec (browser notifications): the newest finished turn and its reply's first line, and the failed count of
+ * the checks run after a turn, so an open board can tell when a turn ended or its checks failed. */
+export function turnNotice(dir: string, last: Turn | undefined) {
+  const out: { ended?: { turn: string; at: string; line: string }; checks?: { turn: string; failed: number } } = {};
+  if (last && !busy(last)) {
+    const text = String(last.answer ?? last.error ?? "");
+    out.ended = { turn: last.id, at: last.endedAt ?? last.at, line: text.split(/\r?\n/).map(line => line.trim()).find(Boolean)?.replace(/^[#>*+-]+\s*/, "").replace(/\*\*|`/g, "").slice(0, 160) ?? "" };
+  }
+  const state = read<{ checked?: string; results?: { pass: boolean }[] }>(path.join(dir, "turn-checks.json"));
+  if (state?.checked && state.results?.length) out.checks = { turn: state.checked, failed: state.results.filter(r => !r.pass).length };
+  return out;
 }
 
 function readEvents(dir: string, id: string): ChatEvent[] {

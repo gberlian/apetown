@@ -12,6 +12,7 @@ import { CheckService, handleChecksApi } from './checks.ts';
 import { handleProjects } from './projects-api.ts';
 import { loadConfig } from './config.ts';
 import { notificationScript } from './decision-notifications.ts';
+import { BOARD_ICON, BOARD_SW, boardManifest } from './turn-notify-client.ts';
 import { settings, loopback, installDir, home } from './config.ts';
 import { noteRequest, requestStats, resetRequestStats } from './request-stats.ts';
 import { answerByRevision, clearAnswers, keepAnswer, keptAnswer } from './conditional.ts';
@@ -109,6 +110,9 @@ const server=createServer(async(req,res)=>{
     else if(p==='/board/sharing'||p==='/api/companies'||p.startsWith('/api/companies/')){
       const q=await request(req);r=ownerRequest(q,req.socket.remoteAddress)?await companies.owner(q):new Response('forbidden',{status:403});
     } else if(p==='/board/notifications.js') r=new Response(notificationScript(config.features?.lightweightNotifications),{headers:{'content-type':'text/javascript'}});
+    else if(p==='/board/sw.js') r=new Response(BOARD_SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
+    else if(p==='/board/manifest.webmanifest') r=new Response(boardManifest(u.searchParams.get('ray')||''),{headers:{'content-type':'application/manifest+json'}});
+    else if(p==='/board/icon.svg') r=new Response(BOARD_ICON,{headers:{'content-type':'image/svg+xml','cache-control':'max-age=86400'}});
     else if(p==='/api/checks/run') {
       if(req.headers.origin!==selfOrigin)r=Response.json({error:'Forbidden'},{status:403});
       else r=(await handleChecksApi(await request(req),u,checks))!;
