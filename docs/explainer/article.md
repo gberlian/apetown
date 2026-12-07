@@ -22,7 +22,7 @@ Checks are written by the board on request, edited by hand, or saved by the agen
 
 Nothing starts a turn except your message. There are no timers and no automatic retries: a check that still fails after a turn is information for you, not a reason to spend another turn. Within a turn the agent can take up to 100 steps by default, run the checks itself and fix what fails.
 
-While it works, each tool call appears as it runs. Here the agent is running the whole test suite, one second in. If it takes 15 steps without changing a file, the board adds one line asking it to report what it found. **Stop** cancels the model call and every running command, records what ran, and still merges what the agent had already done.
+While it works, each tool call appears as it runs. Here the agent is running the whole test suite, two seconds in. If it takes 15 steps without changing a file, the board adds one line asking it to report what it found. **Stop** cancels the model call and every running command, records what ran, and still merges what the agent had already done.
 
 Each turn also opens with the commits other people made since the agent's last turn. If someone else changed the project, the agent sees the list before it reads your message, and its instructions tell it to update the requirements and the summary page when those commits matter.
 
@@ -36,7 +36,7 @@ The agent works in its own checkout, on its own branch. When a turn ends, the bo
 
 Each chat keeps one Markdown file. Every request is the fixed instructions, the tools, and one message holding that file followed by your new message. Earlier turns are not replayed one by one; they are folded into the file, the oldest to one line each, the newest in full. The agent keeps its own notes in a Working memory section, which it rewrites with a tool.
 
-The Context window shows the whole request in three tabs: Context, Instructions and Tools, each with its size in tokens. Here that is 8.8k for the file, 2k for the instructions and 3.7k for the tools. The file can be edited by hand, and the last request is kept exactly as it was sent. The full raw history stays outside the file, and the agent can search it, so a question like "what did I say about checks last week" gets answered with quotes instead of a paraphrase.
+The Context window shows the whole request in three tabs: Context, Instructions and Tools, each with its size in tokens; a JSON switch shows every tool schema exactly as sent. Here that is 9k for the file, 2k for the instructions and 3.7k for the tools. The file can be edited by hand, and the last request is kept exactly as it was sent. The full raw history stays outside the file, and the agent can search it, so a question like "what did I say about checks last week" gets answered with quotes instead of a paraphrase.
 
 ## The summary page reports live state
 

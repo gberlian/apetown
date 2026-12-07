@@ -2,7 +2,7 @@
 
 **Summary.** Apetown is a local board where each project has one repository and one agent. You write what the project must do as short requirements; each requirement gets a one-line bash check. The agent works only when you send it a message. When its turn ends, the board merges the agent's branch into the project's main branch and runs every check again, so each card shows Failing or Passing against the code that is actually there. Everything the model receives is one editable Markdown file, which you can open and read. The screenshots below come from a running board, with project jsx-ai, the library Apetown uses to talk to models.
 
-A 111-second walkthrough of the same screens: [apetown-explainer.mp4](apetown-explainer.mp4).
+A 116-second walkthrough of the same screens: [apetown-explainer.mp4](apetown-explainer.mp4).
 
 ## The project page
 
@@ -30,23 +30,27 @@ Requirements live in three columns. **Inbox** holds requirements that have no ch
 
 ### 6. The chat
 
-The right side is the conversation with the project's one agent. Each message you send starts one turn. Above the message, a quiet line reports the commits other people made to the project since the agent's last turn; the agent receives the same list at the start of its turn and updates the requirements and the summary page when they changed something meaningful. Under the message, the turn shows how many tools it called, how long it took and its reply. Here the agent ran the test suite once and reported 217 passing tests.
+The right side is the conversation with the project's one agent. Each message you send starts one turn. Under your message, the turn shows how many tools it called, how long it took and its reply. Here the agent ran the test suite once and reported 217 passing tests. The chat itself is the record of what the agent did: each finished turn carries its own duration and cost, so nothing above the message box repeats them.
 
-### 7. Agent state and Context
+### 7. Context
 
-The thin line above the message box says what the agent is doing (idle, or working on turn N), when its last turn ran and how long it took. **Context** on the right opens everything the model will receive on the next turn, with its size in tokens.
+**Context** above the message box opens everything the model will receive on the next turn, with its size in tokens.
 
 ### 8. Notifications
 
 The bell asks the browser once for permission, then switches notifications on and off. When a turn ends or its checks fail while the tab is hidden or another chat is on screen, a notification names the project and shows the reply's first line or the number of failed checks. Clicking it opens that chat at that turn.
 
+### 9. The model
+
+The select under the message box picks the model for this chat. It starts on the workspace's model; a different pick stays with the chat.
+
 ## A turn while it runs
 
-![A turn in progress with five numbered callouts](annotated/02-turn-running.png)
+![A turn in progress with four numbered callouts](annotated/02-turn-running.png)
 
 ### 1. Commits by others
 
-A turn opens with the commits that reached the project's main branch since the agent's last turn, at most 30, leaving out the agent's own merges. The chat shows them as one line that expands on click.
+A turn opens with the commits that reached the project's main branch since the agent's last turn, at most 30, leaving out the agent's own merges. The chat shows them as one quiet line above your message that expands on click. The agent updates the requirements and the summary page when those commits changed something meaningful.
 
 ### 2. Only your message starts a turn
 
@@ -54,15 +58,11 @@ The board never starts a turn by itself: no timers, no automatic retries after a
 
 ### 3. Live tool progress
 
-Each tool call appears while it runs, with what it is doing and for how long. Here the agent is running the whole test suite, one second in. If the agent takes many steps without changing a file (15 by default), the board adds one line asking it to reply with what it found.
+Each tool call appears while it runs, with what it is doing and for how long. The turn reads Working… until it replies. Here the agent is running the whole test suite, two seconds in. If the agent takes many steps without changing a file (15 by default), the board adds one line asking it to reply with what it found.
 
-### 4. Working on turn 12
+### 4. Stop
 
-While a turn runs, the state line says so in a different colour, with the turn number.
-
-### 5. Stop
-
-**Stop** ends a running turn. The model call and every running command are cancelled, the turn is recorded as stopped by you with the steps that ran, and the end-of-turn merge still happens, so nothing the agent already did is lost. A turn that does not stop within 15 seconds has its whole process tree ended.
+While a turn runs, **Stop** appears above the message box; it is the only thing there besides Context. It ends a running turn. The model call and every running command are cancelled, the turn is recorded as stopped by you with the steps that ran, and the end-of-turn merge still happens, so nothing the agent already did is lost. A turn that does not stop within 15 seconds has its whole process tree ended.
 
 ## The Context window
 
@@ -70,7 +70,7 @@ While a turn runs, the state line says so in a different colour, with the turn n
 
 ### 1. The size of the next request
 
-The header names the model and counts the three parts of the request: the context file, the instructions and the tools. Here that is 8.8k, 2k and 3.7k tokens, 15k in total.
+The header names the model and counts the three parts of the request: the context file, the instructions and the tools. Here that is 9k, 2k and 3.7k tokens, 15k in total.
 
 ### 2. Three tabs
 
@@ -114,7 +114,11 @@ The Tools tab lists each tool with the description the model reads.
 
 ### 2. JSON
 
-The switch shows each tool's raw parameter schema.
+The switch replaces the list with every tool schema as raw JSON, exactly as it goes to the model.
+
+![The Tools tab with the JSON switch on](annotated/05b-tools-json.png)
+
+With JSON on (1), each tool appears with its name, its description and its input schema (2), including the description of every parameter.
 
 ### 3. merge
 
