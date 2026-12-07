@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 const require = createRequire(import.meta.url);
-const VERSION = 1;
+const VERSION = 2;
 /** Output stored per event in the index; text mode reads the raw files and sees everything the logs hold. */
 const INDEX_OUTPUT = 4000;
 export const MAX_RESULT_CHARS = 20_000;
@@ -97,33 +97,42 @@ function open(file: string, readonly = false): any {
 }
 
 const SCHEMA = `
-  PRAGMA journal_mode=WAL;
-  CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS indexed (chat TEXT NOT NULL, turn_id TEXT NOT NULL, turn INTEGER NOT NULL, sig TEXT NOT NULL, PRIMARY KEY (chat, turn_id));
+  CREATE TABLE IF NOT EXISTS sources (file TEXT PRIMARY KEY, sig TEXT NOT NULL, offset INTEGER NOT NULL, turns INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS events (
     chat TEXT NOT NULL, project TEXT, turn INTEGER NOT NULL, turn_id TEXT NOT NULL, step INTEGER, at TEXT NOT NULL,
-    kind TEXT NOT NULL, tool TEXT, input TEXT, output TEXT, exit INTEGER, ms INTEGER
+    kind TEXT NOT NULL, tool TEXT, input TEXT, output TEXT, exit INTEGER, ms INTEGER, source TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS events_turn ON events(chat, turn_id);
   CREATE INDEX IF NOT EXISTS events_at ON events(at);
+  CREATE INDEX IF NOT EXISTS events_source ON events(source);
 `;
+/** Messages and replies keep their whole text; tool output is cut (the raw logs keep it). */
+const clip = (kind: string, v: string | null, tool = INDEX_OUTPUT) => {
+  if (v == null) return null;
+  const max = kind === "owner" || kind === "board" || kind === "reply" ? 20_000 : tool;
+  return v.length > max ? v.slice(0, max) + "…(truncated)" : v;
+};
 
-/** Brings the index up to date with the raw logs: only turns whose files changed are read again. */
-export function updateHistoryIndex(workspace: string): { turns: number; reindexed: number } {
+/** Brings the index up to date with the raw logs: only turns (and older logs) whose files changed are read again. */
+export function updateHistoryIndex(workspace: string): { turns: number; reindexed: number; older: number } {
   const file = historyIndexPath(workspace);
-  if (!existsSync(path.dirname(file))) return { turns: 0, reindexed: 0 };
+  if (!existsSync(path.dirname(file))) return { turns: 0, reindexed: 0, older: 0 };
   const db = open(file);
   try {
-    db.exec(SCHEMA);
+    db.exec("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);");
     const version = db.query("SELECT value FROM meta WHERE key='version'").get()?.value;
     if (version !== String(VERSION)) {
-      db.exec("DELETE FROM events; DELETE FROM indexed;");
+      db.exec("DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS indexed; DROP TABLE IF EXISTS sources;");
       db.query("INSERT OR REPLACE INTO meta VALUES ('version', ?)").run(String(VERSION));
     }
+    db.exec(SCHEMA);
     const known = new Map<string, { turn: number; sig: string }>();
     for (const r of db.query("SELECT chat, turn_id, turn, sig FROM indexed").all() as any[]) known.set(r.chat + "/" + r.turn_id, r);
     const del = db.query("DELETE FROM events WHERE chat=? AND turn_id=?");
-    const ins = db.query("INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?)");
+    const ins = db.query("INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+    const put = (e: HistoryEvent, source: string, toolMax?: number) => ins.run(e.chat, e.project, e.turn, e.turn_id, e.step, e.at, e.kind, e.tool,
+      clip(e.kind, e.input, toolMax), clip(e.kind, e.output, toolMax), e.exit, e.ms, source);
     const mark = db.query("INSERT OR REPLACE INTO indexed VALUES (?,?,?,?)");
     const seen = new Set<string>();
     let turns = 0, reindexed = 0;
@@ -140,9 +149,7 @@ export function updateHistoryIndex(workspace: string): { turns: number; reindexe
         reindexed++;
         db.transaction(() => {
           del.run(chat.id, id);
-          for (const e of turnEvents(chat, n, turn))
-            ins.run(e.chat, e.project, e.turn, e.turn_id, e.step, e.at, e.kind, e.tool, e.input?.slice(0, INDEX_OUTPUT) ?? null,
-              e.output == null ? null : e.output.length > INDEX_OUTPUT ? e.output.slice(0, INDEX_OUTPUT) + "…(truncated)" : e.output, e.exit, e.ms);
+          for (const e of turnEvents(chat, n, turn)) put(e, "chat");
           mark.run(chat.id, id, n, sig);
         })();
       }
@@ -152,8 +159,139 @@ export function updateHistoryIndex(workspace: string): { turns: number; reindexe
       db.query("DELETE FROM events WHERE chat=? AND turn_id=?").run(chat, id);
       db.query("DELETE FROM indexed WHERE chat=? AND turn_id=?").run(chat, id);
     }
-    return { turns, reindexed };
+    const older = indexOlderHistory(db, workspace, put);
+    return { turns, reindexed, older };
   } finally { db.close(); }
+}
+
+// ---------- the history from before per-project chats ----------
+// Two raw sources the context files only summarised under "Earlier": the workspace's one-agent conversation
+// (.board/harness/turns.jsonl, 1-6 Dec) and the Claude Code session transcripts the board listed for the workspace
+// (each indexed by offset in .board/chat-history/<sha256 of the transcript path>.sqlite, no text kept there).
+// The backups under .board/harness/backup* and context-backup hold context files (summaries) and checkout
+// settings, not raw messages, so they are not indexed.
+
+export const WORKSPACE_CHAT = "workspace";
+const SESSION_PREFIX = "session:";
+/** Claude Code's folder name for a working directory: every character that is not a letter or digit becomes '-'. */
+export const claudeProjectSlug = (dir: string) => path.resolve(dir).replace(/[^A-Za-z0-9]/g, "-");
+const claudeProjects = () => process.env.CLAUDE_PROJECTS_DIR ?? path.join(process.env.USERPROFILE || process.env.HOME || "", ".claude", "projects");
+
+/** The transcripts behind .board/chat-history: those in the workspace's Claude project folder whose path hashes to an index there. */
+export function workspaceTranscripts(workspace: string): string[] {
+  const hist = path.join(workspace, ".board", "chat-history");
+  if (!existsSync(hist)) return [];
+  const indexed = new Set(readdirSync(hist).filter(f => f.endsWith(".sqlite")).map(f => f.slice(0, -7)));
+  const dir = path.join(claudeProjects(), claudeProjectSlug(workspace));
+  if (!indexed.size || !existsSync(dir)) return [];
+  const { createHash } = require("node:crypto");
+  return readdirSync(dir).filter(f => f.endsWith(".jsonl")).map(f => path.join(dir, f))
+    .filter(f => indexed.has(createHash("sha256").update(path.resolve(f)).digest("hex")));
+}
+
+/** The owner's words in an old workspace turn ("## From the owner" sections) and the board's (everything else). */
+export function splitOldMessage(message: string): { owner: string; board: string } {
+  const owner: string[] = [], board: string[] = [];
+  const parts = message.split(/^(?=## )/m);
+  for (const part of parts) {
+    const m = /^## From the owner[^\n]*\n?([\s\S]*)$/.exec(part);
+    if (m) { if (m[1]!.trim()) owner.push(m[1]!.trim()); }
+    else if (part.trim()) board.push(part.trim());
+  }
+  return { owner: owner.join("\n\n"), board: board.join("\n\n") };
+}
+
+type Put = (e: HistoryEvent, source: string, toolMax?: number) => void;
+function indexOlderHistory(db: any, workspace: string, put: Put): number {
+  const get = db.query("SELECT sig, offset, turns FROM sources WHERE file=?");
+  const set = db.query("INSERT OR REPLACE INTO sources VALUES (?,?,?,?)");
+  const drop = db.query("DELETE FROM events WHERE chat=?");
+  let changed = 0;
+  // 1. The one-agent workspace conversation: small, rewritten rarely; read whole when it changes.
+  const old = path.join(workspace, ".board", "harness", "turns.jsonl");
+  if (existsSync(old)) {
+    const sig = mtime(old);
+    if (get.get(old)?.sig !== sig) {
+      changed++;
+      db.transaction(() => {
+        drop.run(WORKSPACE_CHAT);
+        let n = 0;
+        for (const line of readFileSync(old, "utf8").split(/\r?\n/)) {
+          let t: any; try { t = JSON.parse(line); } catch { continue; }
+          if (!t?.at) continue;
+          n++;
+          const base = { chat: WORKSPACE_CHAT, project: null, turn: n, turn_id: "workspace-" + n, step: null, tool: null, input: null, output: null, exit: null, ms: null };
+          const { owner, board } = splitOldMessage(String(t.message ?? ""));
+          if (owner) put({ ...base, kind: "owner", at: t.at, input: owner }, "workspace");
+          if (board) put({ ...base, kind: "board", at: t.at, input: board }, "workspace");
+          for (const step of t.steps ?? []) for (const tool of step.tools ?? [])
+            put({ ...base, kind: "tool_end", at: t.at, step: num(step.index), tool: String(tool.name ?? ""), input: text(tool.args ?? tool.input), output: text(tool.output ?? tool.result), exit: tool.error ? 1 : null, ms: num(tool.ms) }, "workspace");
+          const end = t.ms ? new Date(Date.parse(t.at) + t.ms).toISOString() : t.at;
+          if (String(t.answer ?? "").trim()) put({ ...base, kind: "reply", at: end, output: String(t.answer) }, "workspace");
+          if (t.error || t.stoppedBy) put({ ...base, kind: "stop", at: end, input: t.stoppedBy ? "stopped by " + t.stoppedBy : null, output: String(t.error ?? "") }, "workspace");
+        }
+        set.run(old, sig, 0, n);
+      })();
+    }
+  }
+  // 2. Claude Code transcripts: append-only and large, so read from the last indexed offset.
+  for (const file of workspaceTranscripts(workspace)) {
+    const sig = mtime(file), size = statSync(file).size, prev = get.get(file);
+    if (prev?.sig === sig) continue;
+    const chat = SESSION_PREFIX + path.basename(file, ".jsonl");
+    const resume = prev && prev.offset <= size ? prev : null;
+    changed++;
+    db.transaction(() => {
+      if (!resume) drop.run(chat);
+      const { offset, turns } = indexTranscript(file, resume?.offset ?? 0, resume?.turns ?? 0, chat, put);
+      set.run(file, sig, offset, turns);
+    })();
+  }
+  return changed;
+}
+
+/** Reads a transcript from `from` to its last complete line, with the board's own transcript reader (session-chat.ts). */
+function indexTranscript(file: string, from: number, turnsBefore: number, chat: string, put: Put) {
+  const { applyEvent, newState } = require("../session-chat.ts");
+  const { openSync, readSync, closeSync } = require("node:fs");
+  const st = newState(file);
+  let turn = turnsBefore, offset = from;
+  const flush = (keep: number) => {
+    // Recent turns stay until their tool results arrive; older ones are written out.
+    while (st.turns.length > keep) {
+      const t = st.turns.shift();
+      if (t.role === "system" || (!t.text && !t.tools.length)) continue;
+      if (t.role === "owner") turn++;
+      const at = String(t.at ?? "");
+      const base = { chat, project: null, turn: Math.max(turn, 1), turn_id: chat, step: null, tool: null, input: null, output: null, exit: null, ms: null };
+      if (t.text) put({ ...base, at, kind: t.role === "owner" ? "owner" : t.role === "session" ? "reply" : "board", ...(t.role === "session" ? { output: t.text } : { input: t.text }) }, "session");
+      for (const tool of t.tools)
+        put({ ...base, kind: "tool_end", at: String(tool.startedAt ?? at), tool: tool.name, input: text(tool.input), output: tool.result ?? null,
+          exit: tool.ok == null ? null : typeof tool.exitCode === "number" ? tool.exitCode : tool.ok ? 0 : 1, ms: num(tool.durationMs) }, "session", 1000);
+    }
+  };
+  const fd = openSync(file, "r");
+  try {
+    const CH = 1 << 20;
+    let carry = Buffer.alloc(0);
+    for (;;) {
+      const buf = Buffer.alloc(CH);
+      const got = readSync(fd, buf, 0, CH, offset + carry.length);
+      if (got <= 0) break;
+      const data = carry.length ? Buffer.concat([carry, buf.subarray(0, got)]) : buf.subarray(0, got);
+      const nl = data.lastIndexOf(0x0a);
+      if (nl < 0) { carry = data; continue; }
+      for (const line of data.subarray(0, nl).toString("utf8").split("\n")) {
+        if (!line.trim()) continue;
+        try { applyEvent(st, JSON.parse(line)); } catch {}
+      }
+      offset += nl + 1;
+      carry = Buffer.from(data.subarray(nl + 1));
+      flush(40);
+    }
+  } finally { closeSync(fd); }
+  flush(0);
+  return { offset, turns: turn };
 }
 
 // ---------- the tool ----------
@@ -188,9 +326,13 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
   const max = Math.min(Math.max(Number(a.max_results ?? 20) || 20, 1), 100);
   const around = Math.min(Math.max(Number(a.context ?? 160) || 160, 20), 1000);
   const chats = scopeChats(scope, truthy(a.all_chats));
-  const hits: string[] = [];
+  const hits: { at: string; text: string }[] = [];
   let total = 0;
-  for (const chat of chats) for (const { n, turn } of chatTurns(chat.dir)) for (const e of turnEvents(chat, n, turn)) {
+  const sources: [string, HistoryEvent][] = [];
+  for (const chat of chats) for (const { n, turn } of chatTurns(chat.dir)) for (const e of turnEvents(chat, n, turn)) sources.push([chat.title, e]);
+  for (const e of olderEvents(scope.workspace)) sources.push([olderTitle(e.chat), e]);
+  for (const [title, e] of sources) {
+    const n = e.turn;
     if (kinds.size && !kinds.has(e.kind)) continue;
     if (e.kind === "tool_start" && (!kinds.size || !kinds.has("tool_start"))) continue; // its input is repeated on tool_end
     const fields = [["input", e.input], ["output", e.output]] as const;
@@ -204,18 +346,30 @@ export function historyText(scope: HistoryScope, a: HistorySearchArgs): string {
       total++;
       const from = Math.max(0, m.index - around), to = Math.min(value.length, m.index + m[0].length + around);
       const snippet = (from ? "…" : "") + value.slice(from, to) + (to < value.length ? "…" : "");
-      const head = `[${chat.title} · turn ${n} · ${when(e.at)} · ${WHO[e.kind]}${e.tool ? " " + e.tool : ""}${e.kind === "tool_end" || e.kind === "merge" ? " " + field : ""}${count > 1 ? ` · ${count} matches` : ""}]`;
-      hits.push(head + "\n" + snippet.trim());
+      const head = `[${title} · turn ${n} · ${when(e.at)} · ${WHO[e.kind]}${e.tool ? " " + e.tool : ""}${e.kind === "tool_end" || e.kind === "merge" ? " " + field : ""}${count > 1 ? ` · ${count} matches` : ""}]`;
+      hits.push({ at: e.at, text: head + "\n" + snippet.trim() });
     }
   }
-  const scopeLine = truthy(a.all_chats) ? `all ${chats.length} chats of the workspace` : scope.projectId ? `this project's ${chats.length} chat(s)` : "this chat";
+  const scopeLine = (truthy(a.all_chats) ? `all ${chats.length} chats of the workspace` : scope.projectId ? `this project's ${chats.length} chat(s)` : "this chat") + " and the workspace's older history";
   if (!hits.length) return `No match for /${source}/${sensitive ? "" : "i"} in ${scopeLine}.`;
-  const shown = hits.slice(-max);
+  hits.sort((x, y) => x.at.localeCompare(y.at));
+  const shown = hits.slice(-max).map(h => h.text);
   return cap(`${total} match(es) for /${source}/${sensitive ? "" : "i"} in ${scopeLine}${total > shown.length ? `; the newest ${shown.length} shown` : ""}, oldest first:\n\n` + shown.join("\n\n"));
 }
 
 const READ_ONLY = /^\s*(select|with)\b/i;
 /** SQL mode: one read-only SELECT over the events index, scoped through a temporary view named events. */
+/** The indexed events from before per-project chats (they belong to every chat of the workspace). */
+function olderEvents(workspace: string): HistoryEvent[] {
+  updateHistoryIndex(workspace);
+  const file = historyIndexPath(workspace);
+  if (!existsSync(file)) return [];
+  const db = open(file, true);
+  try { return db.query("SELECT * FROM events WHERE source<>'chat' ORDER BY at").all() as HistoryEvent[]; }
+  finally { db.close(); }
+}
+const olderTitle = (chat: string) => chat === WORKSPACE_CHAT ? "workspace conversation before chats" : chat.startsWith(SESSION_PREFIX) ? "Claude session " + chat.slice(SESSION_PREFIX.length, SESSION_PREFIX.length + 8) : chat;
+
 export function historySql(scope: HistoryScope, a: HistorySearchArgs): string {
   const sql = String(a.sql ?? "").trim().replace(/;\s*$/, "");
   if (!READ_ONLY.test(sql)) throw new Error("Only one SELECT (or WITH … SELECT) query is allowed.");
@@ -228,7 +382,7 @@ export function historySql(scope: HistoryScope, a: HistorySearchArgs): string {
   const db = open(file, true);
   try {
     // The view in the temp schema shadows main.events for unqualified names; scope is a default, not a boundary.
-    db.exec(`CREATE TEMP VIEW events AS SELECT * FROM main.events${all ? "" : ` WHERE chat IN (${chats.map(c => "'" + c.replace(/'/g, "''") + "'").join(",") || "''"})`}`);
+    db.exec(`CREATE TEMP VIEW events AS SELECT * FROM main.events${all ? "" : ` WHERE source<>'chat' OR chat IN (${chats.map(c => "'" + c.replace(/'/g, "''") + "'").join(",") || "''"})`}`);
     db.exec("PRAGMA query_only=ON;");
     let stmt: any;
     try { stmt = db.query(sql); } catch (e) { throw new Error("SQL error: " + (e as Error).message); }
@@ -248,9 +402,9 @@ export function historySearch(scope: HistoryScope, a: HistorySearchArgs): string
 
 export const HISTORY_SEARCH_DESCRIPTION = "Search this chat's full raw history: the owner's exact messages, your replies, every tool call's input and output, checks, merges and stops, kept unchanged on disk (the context file only holds summaries). " +
   "Text mode: pattern is a regular expression (smart case), matched against messages, replies and tool inputs and outputs; each match shows the chat, turn number, time, who said it and the text around it. " +
-  "SQL mode: sql is one read-only SELECT over the table events(chat, project, turn, turn_id, step, at, kind, tool, input, output, exit, ms); kind is owner, board, reply, tool_start, tool_end, check, merge or stop; " +
+  "SQL mode: sql is one read-only SELECT over the table events(chat, project, turn, turn_id, step, at, kind, tool, input, output, exit, ms, source); kind is owner, board, reply, tool_start, tool_end, check, merge or stop, and source is chat, workspace or session; " +
   "owner and board text is in input, a reply's text and a tool's result in output (cut to 4,000 characters), exit 0 or 1, ms the duration. " +
-  "By default only this project's chats; all_chats searches every chat in the workspace. Results are capped at 20,000 characters.";
+  "It also holds the workspace's older history from before per-project chats (chat 'workspace': the one-agent conversation; chat 'session:<id>': Claude Code sessions), with the original times. By default this project's chats plus that older history; all_chats searches every chat in the workspace. Results are capped at 20,000 characters.";
 
 /** One line in the Earlier section of every context file, so the agent knows its summaries are not the whole record. */
 export const HISTORY_NOTE = "The full raw history of this chat (the owner's exact words, every reply, tool input and output) is kept and searchable with history_search; the summaries here are shortened.";

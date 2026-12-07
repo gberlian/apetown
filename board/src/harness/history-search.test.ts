@@ -89,3 +89,43 @@ test("output is capped", () => {
   expect(big.length).toBeLessThanOrEqual(20_200);
   expect(big).toContain("More than 200");
 });
+
+test("older history: the workspace's one-agent conversation and its Claude sessions, with original time and author", () => {
+  const ws = mkdtempSync(path.join(tmpdir(), "history-older-"));
+  const projects = mkdtempSync(path.join(tmpdir(), "claude-projects-"));
+  const prev = process.env.CLAUDE_PROJECTS_DIR;
+  process.env.CLAUDE_PROJECTS_DIR = projects;
+  try {
+    mkdirSync(path.join(ws, ".board", "harness", "chats"), { recursive: true });
+    writeFileSync(path.join(ws, ".board", "harness", "turns.jsonl"), [
+      { at: "2026-12-02T03:34:00.000Z", ms: 5000, message: "## Since the last turn\n- a handoff landed\n\n## From the owner\nchecks belong on the board, not in GOALS.md", answer: "Moved them.", steps: [{ index: 0, tools: [{ name: "run", args: "{\"command\":\"ls\"}", ms: 40 }] }] },
+    ].map(r => JSON.stringify(r)).join("\n") + "\n");
+    const { claudeProjectSlug } = require("./history-search.ts");
+    const dir = path.join(projects, claudeProjectSlug(ws));
+    mkdirSync(dir, { recursive: true });
+    const transcript = path.join(dir, "abcdef12-0000.jsonl");
+    writeFileSync(transcript, [
+      { type: "user", timestamp: "2026-12-01T10:00:00.000Z", message: { role: "user", content: "why wont it have the entire script in check instead" } },
+      { type: "assistant", timestamp: "2026-12-01T10:00:05.000Z", message: { content: [{ type: "text", text: "It will now." }, { type: "tool_use", id: "x1", name: "Bash", input: { command: "bun test" } }] } },
+      { type: "user", timestamp: "2026-12-01T10:00:09.000Z", message: { content: [{ type: "tool_result", tool_use_id: "x1", content: "12 pass" }] } },
+    ].map(r => JSON.stringify(r)).join("\n") + "\n");
+    const hist = path.join(ws, ".board", "chat-history");
+    mkdirSync(hist, { recursive: true });
+    writeFileSync(path.join(hist, require("node:crypto").createHash("sha256").update(path.resolve(transcript)).digest("hex") + ".sqlite"), "");
+    const s = { workspace: ws, chatId: "none", projectId: "9" };
+    const owner = historySearch(s, { pattern: "checks belong" });
+    expect(owner).toContain("[workspace conversation before chats · turn 1 · 2026-12-02 03:34 UTC · owner]");
+    expect(owner).not.toContain("handoff landed"); // the board's part of the turn is kind board
+    expect(historySearch(s, { pattern: "entire script" })).toContain("[Claude session abcdef12 · turn 1 · 2026-12-01 10:00 UTC · owner]");
+    const rows = historySearch(s, { sql: "SELECT source, kind, tool, output FROM events ORDER BY at" });
+    for (const r of ['"source":"session","kind":"owner"', '"source":"session","kind":"reply","tool":null,"output":"It will now."', '"kind":"tool_end","tool":"Bash","output":"12 pass"', '"source":"workspace","kind":"board"', '"source":"workspace","kind":"reply"'])
+      expect(rows).toContain(r);
+    // Appending to a transcript reads only the new lines.
+    appendFileSync(transcript, JSON.stringify({ type: "user", timestamp: "2026-12-01T11:00:00.000Z", message: { role: "user", content: "second message" } }) + "\n");
+    expect(historySearch(s, { sql: "SELECT turn, input FROM events WHERE kind='owner' AND source='session' ORDER BY at" })).toContain('{"turn":2,"input":"second message"}');
+    expect(historySearch(s, { sql: "SELECT count(*) n FROM events WHERE source='session' AND kind='owner'" })).toContain('"n":2');
+  } finally {
+    if (prev == null) delete process.env.CLAUDE_PROJECTS_DIR; else process.env.CLAUDE_PROJECTS_DIR = prev;
+    rmSync(ws, { recursive: true, force: true }); rmSync(projects, { recursive: true, force: true });
+  }
+});
