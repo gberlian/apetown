@@ -466,10 +466,11 @@ function linkAskedDecisions(html, turn) {
 // Owner 7 Dec: commits that reached the project outside the board, which this turn opened with: one quiet line before
 // the turn; a click lists them (subject, then author, time and short hash).
 function commitsLine(turn) {
+  // Records saved before 7 Dec evening marked first were a dump of the latest 10 commits, not news: never shown.
   const found = turn.commits, list = found?.commits || [];
-  if (!list.length) return "";
+  if (!list.length || found.first) return "";
   const n = list.length + (found.more || 0);
-  const label = found.first ? "Latest " + list.length + " commits in the project" : n + (n === 1 ? " new commit" : " new commits") + " by others";
+  const label = n + (n === 1 ? " new commit" : " new commits") + " by others";
   const when = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString([], { day:"numeric", month:"short" }) + " " + d.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }); };
   return '<details class="turn-commits"><summary>' + esc(label) + '</summary><ul>' +
     list.map(c => '<li><span>' + esc(c.subject) + '</span><small>' + esc([c.author, when(c.date), c.short].filter(Boolean).join(" · ")) + '</small></li>').join("") +

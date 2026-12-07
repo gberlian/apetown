@@ -8,10 +8,15 @@ import path from "node:path";
 import { gitQueued, type GitResult } from "../git-queue.ts";
 
 export type OutsideCommit = { hash: string; short: string; author: string; date: string; subject: string; files: string[] };
-export type OutsideCommits = { head: string; first: boolean; commits: OutsideCommit[]; more: number; capped?: boolean };
+// `since`: the chat had no pointer yet, so this look covers commits since its last turn by date. `first` only appears in
+// records saved before 7 Dec evening (a dump of the latest 10), which the chat no longer shows.
+export type OutsideCommits = { head: string; since?: string; first?: boolean; commits: OutsideCommit[]; more: number; capped?: boolean };
+/** Where the first look starts when the chat has no pointer: its last turn's time, and the refs whose commits are the
+ * agent's own (its checkout's head). No `since` = a chat with no turns: start from the current head, nothing shown. */
+export type FirstLook = { since?: string; exclude?: string[] };
 type Git = (dir: string, args: string[]) => Promise<GitResult>;
 
-export const SHOWN = 30, FIRST = 10, SCAN = 500, OWN_KEPT = 2000;
+export const SHOWN = 30, SCAN = 500, OWN_KEPT = 2000;
 
 const seenFile = (chatDir: string) => path.join(chatDir, "commits-seen.json");
 const ownFile = (chatDir: string) => path.join(chatDir, "own-commits.json");
@@ -35,9 +40,10 @@ export async function recordOwnCommits(chatDir: string, repo: string, from: stri
 
 const FORMAT = "%x1e%H%x1f%h%x1f%an%x1f%aI%x1f%s";
 
-/** Commits on the repository's checked-out branch since the hash the agent last saw (the last 10 the first time),
- * without the agent's own and without merge commits. Nothing is written; markOutsideSeen moves the pointer. */
-export async function outsideCommits(chatDir: string, repo: string, run: Git = gitQueued): Promise<OutsideCommits | null> {
+/** Commits on the repository's checked-out branch since the hash the agent last saw, without the agent's own and
+ * without merge commits. With no pointer yet: commits since the chat's last turn (by date, leaving out what the agent's
+ * checkout already holds), or nothing for a chat with no turns. Nothing is written; markOutsideSeen moves the pointer. */
+export async function outsideCommits(chatDir: string, repo: string, run: Git = gitQueued, look: FirstLook = {}): Promise<OutsideCommits | null> {
   if (!existsSync(repo)) return null;
   const headRun = await run(repo, ["rev-parse", "--verify", "HEAD"]);
   const head = headRun.status ? "" : headRun.stdout.trim();
@@ -45,8 +51,12 @@ export async function outsideCommits(chatDir: string, repo: string, run: Git = g
   const seen = readJson<{ head?: string }>(seenFile(chatDir))?.head;
   const own = new Set(readJson<string[]>(ownFile(chatDir)) ?? []);
   const log = (range: string[]) => run(repo, ["log", "--no-merges", "--no-color", "--format=" + FORMAT, "--name-only", "-n", String(SCAN), ...range]);
-  let first = !seen, r = seen ? await log([seen + ".." + head]) : undefined;
-  if (!r || r.status) { first = true; r = await log([head]); } // never seen, or the old hash is gone (history rewritten)
+  let since: string | undefined, r = seen ? await log([seen + ".." + head]) : undefined;
+  if (!r || r.status) { // never seen, or the old hash is gone (history rewritten)
+    if (!look.since) return { head, commits: [], more: 0 };
+    since = look.since;
+    r = await log(["--since=" + since, head, ...(look.exclude ?? []).filter(Boolean).map(ref => "^" + ref)]);
+  }
   if (r.status) return null;
   const blocks = r.stdout.split("\x1e").filter(s => s.trim());
   const all = blocks.map(block => {
@@ -54,8 +64,7 @@ export async function outsideCommits(chatDir: string, repo: string, run: Git = g
     const [hash = "", short = "", author = "", date = "", subject = ""] = line.split("\x1f");
     return { hash, short, author, date, subject, files: rest.map(s => s.trim()).filter(Boolean) };
   }).filter(c => c.hash && !own.has(c.hash));
-  const cap = first ? FIRST : SHOWN;
-  return { head, first, commits: all.slice(0, cap), more: Math.max(0, all.length - cap), capped: blocks.length >= SCAN || undefined };
+  return { head, ...(since ? { since } : {}), commits: all.slice(0, SHOWN), more: Math.max(0, all.length - SHOWN), capped: blocks.length >= SCAN || undefined };
 }
 
 /** After a turn has been shown the commits: the next turn starts from this head. */
@@ -73,9 +82,7 @@ function filesBrief(files: string[]) {
 /** The section a turn's message opens with; empty when nothing new arrived. */
 export function outsideCommitsSection(found: OutsideCommits | null) {
   if (!found || !found.commits.length) return "";
-  const title = found.first
-    ? "## Commits by others since your last turn (first look: the latest " + found.commits.length + " on main)"
-    : "## Commits by others since your last turn";
+  const title = "## Commits by others since your last turn";
   return [title,
     ...found.commits.map(c => "- " + c.short + " " + c.author + " " + day(c.date) + " " + c.subject.slice(0, 200) + filesBrief(c.files)),
     ...(found.more ? ["- and " + found.more + (found.capped ? " or more" : "") + " more"] : []),
@@ -83,4 +90,4 @@ export function outsideCommitsSection(found: OutsideCommits | null) {
 }
 
 /** Owner 7 Dec: what the agent does with them. */
-export const OUTSIDE_COMMITS_LINE = "When your message opens with commits by others, look at what they change (git show <hash> --stat, or the diff when it matters). If they change what the project does, add or update requirements with board_requirement_add or check_save so the board describes what the repository now does, and update the summary page .apetown/index.html if what it reports changed. Do it briefly and only for meaningful changes: no cards for typo fixes, formatting or version bumps. Then go on with the owner's message.";
+export const OUTSIDE_COMMITS_LINE = "When your message opens with commits by others, first run git show <hash> --stat on each of them (the diff when it matters) to see what they change. If they change what the project does, add or update requirements with board_requirement_add or check_save so the board describes what the repository now does, and update the summary page .apetown/index.html if what it reports changed; no cards for typo fixes, formatting or version bumps. Your reply then opens with one short line about them that names what you did, e.g. \"3 commits by others: added the requirement 'Login works', summary page updated\" or \"3 commits by others: nothing on the board needed to change\". Then go on with the owner's message.";

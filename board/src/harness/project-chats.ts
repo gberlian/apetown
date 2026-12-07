@@ -669,7 +669,7 @@ async function turnOutsideCommits(root: string, ray: string, id: string, dir: st
     const chat = getProjectChat(root, ray, id);
     const repo = chat.projectId && projectAgentRepository(root, ray, chat.projectId);
     if (!repo) return null;
-    const found = await outsideCommits(dir, repo);
+    const found = await outsideCommits(dir, repo, undefined, firstLook(root, ray, id, dir, repo, turnId));
     if (!found) return null;
     if (found.commits.length) save(turnCommitsFile(dir, turnId), found);
     markOutsideSeen(dir, found.head);
@@ -681,7 +681,18 @@ async function turnOutsideCommits(root: string, ray: string, id: string, dir: st
 export async function previewOutsideCommits(root: string, ray: string, id: string) {
   const chat = getProjectChat(root, ray, id);
   const repo = chat.projectId && projectAgentRepository(root, ray, chat.projectId);
-  return outsideCommitsSection(repo ? await outsideCommits(directory(root, ray, id), repo) : null);
+  const dir = directory(root, ray, id);
+  return outsideCommitsSection(repo ? await outsideCommits(dir, repo, undefined, firstLook(root, ray, id, dir, repo)) : null);
+}
+
+/** Owner 7 Dec: a chat with no pointer yet looks back to the end of its last turn (not at the latest 10 commits), leaving
+ * out what its own checkout holds (the agent's merged work); a chat with no earlier turn starts from the current head. */
+function firstLook(root: string, ray: string, id: string, dir: string, repo: string, currentTurn?: string) {
+  const last = getTurns(dir).filter(turn => turn.id !== currentTurn).at(-1);
+  if (!last) return {};
+  const checkout = checkoutPath(root, ray, id);
+  const own = !samePath(repo, checkout) && existsSync(path.join(checkout, ".git")) ? headFromFiles(checkout) : null;
+  return { since: last.endedAt ?? last.at, exclude: own ? [own] : [] };
 }
 
 /** The steps a turn ran, in plain words (a tool's description, else its name), for a stopped turn's record. */
