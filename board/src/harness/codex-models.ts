@@ -50,8 +50,8 @@ function readCatalog(): Promise<Model[]> {
   });
 }
 
-export async function codexModels(): Promise<Model[]> {
-  if (cached && cached.until > Date.now()) return cached.models;
+export async function codexModels(refresh = false): Promise<Model[]> {
+  if (!refresh && cached && cached.until > Date.now()) return cached.models;
   if (!loading) loading = readCatalog().then(models => {
     cached = { models, until: Date.now() + (models.length ? 300_000 : 30_000) };
     return models;

@@ -42,7 +42,7 @@ export async function handleProjectChats(req: Request, root: string, names: stri
     if (section && (section !== "model" || !id || turnId)) throw new ChatError("Not found.", 404);
     if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
     const model = input.model ?? "default";
-    if (model !== "default" && !(await projectModelOptions(cfg.provider, cfg.model)).some(option => option.id === model)) {
+    if (model !== "default" && !(await projectModelOptions(cfg.provider, cfg.model, root, ray)).some(option => option.id === model)) {
       throw new ChatError("Unknown model.", 400);
     }
     if (id) return Response.json(updateProjectChatModel(root, ray, id, model));

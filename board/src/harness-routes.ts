@@ -2,7 +2,7 @@
  * behind a turn. A project without harness.json falls through to the board's note-based chat. */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { modelCatalog } from "./harness/model-catalog.ts";
+import { catalogFile, modelCatalog } from "./harness/model-catalog.ts";
 import { CODEX_DEFAULT, CLAUDE_DEFAULT, readConfig } from "./harness/provider.ts";
 import { hasDeliveryProjects } from "./delivery-projects.ts";
 
@@ -11,9 +11,10 @@ const json = (data: unknown, status = 200) => Response.json(data, { status, head
 export const harnessFile = (root: string, ray: string) => path.join(root, ray, ".board", "harness.json");
 export const isHarnessProject = (root: string, ray: string) => existsSync(harnessFile(root, ray));
 
-/** Every model of the connected providers, grouped by provider (owner 7 Dec; model-catalog.ts). */
-export async function projectModelOptions(provider: string, saved: unknown) {
-  return modelCatalog({ provider: provider === "codex" ? "codex" : "claude" }, saved);
+/** Every model of the connected providers, grouped by provider (owner 7 Dec; model-catalog.ts), read once a day and
+ * kept in the workspace's .board; `refresh` reads the providers now. */
+export async function projectModelOptions(provider: string, saved: unknown, root?: string, ray?: string, refresh = false) {
+  return modelCatalog({ provider: provider === "codex" ? "codex" : "claude" }, saved, undefined, { file: root && ray ? catalogFile(root, ray) : undefined, refresh });
 }
 function turns(root: string, ray: string): any[] {
   try { return readFileSync(path.join(root, ray, ".board", "harness", "turns.jsonl"), "utf8").split(/\r?\n/).flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } }); }
@@ -41,9 +42,11 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
     if (!harness) return req.method === "GET" ? json({ live: null, saved: "default", models: [] }) : json({ error: "This project has no harness" }, 409);
     let cfg: any = {};
     try { cfg = JSON.parse(readFileSync(harnessFile(root, ray), "utf8")); } catch {}
-    const list = await projectModelOptions(cfg.provider === "codex" ? "codex" : "claude", cfg.model);
-    if (req.method === "POST") {
-      const choice = (await req.json().catch(() => null))?.model;
+    const body = req.method === "POST" ? await req.json().catch(() => null) : null;
+    // Settings > Refresh models: { refresh: true } reads the providers' lists now instead of waiting a day.
+    const list = await projectModelOptions(cfg.provider === "codex" ? "codex" : "claude", cfg.model, root, ray, body?.refresh === true);
+    if (req.method === "POST" && body?.refresh !== true) {
+      const choice = body?.model;
       if (choice !== "default" && !list.some(x => x.id === choice)) return json({ error: "Unknown model" }, 400);
       if (choice === "default") delete cfg.model; else cfg.model = choice;
       try { writeFileSync(harnessFile(root, ray), JSON.stringify(cfg, null, 2) + "\n"); } catch { return json({ error: "could not save" }, 500); }
