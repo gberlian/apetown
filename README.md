@@ -6,7 +6,7 @@
 
 **A local project board for working with Claude or Codex.**
 
-Add a task in your own words. Apetown writes and runs a validation. Agents can watch that project, receive its failing checks in their chats, and work on the results according to the roles you give them.
+Add a task in your own words. Apetown writes and runs a validation. Each project has one repository and one agent: you talk to the agent in its chat, and after every turn the board runs the project's checks again.
 
 ## How it works
 
@@ -15,21 +15,24 @@ flowchart LR
     Owner[You] --> Inbox[Project inbox]
     Inbox --> Check[Board writes and runs validation]
     Check -->|Missing or incorrect| Failing[Failing]
-    Failing --> Developer[Developer chat]
-    Failing --> Reviewer[Reviewer chat]
-    Developer -->|Rerun the saved check| Check
+    Owner -->|Message| Agent[Project agent]
+    Agent -->|Turn ends: branch merged, checks run| Check
     Check -->|Evidence passes| Passing[Passing]
 ```
 
 A **workspace** is the local folder you open on the board. Its vision, purpose, and settings apply across its projects. Select a project beneath the workspace description to see its objective, preview, and requirements. Open a requirement to read its last check output, inspect the validation script, or run the check again.
 
-Click the workspace or project text to edit it in place. New projects get a Git repository and, when the workspace has an AI account, an attached agent. The sidebar follows the selected project. **Code** shows the project's commits and opens their diffs. **Documents** shows excerpts and opens the full document when clicked. You can add decisions and skills directly from their tabs. The workspace header opens **Services** with status and logs.
+Click the workspace or project text to edit it in place. Every project gets its own Git repository and, when the workspace has an AI account, its own agent. The sidebar follows the selected project. **Code** shows the project's commits and opens their diffs. **Documents** shows excerpts and opens the full document when clicked. You can add decisions and skills directly from their tabs. The workspace header opens **Services** with status and logs.
 
-The project preview identifies its source. A live service can supply the preview for an app. A document can render from a published Markdown path in the repository, so changes to that file show up after delivery. The agent works in its own checkout. A passing task can update the project's main branch when its verified commit is a fast-forward.
+The project preview identifies its source. A live service can supply the preview for an app. A document can render from a published Markdown path in the repository, so changes to that file show up after delivery. The agent works in its own checkout, on its own branch, and merges that branch itself: at the end of every turn the board commits the work, rebases it onto the main branch and fast-forwards main, so the change shows up in your folder at once. If your own uncommitted edits touch the same files, or main cannot fast-forward, it says so in one line and tries again after the next turn.
 
-An **agent** is an independent chat in the sidebar. At creation you can set a role, custom system prompt, opening message, model, and which projects, documents, and skills load into its context. Enable reactions to have it receive task failures for its selected projects and updates to its selected documents. Multiple agents can watch the same project. Each receives its own event.
+An **agent** is the project's chat in the sidebar, one per project. At creation you can set a role, custom system prompt, opening message, model, and which documents and skills load into its context. That context is one Markdown file per chat: open it from the chat to read or edit it, and the agent receives it as a single message at the start of each turn.
 
-A **task** starts in Inbox. A missing deliverable moves to Failing once the board has a runnable validation and evidence of what failed. When the project has a repository, the board commits the requirement as Markdown under `.apetown/requirements/` and sends that commit and the failure to the agents watching it. They can use `git show` to read the change and open the saved validator before working. If the board needs more detail to write a check, it shows the problem in Inbox. Passing identifies the commit where the check succeeded.
+The agent works only when you send it a message; the board never starts a turn by itself. When a turn ends, the board runs every check of the project and shows the results on each card and in the project's last-turn line. A failing check is there for you to read, not a reason to spend another turn.
+
+**Skills** add abilities to an agent and are switched on per project from the Skills tab. Handing long research or side jobs to ChatGPT is one such skill: install it when you want it. The board itself never hands work off.
+
+A **task** starts in Inbox. A missing deliverable moves to Failing once the board has a runnable validation and evidence of what failed. When the project has a repository, the board commits the requirement as Markdown under `.apetown/requirements/` and the agent can use `git show` to read that change and open the saved validator before working. If the board needs more detail to write a check, it shows the problem in Inbox. Passing identifies the commit where the check succeeded.
 
 ## Quick start
 
@@ -63,10 +66,10 @@ Open a new terminal for the `apetown` command. `arpe` is also available as an al
 1. Open the [local board](http://localhost:5195/board) or run `apetown board`.
 2. Choose **New workspace**, select Claude or Codex, and set the reply language.
 3. Select **+** next to the projects to create one. Add tasks as short text in its Inbox.
-4. Open **Chat** for the project's attached agent. It receives failing checks automatically and you can also send it a message.
+4. Open **Chat** for the project's agent and send it a message. When its turn ends, its branch is merged and the project's checks run again.
 5. Open a card to read its validator and the last output. Open the corresponding chat if you need to see its model steps, tool calls, or branch changes.
 
-Resetting a chat clears its conversation. Its watch choices, project cards, and saved evidence stay available.
+Resetting a chat clears its conversation. Its context file, project cards, and saved evidence stay available.
 
 For a project chat, open **Agent options → Use Lean harness** to try shorter
 instructions and a shell-focused tool set. Lean agents can save working notes
