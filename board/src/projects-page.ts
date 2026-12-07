@@ -200,7 +200,11 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .turn .tool.bad { color:var(--fail, #e5484d); } .turn .res { display:none; }
 .turn .tool-activity { margin:4px 0 6px; font-size:calc(12px * var(--font-scale)); color:var(--mute); min-width:0; }
 .turn .tool-activity .bad { color:var(--fail, #e5484d); }
-.turn .ttail { margin:4px 0 0; padding:4px 6px; font-size:.85em; line-height:1.35; color:var(--dim); white-space:pre-wrap; overflow-wrap:anywhere; max-height:6.2em; overflow:hidden; border-left:1px solid var(--rule); background:transparent; }
+.turn .trun { margin:6px 0 0; }
+.turn .trun pre { margin:0; padding:6px 8px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.4; border:1px solid var(--rule); border-radius:6px; background:var(--ink); color:var(--soft); max-height:12.5em; overflow:auto; overscroll-behavior:contain; }
+.turn .trun .tout { max-height:7.2em; color:var(--dim); }
+.turn .trun .tout-label { margin:6px 0 2px; color:var(--mute); }
+.chat .jump-latest { align-self:center; position:relative; z-index:2; margin:-34px 0 8px; background:var(--row); }
 .turn .tsteps { max-height:140px; margin-top:3px; border-left:1px solid var(--rule); padding-left:5px; }
 .turn .tstep > .mute { display:block; padding:3px 6px; }
 .turn .trow { display:flex; align-items:baseline; width:100%; gap:8px; padding:4px 6px; white-space:nowrap; text-align:left; border:1px solid transparent; background:transparent; }
@@ -1773,12 +1777,16 @@ function plainTime(iso) { if (!iso) return "unknown"; const d = new Date(iso); r
 let chatTurns = [];
 const openMessages = new Set();
 function replaceScrollContent(root, html) {
+  // Owner 8 Dec: a pane marked follow (the steps list, a running command's output) keeps to its newest line, like a
+  // terminal, unless the owner scrolled it up; a new one starts at its newest line.
+  const atEnd = pane => pane.scrollHeight - pane.scrollTop - pane.clientHeight < 8;
   const positions = new Map([...root.querySelectorAll("[data-scroll-key]")].map(pane =>
-    [pane.dataset.scrollKey, [pane.scrollTop, pane.scrollLeft]]));
+    [pane.dataset.scrollKey, [pane.scrollTop, pane.scrollLeft, pane.classList.contains("follow") && atEnd(pane)]]));
   root.innerHTML = html;
   for (const pane of root.querySelectorAll("[data-scroll-key]")) {
     const pos = positions.get(pane.dataset.scrollKey);
-    if (pos) { pane.scrollTop = pos[0]; pane.scrollLeft = pos[1]; }
+    if (pane.classList.contains("follow") && (!pos || pos[2])) pane.scrollTop = pane.scrollHeight;
+    else if (pos) { pane.scrollTop = pos[0]; pane.scrollLeft = pos[1]; }
     if (openMessages.has(pane.dataset.scrollKey)) pane.classList.add("open");
   }
 }
@@ -1835,10 +1843,17 @@ function tickRunning() {
   for (const el of document.querySelectorAll("[data-since]")) { const text = runningLabel(el.dataset.since); if (el.textContent !== text) el.textContent = text; }
 }
 setInterval(tickRunning, 1000);
-// The last output lines of the tools still running, under the tool list (owner 7 Dec).
+// Owner 8 Dec: a running tool shows its whole command (heredocs included) in a block, and under it the last lines
+// of its output, labelled, in the same block style; the output block follows its newest line.
 function runningTails(tools) {
-  const running = tools.filter(x => x.ok === null && x.tail);
-  return running.map(x => '<pre class="ttail" aria-live="off">' + (running.length > 1 ? esc(x.name) + String.fromCharCode(10) : "") + esc(x.tail) + '</pre>').join("");
+  const running = tools.filter(x => x.ok === null && (x.tail || typeof x.input?.command === "string"));
+  return running.map(x => {
+    const cmd = typeof x.input?.command === "string" ? x.input.command.trim() : "";
+    const key = esc("run:" + (x.startedAt || x.name));
+    return '<div class="trun">' + (running.length > 1 || !cmd ? '<div class="tout-label">' + esc(x.name) + '</div>' : "") +
+      (cmd ? '<pre class="tcmd" tabindex="0" aria-label="Command" data-scroll-key="' + key + ':cmd">' + esc(cmd) + '</pre>' : "") +
+      (x.tail ? '<div class="tout-label">Output</div><pre class="tout follow" aria-live="off" data-scroll-key="' + key + ':out">' + esc(x.tail) + '</pre>' : "") + '</div>';
+  }).join("");
 }
 function toolActivity(t, registry = chatTools) {
   const steps = (t.steps || [{ tools: t.tools }]).filter(s => s.tools?.length);
@@ -1855,7 +1870,7 @@ function toolActivity(t, registry = chatTools) {
   return '<section class="tool-activity"><div>' +
     n + (n === 1 ? ' tool' : ' tools') + ' · <span class="tool-names">' + esc(namesLabel) + '</span>' +
     (bad ? ' · <span class="bad">' + bad + ' failed</span>' : "") + '</div>' +
-    '<div class="tsteps scroll-pane" tabindex="0" aria-label="Tool activity" data-scroll-key="' + esc(id) + '">' + rows + '</div>' + runningTails(tools) + '</section>';
+    '<div class="tsteps scroll-pane follow" tabindex="0" aria-label="Tool activity" data-scroll-key="' + esc(id) + '">' + rows + '</div>' + runningTails(tools) + '</section>';
 
 }
 // Owner 1 Dec: what a turn changed (cards, decisions, tasks, insights) shows under the answer, not as answer lines.

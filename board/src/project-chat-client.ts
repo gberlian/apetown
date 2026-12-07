@@ -26,6 +26,17 @@ const parallelMeta = document.getElementById("parallel-meta");
 const parallelModel = document.getElementById("parallel-model");
 const parallelModelLabel = document.getElementById("parallel-model-label");
 const contextButton = document.getElementById("parallel-context");
+// Owner 8 Dec: while a turn runs the chat follows its newest step like a terminal. Scrolling up stops following and
+// shows Jump to latest; scrolling back to the bottom (or Jump to latest) follows again.
+let followLog = true, logBusy = false;
+const jumpLatest = Object.assign(document.createElement("button"), { type: "button", className: "quiet jump-latest", textContent: "Jump to latest", hidden: true });
+parallelLog.after(jumpLatest);
+const followLatest = () => { followLog = true; jumpLatest.hidden = true; parallelLog.scrollTop = parallelLog.scrollHeight; };
+jumpLatest.onclick = followLatest;
+parallelLog.addEventListener("scroll", () => {
+  followLog = parallelLog.scrollHeight - parallelLog.scrollTop - parallelLog.clientHeight < 60;
+  jumpLatest.hidden = followLog || !logBusy || parallelLog.hidden;
+}, { passive: true });
 // Owner 7 Dec: Stop ends the running turn: its model call and commands end, the turn is recorded as stopped by the
 // owner, and what it changed is merged as at the end of any turn.
 const stopTurnButton = Object.assign(document.createElement("button"), { type: "button", id: "stop-turn", className: "quiet", textContent: "Stop", hidden: true });
@@ -96,7 +107,7 @@ function setMobilePane(pane) {
 mobilePanes.onclick = e => {
   const pane = e.target.closest("[data-mobile-pane]")?.dataset.mobilePane;
   if (pane) setMobilePane(pane);
-  if (pane === "agents" && matchMedia("(max-width:900px)").matches) requestAnimationFrame(() => { parallelLog.scrollTop = parallelLog.scrollHeight; });
+  if (pane === "agents" && matchMedia("(max-width:900px)").matches) requestAnimationFrame(followLatest);
 };
 try { if (localStorage.getItem(MOBILE_PANE_KEY) === "agents") setMobilePane("agents"); } catch {}
 function renderAgentTabs() {
@@ -278,6 +289,7 @@ function selectWorkspaceChat(id) {
   chatText.placeholder = TASK_BOARD && !isParallel ? "Message the planner" : "Message";
   chatText.setAttribute("aria-label", chatText.placeholder);
   parallelLog.innerHTML = isParallel ? '<p class="mute">Loading chat…</p>' : "";
+  followLog = true; jumpLatest.hidden = true;
   parallelMeta.replaceChildren();
   parallelTools.clear();
   try { sessionStorage.setItem("workspace-chat-" + RAY, id); } catch {}
@@ -368,8 +380,8 @@ async function whilePreparing(project, work) {
   try { return await work(); } finally { done = true; }
 }
 // Owner 8 Dec ("status line above chat is missing like saying how long running step is going"): while a turn runs the
-// bar reads the step that runs now and how long it has run, ticking: "Running: bun test · 12 s", or "Thinking · 4 s"
-// between steps. Idle, it shows nothing.
+// bar reads the step that runs now and how long it has run, ticking: "Step 19 · 12 s", or "Thinking · 4 s" between
+// steps. The command itself shows in the chat under its step, not here (owner 8 Dec: it doesn't fit). Idle, nothing.
 function elapsedLabel(at) {
   const t = Date.parse(at || "");
   if (!Number.isFinite(t)) return "";
@@ -381,11 +393,7 @@ function runningStep(data) {
   if (!turn) return null;
   const events = turn.events || [], ended = new Set(events.filter(e => e.kind === "end").map(e => e.id));
   const open = events.filter(e => e.kind === "start" && !ended.has(e.id)).at(-1);
-  if (open) {
-    const command = typeof open.input?.command === "string" ? open.input.command.trim().split(String.fromCharCode(10))[0] : "";
-    const what = command || open.title || open.name || "a step";
-    return { label:"Running: " + (what.length > 60 ? what.slice(0, 59) + "…" : what), since:open.at };
-  }
+  if (open) return { label:"Step " + ((open.step ?? 0) + 1), since:open.at };
   const last = events.filter(e => e.kind === "end").at(-1);
   return { label:"Thinking", since:last?.at || turn.at };
 }
@@ -414,7 +422,6 @@ function drawAgentState(data) {
   if (contextButton.textContent !== label) contextButton.textContent = label;
 }
 function drawParallelChat(data) {
-  const nearBottom = parallelLog.scrollHeight - parallelLog.scrollTop - parallelLog.clientHeight < 60;
   parallelTools.clear();
   const card = linkedParallelCard(data.card);
   const brief = data.card ? (card ? '<button type="button" data-open-chat-card>' + esc(data.card.title) + '</button>' : '<span>' + esc(data.card.title) + '</span>') : "";
@@ -463,7 +470,9 @@ function drawParallelChat(data) {
   }).join("") || '<p class="mute">' + (data.card ? "Tell the chat how you’d like it to work on this card." : "Send a message to start this chat.") + '</p>'));
   const linked = location.hash.startsWith("#turn-") && document.getElementById(location.hash.slice(1));
   if (linked && linkedTurnShown !== location.hash) { linkedTurnShown = location.hash; linked.scrollIntoView({ block:"start" }); }
-  else if (nearBottom) parallelLog.scrollTop = parallelLog.scrollHeight;
+  else if (followLog) parallelLog.scrollTop = parallelLog.scrollHeight;
+  logBusy = !!data.busy;
+  jumpLatest.hidden = followLog || !logBusy || parallelLog.hidden;
 }
 // Owner 7 Dec: a decision the agent asked in this turn and names in its reply opens when clicked. The ask_decision
 // result says: Asked "<title>" (<id>).

@@ -92,3 +92,19 @@ test("Git Bash's ps names only the jobs in the command's own process group, by W
    125064       1  125062      55776  ?         197609 15:28:11 /usr/bin/sleep`;
   expect(groupMembers(ps, 125062, true)).toEqual([{ pid: 55776, name: "sleep" }]);
 });
+
+// 8 Dec: a turn hung on `cat > test/preload.ts <<'EOF' … EOF` for minutes. Commands get no open input, so a heredoc
+// writes its file and returns, and a command that reads input gets end of input at once instead of waiting.
+test("a heredoc command finishes and writes its file; a command reading input does not wait", async () => {
+  const { dir, run, done } = folder();
+  try {
+    const heredoc = await run("mkdir -p test && cat > test/preload.ts <<'EOF'\nconst home = mkdtempSync(join(tmpdir(), \"x-\"));\nprocess.env.HOME = home;\nEOF\nwc -l < test/preload.ts", 20);
+    expect(heredoc.ms).toBeLessThan(8_000);
+    expect(heredoc.content).toStartWith("exit 0");
+    expect(heredoc.content).toContain("2");
+    expect(await Bun.file(path.join(dir, "test", "preload.ts")).text()).toContain("const home = mkdtempSync");
+    const reads = await run("cat; echo after", 20);
+    expect(reads.ms).toBeLessThan(8_000);
+    expect(reads.content).toContain("after");
+  } finally { done(); }
+});
