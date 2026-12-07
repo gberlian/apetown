@@ -45,22 +45,27 @@ export class Confined {
   }
 }
 
-export const RUN_DEFAULT_S = 120, RUN_MAX_S = 1800;
-async function runCommand(command: string, cwd: string, timeout: number, signal?: AbortSignal): Promise<ToolOutput> {
+/** Owner 7 Dec: a turn sat 6 minutes on a spellchecker install the agent gave 600 s. Commands get 60 s or less; a
+ * longer timeout names the build or test it is for (reason). The agent still chooses its own timeout. */
+export const RUN_DEFAULT_S = 60, RUN_SHORT_S = 60, RUN_MAX_S = 1800;
+async function runCommand(command: string, cwd: string, timeout: number, signal?: AbortSignal, onOutput?: (chunk: string) => void): Promise<ToolOutput> {
   const gitBash = "C:/Program Files/Git/bin/bash.exe";
   const shell = process.platform === "win32" && existsSync(gitBash) ? gitBash : "bash";
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_")));
   const started = performance.now();
-  const { status, stdout, stderr, error } = await spawnAsync(shell, ["-lc", command], { cwd, env, timeout, max: OUT_MAX * 4, signal });
+  const { status, stdout, stderr, error } = await spawnAsync(shell, ["-lc", command], { cwd, env, timeout, max: OUT_MAX * 4, signal, onData: onOutput });
   const elapsed = ((performance.now() - started) / 1000).toFixed(1) + " s";
   const timedOut = !!error?.message.endsWith(" timed out");
   const code = timedOut ? 124 : status ?? 1;
   const detail = tail(stdout + stderr);
   const head = timedOut
-    ? `exit 124 · timed out after ${elapsed}: the command reached its ${timeout / 1000} s timeout and was stopped. Pass a larger timeout_seconds (up to ${RUN_MAX_S}) or run it in the background.`
+    ? `exit 124 · timed out after ${elapsed}: the command reached its ${timeout / 1000} s timeout and was stopped. If it is a build or test, run it again with a larger timeout_seconds (up to ${RUN_MAX_S}) and reason; if it was installing or downloading a tool for a small question, stop and reply with what you found or ask the owner.`
     : `exit ${code} · ${elapsed}`;
   return { content: [head, detail, timedOut ? "" : error?.message].filter(Boolean).join("\n"), ...(code !== 0 ? { isError: true } : {}) };
 }
+
+export const runReasonLine = (seconds: number) =>
+  `not run: timeout_seconds ${seconds} is over ${RUN_SHORT_S} s, so name the build or test it is for in reason (for example "bun test" or "cargo build --release"). Anything else runs in ${RUN_SHORT_S} s or less. Installing or downloading a large tool to answer a small question is a reason to stop and ask instead.`;
 
 const isGoals = (root: string, f: string) => path.resolve(f).toLowerCase() === path.join(root, "GOALS.md").toLowerCase();
 export type ToolOutput = { content: string; isError?: boolean; attachments?: MessageAttachment[] };
@@ -73,7 +78,8 @@ function guardBoardFile(root: string, f: string): void {
   if (tool) throw new Error(`${rel} is a board file: use ${tool} instead of editing it by hand`);
 }
 
-export async function executeTool(c: Confined, call: CanonicalToolCall, signal?: AbortSignal): Promise<ToolOutput> {
+/** onOutput receives a running command's output as it arrives (the live view in the turn, owner 7 Dec). */
+export async function executeTool(c: Confined, call: CanonicalToolCall, signal?: AbortSignal, onOutput?: (chunk: string) => void): Promise<ToolOutput> {
   const a = call.args as Record<string, unknown>;
   const root = c.roots[0]!;
   try {
@@ -171,7 +177,8 @@ ${pre.output.slice(-2000)}`, isError: true };
         if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0 || seconds > RUN_MAX_S) {
           return { content:"timeout_seconds must be a positive number up to " + RUN_MAX_S + ".", isError:true };
         }
-        return runCommand(String(a.command ?? ""), cwd, Math.round(seconds * 1000), signal);
+        if (seconds > RUN_SHORT_S && !String(a.reason ?? "").trim()) return { content:runReasonLine(seconds), isError:true };
+        return runCommand(String(a.command ?? ""), cwd, Math.round(seconds * 1000), signal, onOutput);
       }
       default: return { content: `unknown tool ${call.name}`, isError: true };
     }

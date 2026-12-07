@@ -435,7 +435,7 @@ function drawParallelChat(data) {
         const end = ends.get(e.id);
         const index = e.step ?? 0, list = steps.get(index) || [];
         list.push({ name: e.title || e.name, tool: e.name, input: e.input, result: end?.output, ok: end ? !end.failed : null,
-          startedAt:e.at, endedAt:end?.at,
+          startedAt:e.at, endedAt:end?.at, tail:end ? undefined : turn.live?.[e.id]?.tail,
           durationMs:end?.durationMs ?? (end?.at && e.at ? Date.parse(end.at)-Date.parse(e.at) : null) });
         steps.set(index, list);
       }

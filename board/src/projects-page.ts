@@ -196,6 +196,7 @@ dialog#new-chat-dialog { width:min(560px, calc(100vw - 32px)); padding:0; }
 .turn .tool.bad { color:var(--fail, #e5484d); } .turn .res { display:none; }
 .turn .tool-activity { margin:4px 0 6px; font-size:calc(12px * var(--font-scale)); color:var(--mute); min-width:0; }
 .turn .tool-activity .bad { color:var(--fail, #e5484d); }
+.turn .ttail { margin:4px 0 0; padding:4px 6px; font-size:.85em; line-height:1.35; color:var(--dim); white-space:pre-wrap; overflow-wrap:anywhere; max-height:6.2em; overflow:hidden; border-left:1px solid var(--rule); background:transparent; }
 .turn .tsteps { max-height:140px; margin-top:3px; border-left:1px solid var(--rule); padding-left:5px; }
 .turn .tstep > .mute { display:block; padding:3px 6px; }
 .turn .trow { display:flex; align-items:baseline; width:100%; gap:8px; padding:4px 6px; white-space:nowrap; text-align:left; border:1px solid transparent; background:transparent; }
@@ -673,7 +674,7 @@ export function projectPage(ray: string, decisionToken = "", place = "", taskBoa
 <div class="project-nav-row"><nav class="project-nav" id="places" aria-label="Workspace pages">${places}</nav></div>
 <div class="main-pane"><div class="rpm" id="rpm"></div><main class="shared" id="shared" hidden><div class="shared-list" id="shared-list"></div></main>
 <main class="workspace-library" id="workspace-library" hidden></main>
-<section id="settings" class="settings-page" hidden><form id="floor-form"><h2>Settings</h2><h3>Provider</h3><div class="set-list" id="settings-provider"></div><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>Fold old chat turns past <input type="number" name="foldTokens" min="2000" max="400000" step="1000" aria-describedby="fold-unit"> <span id="fold-unit">tokens</span></label><label>Fold during a turn at <input type="number" name="foldPercent" min="50" max="99" aria-describedby="fold-percent-unit"> <span id="fold-percent-unit">% of the model's window</span></label><label>Chat turns kept in full <input type="number" name="keepTurns" min="1" max="100"></label><label>Agent steps per turn <input type="number" name="maxSteps" min="1" max="500"></label><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label></div><output></output></form></section></div></div>
+<section id="settings" class="settings-page" hidden><form id="floor-form"><h2>Settings</h2><h3>Provider</h3><div class="set-list" id="settings-provider"></div><h3>Defaults for new projects</h3><div class="set-list" id="settings-defaults"></div><h3>Board</h3><div class="set-list" id="settings-board"><label>Fold old chat turns past <input type="number" name="foldTokens" min="2000" max="400000" step="1000" aria-describedby="fold-unit"> <span id="fold-unit">tokens</span></label><label>Fold during a turn at <input type="number" name="foldPercent" min="50" max="99" aria-describedby="fold-percent-unit"> <span id="fold-percent-unit">% of the model's window</span></label><label>Chat turns kept in full <input type="number" name="keepTurns" min="1" max="100"></label><label>Agent steps per turn <input type="number" name="maxSteps" min="1" max="500"></label><label>Ask for a reply after steps without a change <input type="number" name="noProgressSteps" min="0" max="500"></label><label>ChatGPT chats at once, all projects <input type="number" name="fleet" min="1" max="40"></label><label>New projects go in <input type="text" name="raysRoot" spellcheck="false"></label><label>New repos go in <input type="text" name="codeRoot" spellcheck="false"></label></div><output></output></form></section></div></div>
 <section class="chat${taskBoard ? "" : " parallel-active"}"><div class="chat-resize" id="chat-resize" title="Drag to resize"></div><header class="project-sidebar-heading" id="project-sidebar-heading" hidden><strong id="sidebar-project-title"></strong></header><nav class="project-detail-tabs" id="project-detail-tabs" aria-label="Project sidebar" hidden><button type="button" data-project-detail="chat" aria-pressed="true">Chat</button><button type="button" data-project-detail="decisions" aria-pressed="false">Decisions<small id="project-decision-count" hidden></small></button><button type="button" data-project-detail="documents" aria-pressed="false">Documents</button><button type="button" data-project-detail="code" aria-pressed="false">Repo</button><button type="button" data-project-detail="skills" aria-pressed="false">Skills</button></nav><header><span class="chat-title">${taskBoard ? "Planner" : "Project agent"}</span><select id="workspace-chats" aria-label="Workspace chat" hidden><option value="">Planner</option></select><button type="button" id="new-chat" hidden>${taskBoard ? "New chat" : "New agent"}</button><button type="button" class="chat-usage" id="chat-usage" hidden>Context</button><button type="button" class="chat-usage" id="parallel-context" hidden>Context</button><button type="button" class="chat-usage" id="reset-project-chat" hidden>Reset chat</button><span id="agent-status" class="agent-status" hidden></span><button type="button" id="agent-menu-trigger" class="agent-menu-trigger" aria-label="Agent options" title="Agent options" popovertarget="agent-menu" hidden>···</button><div id="agent-menu" popover><div id="agent-menu-actions"></div></div></header><nav class="agent-tabs" id="agent-tabs" aria-label="Agent chats" hidden></nav><div id="no-project-agent" class="delivery-agent-empty" hidden><p></p><a href="/board/connect" id="project-connect" hidden>Connect AI</a></div><div class="planner-brief"><button class="brief-line" id="dq-wait" type="button" hidden><span class="brief-label">Needs you</span><span data-decision-title></span></button><div class="brief-line" id="chat-now" aria-live="polite"></div><button type="button" class="wake-pause" id="wake-pause" hidden></button></div><div class="chat-opts" id="chat-opts"><button id="older" type="button" hidden>Load older messages</button></div><div class="chat-log" id="log"></div><div id="parallel-meta" hidden></div><div class="chat-log" id="parallel-log" hidden></div><div class="lean-reply" id="lean-reply" hidden></div><form class="chat-compose" id="chat-compose"${taskBoard ? "" : " hidden"}><textarea id="chat-text" aria-label="Message the planner" rows="3" maxlength="16000" required placeholder="Message the planner"></textarea><div class="compose-bar"><label id="planner-model" class="chip-select"><select id="model" aria-label="Model"><option value="default">Model…</option></select></label><label id="parallel-model-label" class="chip-select" hidden><select id="parallel-model" aria-label="Chat model"><option value="default">Workspace default</option></select></label><output id="chat-status" aria-live="polite"></output><button id="chat-send" type="submit">Send</button></div></form><section class="project-details" id="project-details" aria-label="Project details" hidden></section></section></div>
 ${DELIVERY_DIALOG}
 <dialog id="app-settings-dialog" aria-label="App settings"><button type="button" data-close aria-label="Close" title="Close">×</button></dialog>
@@ -1028,7 +1029,7 @@ function loadSettings() {
   row("fleet", false); row("raysRoot", false); row("codeRoot", false);
   get("/api/board/projects").then(d => { floorForm.elements.fleet.value = d.fleetLimit ?? ""; row("fleet", d.fleetLimit != null); }).catch(() => {});
   // Chat context limits are this workspace's own (owner 6 Dec): tokens, estimated at 4 characters each.
-  get("/api/rays/" + encodeURIComponent(RAY) + "/settings").then(w => { floorForm.elements.foldTokens.value = w.foldTokens; floorForm.elements.keepTurns.value = w.keepTurns; floorForm.elements.maxSteps.value = w.maxSteps; floorForm.elements.foldPercent.value = w.foldPercent; }).catch(() => {});
+  get("/api/rays/" + encodeURIComponent(RAY) + "/settings").then(w => { floorForm.elements.foldTokens.value = w.foldTokens; floorForm.elements.keepTurns.value = w.keepTurns; floorForm.elements.maxSteps.value = w.maxSteps; floorForm.elements.noProgressSteps.value = w.noProgressSteps; floorForm.elements.foldPercent.value = w.foldPercent; }).catch(() => {});
   get("/api/board/folders").then(f => { if (!f?.raysRoot) return; floorForm.elements.raysRoot.value = f.raysRoot; floorForm.elements.codeRoot.value = f.codeRoot; row("raysRoot", true); row("codeRoot", true); }).catch(() => {});
   for (const el of floorForm.elements) if (el.name) el.disabled = !P?.editEnabled;
   loadDefaults(); if (!PROVIDERS) checkProviders();
@@ -1042,7 +1043,7 @@ floorForm.addEventListener("change", async (e) => {
   if (!input.reportValidity()) return;
   input.disabled = true; output.textContent = "Saving…";
   try {
-    if (["foldTokens", "keepTurns", "maxSteps", "foldPercent"].includes(input.name)) await post("/api/rays/" + encodeURIComponent(RAY) + "/settings", { [input.name]: Number(input.value) });
+    if (["foldTokens", "keepTurns", "maxSteps", "foldPercent", "noProgressSteps"].includes(input.name)) await post("/api/rays/" + encodeURIComponent(RAY) + "/settings", { [input.name]: Number(input.value) });
     else if (input.name === "floor") { const floor = Number(input.value); await post(API + "/floor", { floor }); P.floor = floor; }
     else if (input.name === "fleet") await post("/api/board/fleet/jobs", { limit: Number(input.value) });
     else if (input.name === "raysRoot" || input.name === "codeRoot") await post("/api/board/folders", { [input.name]: input.value.trim() });
@@ -1786,10 +1787,27 @@ function toolRow(x, registry = chatTools) {
   const label = rawCmd() && x.input && typeof x.input.command === "string" ? x.input.command.split(String.fromCharCode(10))[0].slice(0, 160) : x.name;
   const tool = x.tool || x.name;
   const gist = toolGist(x);
-  const status = x.ok === null ? "Running" : x.ok === false ? "Failed" : spanMs(x.durationMs);
+  const status = x.ok === null ? runningLabel(x.startedAt) : x.ok === false ? "Failed" : spanMs(x.durationMs);
+  // Owner 7 Dec: a running tool's time ticks (tickRunning), so a long command never looks frozen.
+  const since = x.ok === null && x.startedAt ? ' data-since="' + esc(x.startedAt) + '"' : "";
   return '<button type="button" class="trow' + (x.ok === false ? " bad" : "") + '" data-read-tool="' + key + '" title="' + esc(label) + '"><code>' + esc(tool) + '</code>' +
     (label && label !== tool ? '<span class="tt">' + esc(label) + '</span>' : gist ? '<span class="tg">' + esc(gist) + '</span>' : '') +
-    (status ? '<span class="tm2">' + esc(status) + '</span>' : '') + '</button>';
+    (status ? '<span class="tm2"' + since + '>' + esc(status) + '</span>' : '') + '</button>';
+}
+function runningLabel(at) {
+  const t = Date.parse(at || "");
+  if (!Number.isFinite(t)) return "Running";
+  const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  return "Running · " + (s < 60 ? s + " s" : Math.floor(s / 60) + " min " + String(s % 60).padStart(2, "0") + " s");
+}
+function tickRunning() {
+  for (const el of document.querySelectorAll("[data-since]")) { const text = runningLabel(el.dataset.since); if (el.textContent !== text) el.textContent = text; }
+}
+setInterval(tickRunning, 1000);
+// The last output lines of the tools still running, under the tool list (owner 7 Dec).
+function runningTails(tools) {
+  const running = tools.filter(x => x.ok === null && x.tail);
+  return running.map(x => '<pre class="ttail" aria-live="off">' + (running.length > 1 ? esc(x.name) + String.fromCharCode(10) : "") + esc(x.tail) + '</pre>').join("");
 }
 function toolActivity(t, registry = chatTools) {
   const steps = (t.steps || [{ tools: t.tools }]).filter(s => s.tools?.length);
@@ -1806,7 +1824,7 @@ function toolActivity(t, registry = chatTools) {
   return '<section class="tool-activity"><div>' +
     n + (n === 1 ? ' tool' : ' tools') + ' · <span class="tool-names">' + esc(namesLabel) + '</span>' +
     (bad ? ' · <span class="bad">' + bad + ' failed</span>' : "") + '</div>' +
-    '<div class="tsteps scroll-pane" tabindex="0" aria-label="Tool activity" data-scroll-key="' + esc(id) + '">' + rows + '</div></section>';
+    '<div class="tsteps scroll-pane" tabindex="0" aria-label="Tool activity" data-scroll-key="' + esc(id) + '">' + rows + '</div>' + runningTails(tools) + '</section>';
 
 }
 // Owner 1 Dec: what a turn changed (cards, decisions, tasks, insights) shows under the answer, not as answer lines.

@@ -67,6 +67,8 @@ export const checkoutPath = (root: string, ray: string, id: string) => path.join
 const turnFile = (dir: string, id: string) => path.join(dir, "turns", id + ".json");
 const eventFile = (dir: string, id: string) => path.join(dir, "turns", id + ".jsonl");
 const traceFile = (dir: string, id: string) => path.join(dir, "turns", id + ".trace.json");
+/** The running commands' last output lines while the turn works (turn-progress.ts LiveOutput; owner 7 Dec). */
+const liveFile = (dir: string, id: string) => path.join(dir, "turns", id + ".live.json");
 /** A request to stop a running turn; the turn's process acknowledges it by adding `ack` (owner 7 Dec). */
 const stopFile = (dir: string, id: string) => path.join(dir, "turns", id + ".stop.json");
 type StopRequest = { at: string; by: string; ack?: string };
@@ -525,6 +527,7 @@ export async function projectChatView(root: string, ray: string, id: string) {
       const usd = trace?.usage ? modelUsage({ provider: trace.provider, model: trace.model, usage: trace.usage }).estimate : null;
       return { id, at, endedAt, text, answer, error, source, stopped, stopping: busy(turns.at(-1)) && id === turns.at(-1)!.id && existsSync(stopFile(dir, id)) || undefined,
         events: readEvents(dir, id),
+        live: busy(turns.at(-1)) && id === turns.at(-1)!.id ? read<Record<string, { tail: string; at: string }>>(liveFile(dir, id)) ?? undefined : undefined,
         ms: trace?.ms ?? (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined), usd: usd ?? undefined };
     }),
   };
@@ -624,6 +627,8 @@ export async function runProjectChatTurn(
   root: string, ray: string, id: string, turnId: string,
   reply: (input: { context: string; message: string; heading: string; history: ReturnType<typeof contextHistory>; model?: string; project?: string;
     record: (event: ChatEvent) => void; recordTrace: (trace: ChatTrace) => void;
+    /** Saves the running commands' last output lines for the chat view; an empty map removes them. */
+    live: (map: Record<string, { tail: string; at: string }>) => void;
     /** Aborted when the owner stops the turn (stopProjectChatTurn): the model call and running commands end. */
     stop: AbortSignal }) => Promise<string>,
 ) {
@@ -655,7 +660,8 @@ export async function runProjectChatTurn(
   try {
     let answer = await reply({ context, message, heading, history: contextHistory(context, message, heading), model: turn.model, project: turn.project, stop: stop.signal,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
-      recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); } });
+      recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); },
+      live: map => { if (Object.keys(map).length) save(liveFile(dir, turnId), map); else rmSync(liveFile(dir, turnId), { force: true }); } });
     clearInterval(stopTimer);
     answer = await mergeAtTurnEnd(root, ray, id, dir, turnId, answer);
     turn = { ...turn, answer, endedAt: new Date().toISOString() };
@@ -664,6 +670,7 @@ export async function runProjectChatTurn(
     if (stop.signal.aborted) turn = await recordStoppedTurn(root, ray, id, dir, turn, read<StopRequest>(stopFile(dir, turnId)));
     else turn = { ...turn, error: (error as Error).message || "The chat ended before it replied.", endedAt: new Date().toISOString() };
   }
+  rmSync(liveFile(dir, turnId), { force: true });
   // Fold the finished turn into the context file before the board sees it finished, so the next turn reads it.
   try { foldChatTurn(dir, turn, readEvents(dir, turnId), traced ?? read<ChatTrace>(traceFile(dir, turnId))); }
   catch (error) { console.error("Could not fold the turn into the context file:", error); }

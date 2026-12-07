@@ -22,6 +22,7 @@ import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
 import { boardCardAction, type CardAction } from "../card-actions.ts";
 import { guardedModelFetch, modelErrorMessage } from "./model-fetch.ts";
+import { checkoutFingerprint, LiveOutput, NoProgressGuard } from "./turn-progress.ts";
 
 const RUNTIME_TOOLS: Record<string, string> = {
   commandExecution: "Codex shell", fileChange: "Codex file change", webSearch: "Codex web search",
@@ -60,7 +61,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
     return workingDirectory;
   }
   const board = new Confined(root, ray, undefined, [path.join(root, ray)]);
-  return async (call: CanonicalToolCall) => {
+  return async (call: CanonicalToolCall, onOutput?: (chunk: string) => void) => {
     const watch = chat && projectChatWatch(chat);
     const allowed = watch ? WATCH_TOOLS : projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
     if (!allowed.has(call.name)) return { content: "Tool unavailable in this chat.", isError: true };
@@ -152,7 +153,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         return { content: (error as Error).message, isError: true };
       }
     }
-    return executeTool(CHAT_BOARD_TOOLS.has(call.name) ? board : files, call, signal);
+    return executeTool(CHAT_BOARD_TOOLS.has(call.name) ? board : files, call, signal, onOutput);
   };
 }
 
@@ -185,7 +186,7 @@ export const foldNote = (tokens: number) =>
 
 if (import.meta.main) {
   const [root, ray, id, turnId] = process.argv.slice(2) as [string, string, string, string];
-  await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, project, record, recordTrace, stop }) => {
+  await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, project, record, recordTrace, live, stop }) => {
     const saved = readConfig(root, ray);
     if (!saved) throw Error("Connect an AI account for this workspace first.");
     // The chat's model may be of the other connected provider (owner 7 Dec): its turn uses that provider.
@@ -218,7 +219,12 @@ if (import.meta.main) {
     // logs it in the turn's events and trace.
     let context = opening;
     let stepBoundary = history.length, compactThrough = history.length, previousPromptBytes = 0;
+    // Owner 7 Dec: a running command shows its last output lines in the turn while it runs.
+    const liveOutput = new LiveOutput(live);
     const executeWithContext = async (call: CanonicalToolCall) => {
+      if (call.name === "run") {
+        try { return await execute(call, liveOutput.sink(call.id)); } finally { liveOutput.end(call.id); }
+      }
       if (call.name !== "checkpoint") return execute(call);
       try {
         const { summary } = checkpointChatContext(root, ray, id, call.args as Record<string, unknown>);
@@ -239,6 +245,20 @@ if (import.meta.main) {
         ...((trace as ChatTrace & { folds?: { step: number; tokens: number; at: string }[] }).folds ?? []), { step, tokens: estimate, at: new Date().toISOString() }];
       record({ kind: "start", id: "fold-" + step, step, at: new Date().toISOString(), name: "context_fold", title: note, input: { tokens: estimate } });
       record({ kind: "end", id: "fold-" + step, at: new Date().toISOString(), durationMs: 0, output: note, size: note.length, failed: false });
+    };
+    // Owner 7 Dec: after N steps without a file change in the checkout, the next model call carries one line asking
+    // for a reply (once per turn; Settings > Board). It stays on that tool result for the rest of the turn.
+    const guard = new NoProgressGuard(settings.noProgressSteps, () => checkoutFingerprint(checkout));
+    let nudgeIndex = -1, nudgeLine = "";
+    const nudge = (messages: readonly unknown[], step: number) => {
+      const line = guard.observe(step);
+      if (!line || !messages.length) return;
+      nudgeIndex = messages.length - 1; nudgeLine = line;
+      const title = "No file changed in " + guard.fired!.steps + " steps: asked the agent to reply";
+      console.error("Project chat " + ray + "/" + id + ": " + title + " (step " + (step + 1) + ")");
+      (trace as ChatTrace & { nudge?: { step: number; steps: number; at: string } }).nudge = { ...guard.fired!, at: new Date().toISOString() };
+      record({ kind: "start", id: "nudge-" + step, step, at: new Date().toISOString(), name: "no_progress", title, input: { steps: guard.fired!.steps } });
+      record({ kind: "end", id: "nudge-" + step, at: new Date().toISOString(), durationMs: 0, output: line, size: line.length, failed: false });
     };
     const toolStarts = new Map<string, number>();
     const runTool = async (call: CanonicalToolCall, step: number) => {
@@ -264,13 +284,15 @@ if (import.meta.main) {
           const before = stepBoundary;
           stepBoundary = messages.length;
           overflowFold(before, step);
+          if (nudgeIndex < 0) nudge(messages, step);
           const turn = messages.slice(history.length).map((message, offset) => {
             const index = history.length + offset;
-            return index < compactThrough && message.role === "tool"
+            const shown = index < compactThrough && message.role === "tool"
               ? { ...message, attachments:undefined, content:message.isError
                 ? "Tool returned an error. Its original output is saved in the turn trace."
                 : "Tool completed successfully. Its original output is saved in the turn trace." }
               : message;
+            return index === nudgeIndex && typeof shown.content === "string" ? { ...shown, content:shown.content + "\n\n" + nudgeLine } : shown;
           });
           const prompt = projectChatRequest(system, tools, context, message, heading, turn);
           const capture = (trace.steps[step] ??= { index: step, capture: {} }).capture;

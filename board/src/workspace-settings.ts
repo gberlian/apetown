@@ -5,6 +5,8 @@
  *   `keepTurns` fold into one line each. Tokens are what the model is billed and limited by.
  * - `keepTurns`: the newest turns that always stay in full.
  * - `maxSteps`: model calls an agent may make in one turn (owner 6 Dec: 24 was too few; default 100).
+ * - `noProgressSteps`: after this many steps in one turn without a file change in the checkout (and no reply), the
+ *   agent is told once to reply with what it found or say what it needs (owner 7 Dec; default 15, 0 = never).
  * - `foldPercent`: mid-turn fold, as a share of the model's context window (owner 7 Dec; default 90%). When a turn's
  *   next request is estimated past it, earlier tool output of that turn shrinks to one-line records.
  *
@@ -22,7 +24,8 @@ export const DEFAULT_FOLD_TOKENS = 20_000;
 export const DEFAULT_KEEP_TURNS = 8;
 export const DEFAULT_MAX_STEPS = 100;
 export const DEFAULT_FOLD_PERCENT = 90;
-export type WorkspaceSettings = { displayName?: string; foldTokens: number; keepTurns: number; maxSteps: number; foldPercent: number };
+export const DEFAULT_NO_PROGRESS_STEPS = 15;
+export type WorkspaceSettings = { displayName?: string; foldTokens: number; keepTurns: number; maxSteps: number; foldPercent: number; noProgressSteps: number };
 
 /** A model's context window in tokens: 200k for Claude (1M for its long-context variants), 272k input for Codex/GPT-5. */
 export function modelContextWindow(provider: string | undefined, model: string | undefined) {
@@ -37,7 +40,7 @@ export const midTurnFoldTokens = (settings: Pick<WorkspaceSettings, "foldPercent
 export const workspaceSettingsFile = (workspace: string) => path.join(workspace, ".board", "settings.json");
 export const estimateTokens = (text: string) => Math.ceil(text.length / CHARS_PER_TOKEN);
 
-const FOLD = { min: 2_000, max: 400_000 }, KEEP = { min: 1, max: 100 }, STEPS = { min: 1, max: 500 }, PERCENT = { min: 50, max: 99 };
+const FOLD = { min: 2_000, max: 400_000 }, KEEP = { min: 1, max: 100 }, STEPS = { min: 1, max: 500 }, PERCENT = { min: 50, max: 99 }, NUDGE = { min: 0, max: 500 };
 const int = (v: unknown, { min, max }: { min: number; max: number }) => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
 
 function raw(workspace: string): Record<string, unknown> {
@@ -54,6 +57,7 @@ export function readWorkspaceSettings(workspace: string): WorkspaceSettings {
     keepTurns: int(s.keepTurns, KEEP) ? s.keepTurns as number : DEFAULT_KEEP_TURNS,
     maxSteps: int(s.maxSteps, STEPS) ? s.maxSteps as number : DEFAULT_MAX_STEPS,
     foldPercent: int(s.foldPercent, PERCENT) ? s.foldPercent as number : DEFAULT_FOLD_PERCENT,
+    noProgressSteps: int(s.noProgressSteps, NUDGE) ? s.noProgressSteps as number : DEFAULT_NO_PROGRESS_STEPS,
   };
 }
 
@@ -84,6 +88,11 @@ export function writeWorkspaceSettings(workspace: string, patch: Record<string, 
     const v = Number(patch.foldPercent);
     if (!int(v, PERCENT)) throw new Error(`The mid-turn fold must be from ${PERCENT.min}% to ${PERCENT.max}% of the model's window.`);
     next.foldPercent = v;
+  }
+  if ("noProgressSteps" in patch) {
+    const v = Number(patch.noProgressSteps);
+    if (!int(v, NUDGE)) throw new Error(`Steps without a change must be from ${NUDGE.min} (never) to ${NUDGE.max}.`);
+    next.noProgressSteps = v;
   }
   mkdirSync(path.dirname(workspaceSettingsFile(workspace)), { recursive: true });
   atomicWrite(workspaceSettingsFile(workspace), JSON.stringify(next, null, 2) + "\n");

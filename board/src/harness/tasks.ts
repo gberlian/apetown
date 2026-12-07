@@ -69,7 +69,9 @@ export function killProcessTree(pid: number): Promise<void> {
 export function spawnAsync(
   cmd: string,
   args: string[],
-  opts: { cwd?: string; env?: NodeJS.ProcessEnv; timeout: number; shell?: boolean; max?: number; signal?: AbortSignal },
+  opts: { cwd?: string; env?: NodeJS.ProcessEnv; timeout: number; shell?: boolean; max?: number; signal?: AbortSignal;
+    /** Every chunk of stdout and stderr as it arrives, for the live view of a running command (owner 7 Dec). */
+    onData?: (chunk: string) => void },
 ): Promise<{ status: number | null; stdout: string; stderr: string; error?: Error }> {
   return new Promise(resolve => {
     const group = process.platform !== "win32";
@@ -78,6 +80,7 @@ export function spawnAsync(
     const max = opts.max ?? 32 * 1024 * 1024;
     let received = 0;
     const collect = (chunks: Buffer[]) => (chunk: Buffer) => {
+      if (opts.onData) { try { opts.onData(chunk.toString("utf8")); } catch {} }
       const left = max - received;
       if (left > 0) chunks.push(chunk.subarray(0, left));
       received += chunk.length;

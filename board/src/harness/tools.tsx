@@ -210,11 +210,12 @@ export function HarnessTools() {
         <param name="name" type="string" required>Skill name</param>
         <param name="file" type="string">A file of the skill, as listed (default SKILL.md)</param>
       </tool>
-      <tool name="run" description="Run bash from the selected checkout or an allowed directory. Returns the exit code, the elapsed time and the output tail.">
+      <tool name="run" description="Run bash from the selected checkout or an allowed directory. Returns the exit code, the elapsed time and the output tail. Keep commands short (60 s or less); the owner watches each one run.">
         <param name="description" type="string" required>{DESCRIBE}</param>
         <param name="command" type="string" required>The command line</param>
         <param name="cwd" type="string">Working folder (default: the project folder)</param>
-        <param name="timeout_seconds" type="number">Seconds to wait before stopping the command. You choose it: 120 by default, up to 1800 (30 minutes) for builds, installs or long tests. The result reports the elapsed time and says plainly when the limit stopped the command.</param>
+        <param name="timeout_seconds" type="number">Seconds to wait before stopping the command. You choose it: 60 by default, and 60 or less for anything that is not a build or a test. Over 60 (up to 1800) only for a build or test you name in reason. The result reports the elapsed time and says plainly when the limit stopped the command.</param>
+        <param name="reason" type="string">Required when timeout_seconds is over 60: the build or test this command runs, e.g. "bun test" or "cargo build --release". Downloading or installing a large tool to answer a small question is not a reason: stop and reply with what you found, or ask.</param>
       </tool>
     </>
   );
