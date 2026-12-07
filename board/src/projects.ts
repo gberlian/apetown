@@ -371,7 +371,9 @@ export const projectSlug = (typed: string) => typed.normalize("NFKD").replace(/[
 // 6 Dec: projectNames runs on every request and timer, and each name's check is a realpath walk of several lstat
 // calls: about 10 ms a call over 41 projects, 0.5 s inside the all-projects decision list. A name's check is kept
 // 2 s (off in tests); the root folder is read on every call, so a new or removed project shows at once.
-const NAME_CHECK_MS = process.env.NODE_ENV === "test" ? 0 : 2_000;
+// Idle CPU (7 Dec): nearly every request lists the workspaces, and each check is two realpaths and four stats per folder.
+// A board write clears it (clearFolderMemo); a workspace made outside the board shows within this time.
+const NAME_CHECK_MS = process.env.NODE_ENV === "test" ? 0 : 30_000;
 const nameChecks = new Map<string, { at: number; ok: boolean }>();
 export function projectNames(root: string): string[] {
   try {

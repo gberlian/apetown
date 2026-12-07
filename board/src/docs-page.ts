@@ -12,6 +12,18 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&
 const IMG = /\.(png|jpe?g|gif|webp|svg)$/i;
 const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };
 
+// Idle CPU (7 Dec): the root is the same few folders on every call; its real path is kept for a few seconds, so each
+// check costs one system call, not two. The file itself is still resolved every time.
+const realRoots = new Map<string, { at: number; real: string }>();
+function realRootOf(root: string) {
+  const hit = realRoots.get(root), now = Date.now();
+  if (hit && now - hit.at < 5_000) return hit.real;
+  const real = realpathSync.native(root);
+  if (realRoots.size > 500) realRoots.clear();
+  realRoots.set(root, { at: now, real });
+  return real;
+}
+
 /** Resolve a request path safely under root; null when it escapes or is not allowed. */
 export function safeUnder(root: string, rel: string): string | null {
   if (!rel || rel.includes("\0") || /^[a-z]:|^[\\/]/i.test(rel)) return null;
@@ -23,7 +35,7 @@ export function safeUnder(root: string, rel: string): string | null {
   try {
     // Native realpath: one system call where the JS walk lstats every path part (8x slower, 6 Dec profile: the
     // biggest single cost of the board's polling).
-    const actual = realpathSync.native(abs), realRoot = realpathSync.native(root);
+    const actual = realpathSync.native(abs), realRoot = realRootOf(root);
     const relative = path.relative(realRoot, actual);
     return relative && !relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative) ? abs : null;
   } catch { return null; }
