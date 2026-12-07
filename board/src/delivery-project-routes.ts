@@ -9,6 +9,7 @@ import { repoCommits, repoRowAsync } from "./repos-tab.ts";
 import { gitQueued } from "./git-queue.ts";
 import { readConfig } from "./harness/provider.ts";
 import { addBoardTask, addTaskDetail, applyBoardVerdict, archiveBoardTask, boardTask, boardTasks, deleteBoardTask, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
+import { regenerateTaskCheck, saveTaskCheck } from "./card-actions.ts";
 import { boardQueue, checksBeingWritten, writeBoardCheck } from "./board-validator.ts";
 import { answerBySignature } from "./conditional.ts";
 import { children, fingerprint } from "./change-gate.ts";
@@ -182,26 +183,15 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       if (input?.delete === true) return Response.json(await deleteBoardTask(root, ray!, id, artifact));
       if (typeof input?.archive === "boolean") return Response.json(await archiveBoardTask(root, ray!, id, artifact, input.archive));
       // Edit: the owner's own script replaces the check and runs at once. Regenerate: the drafter writes a new one from
-      // the card's text and runs it (owner 6 Dec).
-      if (typeof input?.script === "string") {
-        const script = input.script.trim();
-        if (!script || script.length > 24_000) throw new DeliveryError("Enter a check script of up to 24,000 characters.");
-        const cwd = projectCodeRepository(root, ray!, id) || path.join(root, ray!);
-        return Response.json(await withTaskCheck(root, ray!, id, artifact, async task =>
-          saveBoardTask(root, ray!, applyBoardVerdict({ ...task, script, reason: undefined, question: undefined, verdict: undefined, error: undefined }, await runBoardValidation(script, cwd)))));
-      }
+      // the card's text and runs it (owner 6 Dec). The agent's check_save and board_card share both (card-actions.ts).
+      if (typeof input?.script === "string") return Response.json(await saveTaskCheck(root, ray!, id, artifact, input.script));
       // The owner's answer to the check writer's question: kept with the task, and the check is written again.
       if (input && Object.hasOwn(input, "detail")) {
         await withTaskCheck(root, ray!, id, artifact, async task => saveBoardTask(root, ray!, addTaskDetail(task, input.detail)));
         writeBoardCheck(root, ray!, id, artifact);
         return Response.json({ ...boardTask(root, ray!, id, artifact), checking: true }, { status: 202 });
       }
-      if (input?.regenerate === true) {
-        await withTaskCheck(root, ray!, id, artifact, async task =>
-          saveBoardTask(root, ray!, { ...task, script: undefined, reason: undefined, question: undefined, verdict: undefined, error: undefined }));
-        writeBoardCheck(root, ray!, id, artifact);
-        return Response.json({ ...boardTask(root, ray!, id, artifact), checking: true }, { status: 202 });
-      }
+      if (input?.regenerate === true) return Response.json(await regenerateTaskCheck(root, ray!, id, artifact), { status: 202 });
       if (input?.prepare === true) {
         if (boardTask(root, ray!, id, artifact).verdict) throw new DeliveryError("This task already has a check result.", 409);
         writeBoardCheck(root, ray!, id, artifact);

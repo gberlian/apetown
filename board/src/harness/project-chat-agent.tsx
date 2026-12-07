@@ -16,11 +16,11 @@ import { waitUp } from "./service-tools.ts";
 import { atomicWrite } from "./tasks.ts";
 import { readWatchedDocument } from "../agent-watch.ts";
 import { deliverySkills, projectSkillsOn, readDeliverySkill, readInstalledSkill } from "./skills.ts";
-import { applyBoardVerdict, boardTask, runBoardValidation, saveBoardTask, withTaskCheck } from "../board-tasks.ts";
+import { applyBoardVerdict, boardTask, findBoardTask, runBoardValidation, saveBoardTask, withTaskCheck } from "../board-tasks.ts";
 import { askDecision, decisionAnswerRead } from "./board-tools.ts";
 import { readDecision } from "../decisions.ts";
 import { boardStatus } from "./board-status.ts";
-import { boardCardAction, type CardAction } from "../card-actions.ts";
+import { addRequirement, boardCardAction, saveTaskCheck, type CardAction } from "../card-actions.ts";
 import { guardedModelFetch, modelErrorMessage } from "./model-fetch.ts";
 import { checkoutFingerprint, LiveOutput, NoProgressGuard } from "./turn-progress.ts";
 
@@ -74,13 +74,25 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       if (readDecision(workspace, id).project !== active) return { content: "This decision is outside the active project.", isError: true };
       return { content: decisionAnswerRead(workspace, id) };
     }
-    if (call.name === "board_card") {
-      // Owner 7 Dec: the owner asks in chat to delete, archive or restore a card; a watcher only for its own projects.
-      const project = typeof call.args.project === "string" && call.args.project.trim() ? call.args.project.trim() : projectId || activeProject;
+    if (call.name === "board_card" || call.name === "board_requirement_add" || call.name === "check_save") {
+      // Owner 7 Dec: the owner asks in chat to delete, archive, restore or regenerate a card, add a requirement or write
+      // a check; the same functions as the board's buttons. A watcher only for its own projects.
+      const named = call.args.project == null ? "" : String(call.args.project).trim();
+      const project = named || projectId || activeProject;
       if (!project) return { content: "Name the project (its ID or result number).", isError: true };
       if (watch && project !== projectId && !watch.projects.includes(project)) return { content: "Choose a project this agent watches.", isError: true };
-      try { return { content: await boardCardAction(root, ray, project, String(call.args.card ?? ""), String(call.args.action ?? "") as CardAction) }; }
-      catch (error) { return { content: (error as Error).message, isError: true }; }
+      const script = typeof call.args.script === "string" ? call.args.script : "", explanation = typeof call.args.explanation === "string" ? call.args.explanation : "";
+      try {
+        if (call.name === "board_card") return { content: await boardCardAction(root, ray, project, String(call.args.card ?? ""), String(call.args.action ?? "") as CardAction) };
+        const task = call.name === "check_save"
+          ? await saveTaskCheck(root, ray, project, findBoardTask(root, ray, project, String(call.args.card ?? "")).id, script, explanation)
+          : await addRequirement(root, ray, project, String(call.args.text ?? ""), script.trim() ? { script, explanation } : undefined);
+        const head = (call.name === "check_save" ? "Saved the check of card " : "Added card ") + task.id + ": " + task.text.slice(0, 160);
+        if (!task.verdict && !task.error) return { content: head + ". The board's check writer drafts its check next." };
+        const run = task.runs?.at(-1);
+        const state = task.error ? "could not be checked (exit 2)" : task.verdict!.exit === 0 ? "PASS" : "FAIL";
+        return { content: head + ".\nRan it: " + state + (run?.ms == null ? "" : " in " + Math.round(run.ms / 1000) + " s") + "; " + (task.runs?.length ?? 0) + " runs in the card's history.\n" + (run?.output ?? task.error ?? ""), isError: !!task.error };
+      } catch (error) { return { content: (error as Error).message, isError: true }; }
     }
     if (call.name === "merge") {
       // Owner 7 Dec: the agent merges its own branch whenever it wants; the board also merges at the end of every turn.

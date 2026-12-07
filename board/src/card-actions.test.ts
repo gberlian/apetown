@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { addBoardTask, boardTasks } from "./board-tasks.ts";
-import { boardCardAction } from "./card-actions.ts";
+import { addRequirement, boardCardAction, saveTaskCheck } from "./card-actions.ts";
 import { createDeliveryProject } from "./delivery-projects.ts";
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
 import { createNewProject } from "./new-project.ts";
@@ -78,5 +78,29 @@ test("the agent's board_card tool edits a numbered project's GOALS.md card", asy
     expect(await boardCardAction(root, ray, "1", "Third", "delete")).toContain("Deleted");
     expect(readFileSync(file, "utf8")).not.toContain("Third card");
     await expect(boardCardAction(root, ray, "1", "S", "delete")).rejects.toThrow("Several");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("the agent adds a requirement with a check and replaces a check like the card's Edit check: it runs at once and the runs stay", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-check-")));
+  try {
+    const ray = "check-test", project = await workspace(root, ray);
+    const pass = 'console.log("PASS: ran"); process.exit(0)', fail = 'console.log("FAIL: broke"); process.exit(1)';
+    const added = await addRequirement(root, ray, project.id, "The file builds", { script: fail, explanation: "Runs the build." });
+    expect(added.verdict?.exit).toBe(1);
+    expect(added.script).toBe("// Runs the build.\n" + fail);
+    const saved = await saveTaskCheck(root, ray, project.id, added.id, "// old note\n" + pass, "Runs the real tests.");
+    expect(saved.script).toBe("// Runs the real tests.\n// old note\n" + pass);
+    expect(saved.verdict?.exit).toBe(0);
+    expect(saved.runs?.map(run => run.exit)).toEqual([1, 0]);
+    // The owner's Edit check goes through the same function and keeps the history.
+    const edited = await (await post(root, ray, "/api/rays/" + ray + "/projects/" + project.id + "/tasks/" + added.id, { script: fail })).json();
+    expect(edited.runs.map((run: { exit: number }) => run.exit)).toEqual([1, 0, 1]);
+    expect(edited.script).toBe(fail);
+    // Without a check the card waits for the board's check writer.
+    const plain = await addRequirement(root, ray, project.id, "Another requirement");
+    expect(plain.verdict).toBeUndefined();
+    expect(boardTasks(root, ray, project.id).length).toBe(2);
+    await expect(saveTaskCheck(root, ray, project.id, added.id, "  ")).rejects.toThrow("check script");
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

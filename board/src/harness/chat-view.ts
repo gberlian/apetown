@@ -101,7 +101,9 @@ function derivedTitle(name: string, a: any): string {
     case "card_add": return (a.mark === "running" ? "Start card" : "Add card") + (a.result ? " in result " + a.result : "") + (a.text ? ": " + cut(a.text) : "");
     case "card_mark": return (mark === "done" || mark === "x" ? "Mark done" : mark === "running" || mark === "~" ? "Start" : "Reopen") + (a.card ? ": " + cut(a.card) : " a card");
     case "card_list": return a.result ? "Read the cards of result " + a.result : "Read all cards";
-    case "board_card": return (a.action === "delete" ? "Delete card" : a.action === "archive" ? "Archive card" : "Restore card") + (a.card ? ": " + cut(a.card) : "");
+    case "board_card": return (a.action === "delete" ? "Delete card" : a.action === "archive" ? "Archive card" : a.action === "regenerate" ? "Rewrite the check of" : "Restore card") + (a.card ? ": " + cut(a.card) : "");
+    case "board_requirement_add": return "Add requirement" + (a.text ? ": " + cut(a.text) : "");
+    case "check_save": return "Save and run the check" + (a.card ? " of " + cut(a.card) : "");
     case "result_add": return "Add result" + (a.title ? ": " + cut(a.title) : "");
     case "validate_task": return "Rerun task validation";
     case "result_now": return "Update where result " + (a.result ?? "") + " stands";

@@ -19,9 +19,9 @@ export class NeedsDetail extends Error {}
 /** One source of truth for what a check does: its explanation is the script's own leading comment block, never a
  * separate field that can drift from it (owner 7 Dec). An explanation the model returned apart from the script
  * becomes that comment. */
-export function withExplanation(script: string, reason = "") {
+export function withExplanation(script: string, reason = "", always = false) {
   const text = reason.trim();
-  if (!text || /^\s*(\/\/|\/\*)/.test(script)) return script;
+  if (!text || !always && /^\s*(\/\/|\/\*)/.test(script)) return script;
   return text.split(/\r?\n/).map(line => ("// " + line).trimEnd()).join("\n") + "\n" + script;
 }
 

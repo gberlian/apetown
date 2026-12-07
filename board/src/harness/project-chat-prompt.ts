@@ -11,7 +11,7 @@ export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", 
 // Owner 6 Dec: the lean tool set is the only one. bash (run) covers reading, listing, writing and fetching files.
 export const CHAT_TOOLS = new Set(["run", "skill_read", "view_image", "checkpoint", "board_card", ...CHAT_BOARD_TOOLS]);
 
-export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "merge", "publish_artifact", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "checkpoint"]);
+export const DELIVERY_TOOLS = new Set(["run", "skill_read", "view_image", "merge", "publish_artifact", "serve_preview", "ask_decision", "decision_answer_read", "board_status", "board_card", "board_requirement_add", "check_save", "checkpoint"]);
 export const WATCH_TOOLS = new Set([...DELIVERY_TOOLS, "project_checkout", "task_info", "task_check", "watched_document"]);
 
 /** Owner 6 Dec: every chat sends the system text, the native tools and ONE user message: the chat's context file and
@@ -39,11 +39,36 @@ export const boardStatusTool = () => jsx("tool", {
 
 /** board_card (owner 7 Dec): the owner can ask in chat to delete, archive or restore a card, like the card's ⋯ menu. */
 export const boardCardTool = () => jsx("tool", {
-  name:"board_card", description:"Delete, archive or restore one card on the board, as the owner can from the card's menu. Delete removes the card with its check and run history; archive hides it from the lanes and keeps it; restore brings an archived card back. Only when the owner asks for it.",
+  name:"board_card", description:"Delete, archive, restore or regenerate the check of one card on the board, as the owner can from the card's menu. Delete removes the card with its check and run history; archive hides it from the lanes and keeps it; restore brings an archived card back; regenerate has the board write the card's check again. Only when the owner asks for it.",
   children:[
     jsx("param", { name:"project", type:"string", children:"Project ID, or the result number for a numbered project (default: the active project)." }),
     jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
-    jsx("param", { name:"action", type:"string", required:true, children:"delete, archive or restore" }),
+    jsx("param", { name:"action", type:"string", required:true, children:"delete, archive, restore, or regenerate (the board's check writer drafts a new check from the card's words and runs it, like the card's Regenerate button)" }),
+  ],
+}) as ToolNode;
+
+/** Owner 7 Dec: asked for more checks, the agent said it "can't edit it from here". A check is real behaviour, run. */
+const REAL_CHECK = "A check must test real behaviour: run the code or its tests, build it, or request the URL, and judge the output. Never grep the source for keywords. It runs as JavaScript (bun --eval) in the project's repository and must finish within 40 seconds; print a first line starting PASS: or FAIL: with one finding per line after it, and exit 0 for pass, 1 for fail, 2 if it cannot be checked.";
+
+/** board_requirement_add: the board's New requirement box, for the agent (owner 7 Dec). */
+export const requirementAddTool = () => jsx("tool", {
+  name:"board_requirement_add", description:"Add a new requirement card to a project's board, as the owner can with the board's requirement box: one sentence saying what must be true. With a check script it is saved and run at once (like check_save); without one the board's check writer drafts the check. " + REAL_CHECK + " Use it when the owner asks for requirements or more checks.",
+  children:[
+    jsx("param", { name:"project", type:"string", children:"Project ID, or the result number for a numbered project (default: the active project)." }),
+    jsx("param", { name:"text", type:"string", required:true, children:"The requirement, one plain sentence of up to 4,000 characters." }),
+    jsx("param", { name:"script", type:"string", children:"Optional check script (JavaScript run by bun in the project's repository)." }),
+    jsx("param", { name:"explanation", type:"string", children:"With script: what the check runs and why it proves the requirement, in plain words; it becomes the script's leading comment." }),
+  ],
+}) as ToolNode;
+
+/** check_save: the card's Edit check, for the agent (owner 7 Dec): replaces the check, runs it, keeps the run history. */
+export const checkSaveTool = () => jsx("tool", {
+  name:"check_save", description:"Write or replace the check of one card, as the owner can with the card's Edit check. The script and its explanation are saved, the check runs at once on the project's repository, and the result is returned and added to the card's run history. " + REAL_CHECK + " Use it when the owner asks for a better or a new check; read the current one with board_status first.",
+  children:[
+    jsx("param", { name:"project", type:"string", children:"Project ID, or the result number for a numbered project (default: the active project)." }),
+    jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
+    jsx("param", { name:"script", type:"string", required:true, children:"The check script (JavaScript run by bun in the project's repository), up to 24,000 characters." }),
+    jsx("param", { name:"explanation", type:"string", required:true, children:"What the check runs and why it proves the requirement, in plain words; it becomes the script's leading comment." }),
   ],
 }) as ToolNode;
 
@@ -61,6 +86,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
   if (watch) children.push(...(DeliveryTools() as FragmentNode).children.filter((tool): tool is ToolNode => tool.type === "tool" && allowed.has(tool.props.name)));
   if (watch) children.push(boardStatusTool());
   children.push(boardCardTool(), checkpointTool());
+  if (allowed.has("check_save")) children.push(requirementAddTool(), checkSaveTool());
   if (watch) {
     const active = selected || chat.projectId;
     const project = active ? getBoardProject(root, ray, active) : undefined;
@@ -71,6 +97,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       BATCH_LINE,
       "Each new project has its own Git repository. If work targets a different project than the active one, call project_checkout before using file or command tools. After switching, use the returned checkout as your working directory.",
       "The live project requirements below are authoritative. For a failing requirement, inspect its Git commit when supplied and read its saved validator with task_info. Requirements under .apetown/requirements are board records. Implement or review according to your role, and use task_check to run a task's check on your checkout. Only the saved validator determines the card's verdict.",
+      "When the owner asks for checks or requirements, use board_requirement_add, check_save and board_card (regenerate) to change the board yourself; a check runs the real code, tests or URL, never a keyword grep of the source.",
       "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message), rebases your branch onto the project's main branch and fast-forwards main, so your work lands in the project folder. Call merge to do that sooner. If a merge conflicts, the next turn starts by asking you to resolve it in your checkout. A public document whose source is in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so changes made to that built file in the repository are overwritten. Use serve_preview for an app that needs a server. Open project skills with skill_read using their listed names.",
       "Keep the project's outcome page, .apetown/index.html in its repository, up to date and commit it: one self-contained HTML page the owner sees on the board as the project's outcome, summarising what the project makes and where it stands. Until you write it, the board shows a starter summary in its place (the project's title, its result line, the requirements with their last check state, the live site in a frame, and the repository's files); write your own from that, keep those parts and a Files list, and maintain it after each change. It runs without scripts: plain HTML and CSS; it may embed the live site in an iframe, screenshots and status.",
       "If you need the owner's choice, use ask_decision for the active project and refer to the decision's title in chat. Publish project notes with publish_artifact using kind note.",
