@@ -26,7 +26,8 @@ export type DecisionOption = { key: string; label: string; images?: string[]; de
 export type DecisionQuestion = { key: string; question: string; options?: DecisionOption[]; text?: boolean; required?: boolean };
 export type QuestionAnswer = { key?: string; note?: string };
 export type Decision = { id: string; title: string; question: string; options: DecisionOption[];
-  allowNote: boolean; questions?: DecisionQuestion[]; deadline?: string; createdAt: string; project?: string };
+  allowNote: boolean; questions?: DecisionQuestion[]; deadline?: string; createdAt: string; project?: string;
+  /** The project chat that asked it: the owner's answer starts a turn there (owner 7 Dec). */ chat?: string };
 export type DecisionAnswer = { key: string; note: string; at: string; answers?: never } | { answers: Record<string, QuestionAnswer>; at: string; key?: never; note?: never };
 export type InboxItem = { ray: string; id: string; state: "pending" | "answered" | "error";
   decision?: Decision; answer?: DecisionAnswer; applicationPending?: boolean; error?: string; card?: { result: string; index: number; text: string }; folder: "pending" | "answered" };
@@ -56,8 +57,8 @@ const relPath = (x: unknown): string => {
   return x.replace(/\\/g, "/");
 };
 function validateOptions(raw: unknown): DecisionOption[] {
-  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 9)
-    issue("options must contain 1–9 choices");
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 50)
+    issue("options must contain 1–50 choices");
   const used = new Set<string>();
   return raw.map((entry, i) => {
     if (!object(entry)) issue(`options[${i}] must be an object`);
@@ -102,8 +103,10 @@ export function validateDecision(raw: unknown, filenameId?: string): Decision {
   const deadline = raw.deadline === undefined ? undefined : timestamp(raw.deadline, "deadline");
   const project = raw.project;
   if (project !== undefined && (typeof project !== "string" || !/^[0-9a-f-]{1,36}$/.test(project))) issue("invalid project ID");
+  const chat = raw.chat;
+  if (chat !== undefined && (typeof chat !== "string" || !/^[0-9a-f-]{36}$/.test(chat))) issue("invalid chat ID");
   return { id: raw.id as string, title, question, options, allowNote: raw.allowNote === true, ...(questions ? { questions } : {}),
-    createdAt, ...(deadline === undefined ? {} : { deadline }), ...(typeof project === "string" ? { project } : {}) };
+    createdAt, ...(deadline === undefined ? {} : { deadline }), ...(typeof project === "string" ? { project } : {}), ...(typeof chat === "string" ? { chat } : {}) };
 }
 export function validateAnswer(raw: unknown, decision: Decision): DecisionAnswer {
   if (decision.questions) {
@@ -413,6 +416,17 @@ export function authorizeDecisionPost(req: Request, url: URL, service: DecisionS
     allowedHost(url.hostname, host) && (!site || site === "same-origin" || site === "none") &&
     service.hasToken(req.headers.get("x-decision-token") ?? "");
 }
+/** Owner 7 Dec ("when i answered decision it didnt trigger a message"): the answer to a decision asked from a project
+ * chat is the owner's next message in that chat, at once or after the running turn. */
+export async function wakeAskingChat(root: string, ray: string, id: string, answer: DecisionAnswer,
+  start?: Parameters<typeof import("./harness/project-chats.ts").sendToChat>[4]): Promise<"started" | "queued" | null> {
+  try {
+    const decision = readDecision(rayFolder(root, ray), id);
+    if (!decision.chat) return null;
+    const [{ answerMessage }, { sendToChat }] = await Promise.all([import("./chat-decisions.ts"), import("./harness/project-chats.ts")]);
+    return sendToChat(root, ray, decision.chat, answerMessage(decision, answer), start);
+  } catch (e) { console.error(`Decision ${id}: could not tell the chat that asked it:`, e instanceof Error ? e.message : e); return null; }
+}
 export async function handleDecisionsApi(req: Request, url: URL, service: DecisionService,
   host = [127,0,0,1].join("."), remoteAddress?: string): Promise<Response | null> {
   if (url.pathname === "/api/decisions" && req.method === "GET") {
@@ -446,6 +460,7 @@ export async function handleDecisionsApi(req: Request, url: URL, service: Decisi
       // A harness project hears of the answer at once (its own check runs every 10 s), so the chat shows it waiting for the next turn.
       if (existsSync(path.join(service.root, body.ray, ".board", "harness.json")))
         void import("./harness/runner.tsx").then((m) => m.collectEvents(service.root, body.ray as string)).catch(() => {});
+      await wakeAskingChat(service.root, body.ray, body.id, answer);
       let next: string | null = null;
       if (answer.answers && isOnboardingId(body.id)) {
         try { next = (await import("./onboard.ts")).applyQuestionnaire(rayFolder(service.root, body.ray), body.id); }
@@ -460,7 +475,7 @@ export async function handleDecisionsApi(req: Request, url: URL, service: Decisi
 
 /** API-independent CLI. Ray path must already exist; it creates only decisions/pending and a JSON file. */
 export function ask(rayDir: string, title: string, question: string, options: DecisionOption[], allowNote = true,
-  deadline?: string, cardPrefix?: string, questions?: DecisionQuestion[], fixedId?: string, project?: string): Decision {
+  deadline?: string, cardPrefix?: string, questions?: DecisionQuestion[], fixedId?: string, project?: string, chat?: string): Decision {
   const folder = real(rayDir);
   if (!statSync(folder).isDirectory()) issue("rayDir must be a directory");
   const dir = decisionDir(folder, "pending", true);
@@ -468,7 +483,7 @@ export function ask(rayDir: string, title: string, question: string, options: De
   if (project === undefined) { try { project = boardProjects(path.dirname(folder), path.basename(folder))[0]?.id; } catch {} }
   const id = fixedId ?? `d-${new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "")}-${randomBytes(5).toString("hex")}`;
   const decision = validateDecision({ id, title, ...(questions ? {questions} : {question, options, allowNote}), createdAt: new Date().toISOString(),
-    ...(deadline ? { deadline } : {}), project });
+    ...(deadline ? { deadline } : {}), project, ...(chat ? { chat } : {}) });
   for (const opt of [...decision.options, ...(decision.questions ?? []).flatMap(q => q.options ?? [])]) for (const img of opt.images ?? []) safeImage(folder, img);
   const goals = path.join(folder, "GOALS.md");
   let original: string | undefined, updated: string | undefined;

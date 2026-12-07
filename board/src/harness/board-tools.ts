@@ -278,14 +278,14 @@ const parseJson = (v: unknown, label: string) => {
 };
 
 /** A decision through the board's own validator: real id, real UTC createdAt, the inbox's exact format. */
-export function askDecision(root: string, a: { title: unknown; question?: unknown; options?: unknown; questions?: unknown; allowNote?: unknown; card?: unknown; deadline?: unknown }, project?: string): string {
+export function askDecision(root: string, a: { title: unknown; question?: unknown; options?: unknown; questions?: unknown; allowNote?: unknown; card?: unknown; deadline?: unknown }, project?: string, chat?: string): string {
   const questions = parseJson(a.questions, "questions") as DecisionQuestion[] | undefined;
   const options = (parseJson(a.options, "options") ?? []) as DecisionOption[];
   if (questions && options.length) fail("give either questions (a questionnaire) or question with options, not both");
   if (!questions && !options.length) fail('give options, e.g. [{"key":"yes","label":"Go ahead"},{"key":"no","label":"Not now"}]');
   const allowNote = a.allowNote === undefined ? true : a.allowNote === true || a.allowNote === "true";
   const d = ask(root, String(a.title ?? ""), String(a.question ?? ""), options, allowNote, a.deadline ? String(a.deadline) : undefined,
-    a.card && !project ? String(a.card) : undefined, questions, undefined, project);
+    a.card && !project ? String(a.card) : undefined, questions, undefined, project, chat);
   return project ? `Asked "${d.title}" (${d.id}). The owner can answer in the project. Refer to its title when speaking to the owner.` :
     `asked ${d.id} (created ${d.createdAt}${a.card ? ", linked to its card" : ""}); the owner sees it in the decision inbox; name it as ${d.id} in your answer`;
 }

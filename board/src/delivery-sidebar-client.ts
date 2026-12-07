@@ -223,18 +223,18 @@ async function openSummaryEditor(projectId) {
   const session = { summary:projectId };
   beginPanel(session);
   panel.classList.add("wide");
-  pbody.innerHTML = '<div class="pcard"><h2>Summary</h2><div class="board-document">Loading…</div></div>';
+  pbody.innerHTML = '<div class="pcard"><h2>Result</h2><div class="board-document">Loading…</div></div>';
   showPanel();
   const card = pbody.querySelector(".pcard"), url = deliveryUrl + "/" + encodeURIComponent(projectId) + "/summary";
   try {
     const response = await fetch(url, { cache:"no-store" });
     const page = await response.json();
-    if (!response.ok) throw Error(page.error || "Could not open the summary page.");
+    if (!response.ok) throw Error(page.error || "Could not open the result page.");
     if (panelCard !== session) return;
     session.editing = true;
     const form = document.createElement("form");
     form.className = "task-edit document-edit";
-    form.innerHTML = '<textarea name="text" rows="24" spellcheck="false" aria-label="Summary page HTML" class="check-editor"></textarea>' +
+    form.innerHTML = '<textarea name="text" rows="24" spellcheck="false" aria-label="Result page HTML" class="check-editor"></textarea>' +
       '<div class="task-detail-actions"><button type="submit">Save</button><button type="button" class="quiet" data-cancel>Cancel</button></div><output class="bad" role="status"></output>';
     form.elements.text.value = page.text;
     card.querySelector(".board-document").replaceWith(form);
@@ -265,7 +265,7 @@ function openSummaryReader(projectId) {
   const session = { summaryView:projectId };
   beginPanel(session);
   panel.classList.add("wide");
-  const title = deliveryData?.projects.find(item => item.id === projectId)?.title || "Summary";
+  const title = deliveryData?.projects.find(item => item.id === projectId)?.title || "Result";
   pbody.innerHTML = '<div class="pcard summary-reader"><h2>' + esc(title) + '</h2><iframe title="' + esc(title) + '" src="' + esc(frame.src) +
     '" sandbox="' + esc(frame.getAttribute("sandbox") || "") + '"></iframe>' +
     (P?.editEnabled ? '<div class="task-detail-actions"><button type="button" class="quiet" data-edit-summary="' + esc(projectId) + '">Edit</button></div>' : '') + '</div>';

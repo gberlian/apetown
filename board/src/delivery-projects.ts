@@ -263,9 +263,9 @@ const previewPolicy = "sandbox allow-scripts; default-src 'none'; script-src 'un
  * so it may frame and show web addresses. The board frames it as its own origin, so a site that allows only the board
  * as its parent still loads inside it. Its own inline scripts run (owner 7 Dec, later: it shows the project's live
  * status, read on load from the board's status endpoint, project-status.ts); scripts from elsewhere never load, and it
- * may connect only to the board. */
+ * may connect only to the board, the npm registry and the GitHub API (live facts on load, owner 8 Dec). */
 export const OUTCOME_PAGE = ".apetown/index.html";
-export const OUTCOME_POLICY = "default-src 'none'; script-src 'unsafe-inline' 'self'; connect-src 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data: http: https:; " +
+export const OUTCOME_POLICY = "default-src 'none'; script-src 'unsafe-inline' 'self'; connect-src 'self' https://registry.npmjs.org https://api.github.com; style-src 'unsafe-inline' 'self'; img-src 'self' data: http: https:; " +
   "frame-src http: https:; font-src 'self'; media-src 'self' http: https:; base-uri 'none'; form-action 'none'";
 
 export function repositoryPreviews(repo: string, published: string[] = []) {

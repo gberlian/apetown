@@ -65,3 +65,12 @@ export function withDecisions<T extends Page>(page: T, items: readonly InboxItem
     .sort((a, b) => Date.parse(a.decision!.createdAt) - Date.parse(b.decision!.createdAt)).map((x) => x.id);
   return { ...page, turns, decisions, waiting };
 }
+
+/** The turn an answered decision starts in the chat that asked it (owner 7 Dec: answering did not wake the agent). */
+export function answerMessage(d: Decision, a: DecisionAnswer): string {
+  // A decision of several questions lists each question with the option chosen (owner 8 Dec).
+  const said = a.answers ? (d.questions ?? []).flatMap((q) => { const v = a.answers![q.key]; if (!v?.key && !v?.note) return [];
+      return ["\n- " + q.question + " " + [q.options?.find((o) => o.key === v.key)?.label ?? v.key, v.note].filter(Boolean).join(", ")]; }).join("") :
+    a.key === "dismissed" ? "dismissed" : [d.options.find((o) => o.key === a.key)?.label ?? a.key, a.note].filter(Boolean).join(", ");
+  return `The owner answered your decision '${d.title}': ${said}`;
+}

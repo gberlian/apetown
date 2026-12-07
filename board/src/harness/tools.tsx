@@ -102,7 +102,7 @@ export function HarnessTools() {
         <param name="result" type="number" required>Result number</param>
         <param name="now" type="string" required>The new Now sentence</param>
       </tool>
-      <tool name="ask_decision" description="Ask the owner a decision in the board's decision inbox (id and time stamped by the board). Either question with options, or questions for a questionnaire.">
+      <tool name="ask_decision" description="Offer the owner concrete alternatives (code variants, UI looks, post wordings), never for permission. Question with options, or questions: several, each with options, answered together.">
         <param name="description" type="string" required>{DESCRIBE}</param>
         <param name="title" type="string" required>Short title</param>
         <param name="question" type="string">The question, with the context the owner needs</param>

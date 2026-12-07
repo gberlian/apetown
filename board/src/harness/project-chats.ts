@@ -591,6 +591,32 @@ export function queueProjectChat(root: string, ray: string, id: string, input: {
   return { id: turn.id };
 }
 
+/** Messages waiting for a running turn to end; each becomes the chat's next turn, oldest first. */
+const queuedDir = (dir: string) => path.join(dir, "queued");
+
+/** A message from the board in the owner's name (an answered decision, owner 7 Dec): starts a turn at once, or, while a
+ * turn runs, waits as the next one (the running turn starts it when it ends). */
+export function sendToChat(root: string, ray: string, id: string, text: string, start = queueProjectChat): "started" | "queued" {
+  getProjectChat(root, ray, id);
+  const dir = directory(root, ray, id);
+  mkdirSync(queuedDir(dir), { recursive: true });
+  save(path.join(queuedDir(dir), new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID() + ".json"), { text });
+  return startQueuedTurn(root, ray, id, start) ? "started" : "queued";
+}
+
+/** Starts the oldest waiting message when the chat is idle; false when a turn still runs or nothing waits. */
+export function startQueuedTurn(root: string, ray: string, id: string, start = queueProjectChat): boolean {
+  const dir = directory(root, ray, id);
+  if (getTurns(dir).some(busy)) return false;
+  const next = entries(queuedDir(dir)).filter(file => file.endsWith(".json")).sort()[0];
+  if (!next) return false;
+  const file = path.join(queuedDir(dir), next), item = read<{ text: string }>(file);
+  try { start(root, ray, id, { id: randomUUID(), text: String(item?.text ?? "") }); }
+  catch (error) { if (error instanceof ChatError && error.status === 409) return false; rmSync(file, { force: true }); throw error; }
+  rmSync(file, { force: true });
+  return true;
+}
+
 export async function runProjectChatTurn(
   root: string, ray: string, id: string, turnId: string,
   reply: (input: { context: string; message: string; heading: string; history: ReturnType<typeof contextHistory>; model?: string;
@@ -647,6 +673,8 @@ export async function runProjectChatTurn(
   try { foldChatTurn(dir, turn, readEvents(dir, turnId), traced ?? read<ChatTrace>(traceFile(dir, turnId))); }
   catch (error) { console.error("Could not fold the turn into the context file:", error); }
   save(file, turn);
+  // A message that arrived while this turn ran (an answered decision) is the next turn.
+  try { startQueuedTurn(root, ray, id); } catch (error) { console.error("Could not start the waiting message:", error); }
 }
 
 /** The outside commits a turn opens with: saved beside the turn for the chat's marker, and the pointer moved on. */

@@ -71,6 +71,8 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       if (projectId && project !== projectId) return { content: "This agent works only on its own project.", isError: true };
       const script = typeof call.args.script === "string" ? call.args.script : "";
       try {
+        // The board has no Archive since 8 Dec: the agent deletes or regenerates.
+        if (call.name === "board_card" && !["delete", "regenerate"].includes(String(call.args.action ?? ""))) return { content: "Choose delete or regenerate.", isError: true };
         if (call.name === "board_card") return { content: await boardCardAction(root, ray, project, String(call.args.card ?? ""), String(call.args.action ?? "") as CardAction) };
         const task = call.name === "check_save"
           ? await saveTaskCheck(root, ray, project, findBoardTask(root, ray, project, String(call.args.card ?? "")).id, script)
@@ -86,10 +88,14 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       try { return { content: historySearch({ workspace: path.join(root, ray), chatId: chat?.id, projectId }, call.args) }; }
       catch (error) { return { content: (error as Error).message, isError: true }; }
     }
+    // The decision remembers the chat that asked it, so the owner's answer starts a turn here (owner 7 Dec).
+    if (call.name === "ask_decision" && chat) {
+      try { return { content: askDecision(path.join(root, ray), call.args as Parameters<typeof askDecision>[1], projectId, chat.id) }; }
+      catch (error) { return { content: (error as Error).message, isError: true }; }
+    }
     if (!projectId || !chat) return executeTool(CHAT_BOARD_TOOLS.has(call.name) ? board : files, call, signal, onOutput);
     if (call.name === "ask_decision" || call.name === "decision_answer_read") {
       const workspace = path.join(root, ray);
-      if (call.name === "ask_decision") return { content: askDecision(workspace, call.args as Parameters<typeof askDecision>[1], projectId) };
       const id = String(call.args.id ?? "");
       if (readDecision(workspace, id).project !== projectId) return { content: "This decision is outside your project.", isError: true };
       return { content: decisionAnswerRead(workspace, id) };

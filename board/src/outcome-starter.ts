@@ -1,4 +1,4 @@
-/** Every project shows a summary page from day one (owner 7 Dec). Until the project's agent writes its own
+/** Every project shows a result page from day one (owner 7 Dec; "Result", not "Summary", owner 8 Dec). Until the project's agent writes its own
  * .apetown/index.html, the board serves this starter in its place: the project's title, its result line, the
  * requirement cards with their last check state, the live preview in a frame when one is set, and the repository's
  * files. It is generated on each request, so it always shows the current states, and nothing is written into the
@@ -19,11 +19,6 @@ function state(task: BoardTask & { checking?: boolean }) {
   const lane = taskColumn(task);
   if (lane !== "Inbox") return lane;
   return taskWord(task) || "Inbox";
-}
-function when(iso: string | undefined) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return isNaN(+d) ? "" : d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 /** What the starter shows; its hash is the page's version, so the board reloads the frame only when this changes. */
@@ -54,7 +49,6 @@ export function starterOutcomePage(root: string, ray: string, id: string, host =
   const m = starterModel(root, ray, id, host);
   const base = "/api/rays/" + encodeURIComponent(ray) + "/projects/" + encodeURIComponent(id) + "/preview/";
   const statusUrl = "/api/rays/" + encodeURIComponent(ray) + "/projects/" + encodeURIComponent(id) + "/status";
-  const cls = (s: string) => s === "Passing" ? "pass" : s === "Failing" ? "fail" : "wait";
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(m.title)}</title>
@@ -78,23 +72,33 @@ dl#status:empty { display:none; } dl#status dt { color:var(--mute); } dl#status 
 <h1>${esc(m.title)}</h1>
 ${m.result ? `<p>${esc(m.result)}</p>` : ""}${m.purpose ? `<p class="mute">${esc(m.purpose)}</p>` : ""}
 <dl id="status"></dl>
+<h2 id="req-head" hidden>Requirements</h2><ul id="requirements"></ul>
 <script>
-// Live status, read on every load from the board (GET ${esc(statusUrl)}).
-fetch(${JSON.stringify(statusUrl)}, { cache: "no-store" }).then(r => r.json()).then(s => {
-  const rows = [], n = x => x.toLocaleString("en-GB");
-  const day = iso => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+// Owner 8 Dec: the result page is live parts, not written prose. Status and requirements come from the board on load
+// (GET ${esc(statusUrl)}) and every 30 s after.
+const n = x => x.toLocaleString("en-GB");
+const day = iso => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
+function render(s) {
+  const rows = [];
   if (s.package?.version) rows.push(["Version", (s.package.name ? s.package.name + " " : "") + s.package.version +
     (s.package.published ? " · npm " + (s.package.published.version || (s.package.published.checkedAt ? "not published" : "checking")) : "")]);
   if (s.commit) rows.push(["Latest commit", (s.commit.subject.length > 110 ? s.commit.subject.slice(0, 109) + "…" : s.commit.subject) + " · " + day(s.commit.at)]);
   if (s.documents) rows.push(["Documents", n(s.documents.count) + " · " + n(s.documents.words) + " words"]);
   for (const x of s.services) rows.push([new URL(x.url).host, x.status === null ? (x.checkedAt ? "down" : "checking") : x.status + (x.ok ? " up" : "")]);
   if (s.requirements.total) rows.push(["Checks", s.requirements.passing + " passing · " + s.requirements.failing + " failing · " + s.requirements.inbox + " not checked"]);
-  const dl = document.getElementById("status");
-  for (const [k, v] of rows) { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); }
-}).catch(() => {});
+  document.getElementById("status").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", k), el("dd", v)]));
+  const word = { passing: ["Passing", "pass"], failing: ["Failing", "fail"], inbox: ["No check yet", "wait"] };
+  document.getElementById("req-head").hidden = !s.requirements.cards.length;
+  document.getElementById("requirements").replaceChildren(...s.requirements.cards.map(c => {
+    const [w, cls] = word[c.lane] || word.inbox, li = el("li", ""), state = el("span", w, cls);
+    if (c.at) state.append(" ", el("small", day(c.at)));
+    li.append(el("span", c.text), state); return li;
+  }));
+}
+const load = () => fetch(${JSON.stringify(statusUrl)}, { cache: "no-store" }).then(r => r.json()).then(render).catch(() => {});
+load(); setInterval(load, 30_000);
 </script>
-${m.cards.length ? `<h2>Requirements</h2><ul>${m.cards.map(card =>
-    `<li><span>${esc(card.text)}</span><span class="${cls(card.state)}">${esc(card.state)}${card.at ? ` <small>${esc(when(card.at))}</small>` : ""}</span></li>`).join("")}</ul>` : ""}
 ${m.live ? `<h2><a href="${esc(m.live)}" target="_blank" rel="noopener noreferrer">${esc(new URL(m.live).host)}</a></h2>
 <iframe class="live" title="${esc(m.title)}" src="${esc(m.live)}"></iframe>` : ""}
 ${m.files.length ? `<h2>Files</h2><ul>${m.files.map(name =>

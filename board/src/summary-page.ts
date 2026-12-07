@@ -5,7 +5,7 @@
  *   GET  /api/rays/<ray>/projects/<id>/summary          {text, exists}: the page's HTML source
  *   POST /api/rays/<ray>/projects/<id>/summary {text}   writes it, commits only that file, returns {commit}
  *
- * Saving commits at once with "Summary page edited by the owner", so the agent's end-of-turn merge never sees it as
+ * Saving commits at once with "Result page edited by the owner", so the agent's end-of-turn merge never sees it as
  * uncommitted owner edits; other uncommitted files in the repository are left as they are. */
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -14,7 +14,7 @@ import { gitQueued } from "./git-queue.ts";
 import { atomicWrite } from "./harness/tasks.ts";
 import { starterOutcomePage } from "./outcome-starter.ts";
 
-export const SUMMARY_COMMIT = "Summary page edited by the owner";
+export const SUMMARY_COMMIT = "Result page edited by the owner";
 const MAX_BYTES = 2_000_000;
 
 function repository(root: string, ray: string, id: string) {

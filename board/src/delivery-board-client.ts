@@ -412,7 +412,7 @@ function previewOptions(project) {
   const live = named ? [{ key:"live", title:named.host, name:"index.html", href:named.href, named:true }]
     : project.previewPort ? [{ key:"live", title:"Live site", name:"index.html",
       href:"http://" + location.hostname + ":" + project.previewPort + "/", microphone:project.previewMicrophone }] : [];
-  const outcome = repository.filter(file => file.key === OUTCOME_KEY).map(file => ({ ...file, title:"Summary" }));
+  const outcome = repository.filter(file => file.key === OUTCOME_KEY).map(file => ({ ...file, title:"Result" }));
   return [...outcome, ...live, ...artifacts, ...repository.filter(file => file.key !== OUTCOME_KEY && !sources.has(file.name))];
 }
 // The outcome shows the project's own outcome page first (.apetown/index.html), else its live site, else its files.
@@ -442,12 +442,12 @@ function previewHtml(preview, project) {
   const microphone = preview.key === "live" && preview.microphone && new URL(preview.href).origin !== location.origin;
   const summary = preview.key === OUTCOME_KEY;
   return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + (microphone ? ' microphone' : '') + '"' + (summary ? ' data-summary' : '') + '>' +
-    '<div class="delivery-artifact-caption">' + previewTabs(project, preview) + '<span>' + (preview.key === "live" ? label : preview.key === OUTCOME_KEY ? "Summary" : esc(preview.name)) + '</span>' +
+    '<div class="delivery-artifact-caption">' + previewTabs(project, preview) + '<span>' + (preview.key === "live" ? label : preview.key === OUTCOME_KEY ? "Result" : esc(preview.name)) + '</span>' +
     // Owner 7 Dec: the summary is not a site, so no "Open site" label: one icon button, its name in the tooltip.
     // Owner 7 Dec: the owner edits the summary page too; Edit sits beside Open, the same icon button.
-    (summary && project && P?.editEnabled ? '<button type="button" class="open-tab" data-edit-summary="' + esc(project.id) + '" aria-label="Edit the summary page" title="Edit">✎</button>' : '') +
+    (summary && project && P?.editEnabled ? '<button type="button" class="open-tab" data-edit-summary="' + esc(project.id) + '" aria-label="Edit the result page" title="Edit">✎</button>' : '') +
     // Owner 7 Dec: the summary opens in the board's reader too, at full size.
-    (summary ? '<button type="button" class="open-tab" data-open-summary="' + esc(project?.id || "") + '" aria-label="Open the summary page" title="Open">⤢</button>' : '') +
+    (summary ? '<button type="button" class="open-tab" data-open-summary="' + esc(project?.id || "") + '" aria-label="Open the result page" title="Open">⤢</button>' : '') +
     (website || image ? '<a class="open-tab"href="' + href + '" target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" title="Open in a new tab">↗</a>' :
       '') + '</div>' +
     (website ? '<div class="delivery-site"><iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms' +

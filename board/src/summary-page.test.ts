@@ -37,7 +37,7 @@ test("Edit reads the starter, Save writes and commits only the summary page", as
     const saved = await (await post("<h1>Mine</h1>")).json();
     assert.equal(saved.changed, true);
     assert.equal(readFileSync(path.join(repo, ".apetown", "index.html"), "utf8"), "<h1>Mine</h1>");
-    assert.equal(git("log", "-1", "--format=%s"), "Summary page edited by the owner");
+    assert.equal(git("log", "-1", "--format=%s"), "Result page edited by the owner");
     assert.deepEqual(git("show", "--name-only", "--format=", "HEAD").split("\n"), [".apetown/index.html"]);
     assert.equal(git("status", "--porcelain"), "M README.md");
 

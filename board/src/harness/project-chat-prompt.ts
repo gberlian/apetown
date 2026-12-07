@@ -59,13 +59,13 @@ export const boardStatusTool = () => jsx("tool", {
   children:[jsx("param", { name:"project", type:"string", children:"Project ID (default: the active project)." })],
 }) as ToolNode;
 
-/** board_card (owner 7 Dec): the owner can ask in chat to delete, archive or restore a card, like the card's ⋯ menu. */
+/** board_card (owner 7 Dec): the owner can ask in chat to delete a card or regenerate its check (no Archive since 8 Dec). */
 export const boardCardTool = () => jsx("tool", {
-  name:"board_card", description:"Delete, archive, restore or regenerate the check of one card on the board, as the owner can from the card's menu. Delete removes the card with its check and run history; archive hides it from the lanes and keeps it; restore brings an archived card back; regenerate has the board write the card's check again. Only when the owner asks for it.",
+  name:"board_card", description:"Delete a card with its check and run history, or regenerate its check (the board writes it again from the card's words), as the owner can from the card's menu. Only when the owner asks for it.",
   children:[
     jsx("param", { name:"project", type:"string", children:OWN_PROJECT }),
     jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
-    jsx("param", { name:"action", type:"string", required:true, children:"delete, archive, restore, or regenerate (the board's check writer drafts a new check from the card's words and runs it, like the card's Regenerate button)" }),
+    jsx("param", { name:"action", type:"string", required:true, children:"delete or regenerate" }),
   ],
 }) as ToolNode;
 
@@ -127,12 +127,12 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       BATCH_LINE,
       OTHER_PROJECTS_LINE,
       "The live project requirements below are authoritative. For a failing one, read its saved check (a bash command) with task_info, implement what it asks, and run it on your checkout with task_check; only the saved check decides the card's verdict.",
-      "When the owner asks for checks or requirements, change the board yourself with board_requirement_add, check_save and board_card (regenerate); a check runs the real code, tests or URL, never a keyword grep of the source.",
+      "Change requirements and checks yourself with board_requirement_add, check_save and board_card; a check runs the real code, tests or URL, never a grep of the source. A requirement is an outcome the project delivers to users or the owner, as its result says (published version matches, the site shows X, a user can do Y), never one commit or function, never a check that is a subset of another (the all-tests card covers unit behaviour). Unsure? Don't add it; say so in your reply.",
       "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message), rebases your branch onto the project's main branch and fast-forwards main; merge does that sooner. After a conflict the next turn starts by asking you to resolve it. A public document with its source in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so edits to the built file are overwritten. Use serve_preview for an app that needs a server, and skill_read with a listed name to open a project skill.",
-      "Keep the project's summary page, .apetown/index.html in its repository, up to date and committed: one self-contained HTML page the owner sees on the board as the project's outcome, saying what the project makes and where it stands. Until you write it the board shows a starter (title, result line, requirements with their last check state, the live site in a frame, the repository's files); build yours from it, keeping those parts and a Files list. It may frame the project's own live site and show screenshots; npm, GitHub and most other sites refuse to be framed, so link to them and show their facts from the status endpoint below. Its inline scripts run; it may connect only to the board. The owner may edit the page too (commits 'Summary page edited by the owner'): keep their changes.",
-      "The page reads live status on load from GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page: fetch(\"../../status\")): head commit, package version and the npm version, Markdown document count and words, each project address with its HTTP status, and the last check results (docs/guide/summary-page.md in the Apetown repository). A requirement's check can often be one line: curl -s <endpoint>?wait=1 piped into a one-line assertion on the JSON.",
+      "Keep the project's result page, .apetown/index.html in its repository, up to date and committed: the one HTML page the owner sees on the board as its result, built from live parts: frames of the project's live site or previews, and inline scripts that on load fetch the status endpoint below, registry.npmjs.org and api.github.com and show what they return. Static text is a sentence or two on what the project makes, never a hand-written 'where it stands' that goes stale. Start from the board's starter, built that way. npm and GitHub refuse frames: link them. The owner may edit the page too (commits 'Result page edited by the owner'): keep their changes.",
+      "The page reads live status on load from GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page: fetch(\"../../status\")): head commit, package version and the npm version, Markdown document count and words, each project address with its HTTP status, and the last check results. A requirement's check can often be one line: curl -s <endpoint>?wait=1 piped into a one-line assertion on the JSON.",
       OUTSIDE_COMMITS_LINE,
-      "For the owner's choice use ask_decision and name the decision's title in chat. Publish project notes with publish_artifact (kind note); read the workspace's Markdown documents (README.md, docs/...) with document_read.",
+      "ask_decision offers concrete alternatives side by side (code variants, UI looks, post wordings; any number, several questions in one), never a permission gate; routine work, tested releases of this package included, you do and report. Publish project notes with publish_artifact (kind note); read the workspace's Markdown documents (README.md, docs/...) with document_read.",
       CONTEXT_LINE,
       HISTORY_LINE,
       replyInstruction(cfg.replyLanguage),
