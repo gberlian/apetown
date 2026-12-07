@@ -551,7 +551,29 @@ aside.panel h2 { font-size:calc(18px * var(--font-scale)); font-weight:500; marg
   .prow .vision { grid-column:1 / -1; grid-row:2; white-space:normal; font-size:calc(13px * var(--font-scale)); }
   .prow .ago { grid-column:2; grid-row:1; }
   nav.top { padding:10px 16px; }
-}`;
+}
+/* Owner 7 Dec: the project page's left side stays put (vision, tabs, brief and summary row) and each of the Inbox,
+   Failing and Passing columns scrolls on its own, its heading and the add box pinned on top. The brief and the summary
+   share a capped row with their own scroll; a narrow or short pane (phone) keeps normal scrolling. */
+.delivery-layout .main-pane { container:mainpane / size; }
+@container mainpane (min-width:790px) and (min-height:420px) {
+  .delivery-layout .main-pane .rpm { height:100%; }
+  .delivery-layout .delivery-board { --lead-cap:min(38dvh,46cqh); height:100%; box-sizing:border-box; display:flex; flex-direction:column; padding-bottom:0; }
+  .delivery-layout .delivery-board > .delivery-error:empty { display:none; }
+  .delivery-layout .delivery-project { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .delivery-layout .project-lead { flex:none; margin-bottom:16px; }
+  .delivery-layout .project-brief { max-height:var(--lead-cap); overflow-y:auto; }
+  .delivery-layout .delivery-preview { max-height:var(--lead-cap); display:flex; flex-direction:column; }
+  .delivery-layout .delivery-preview:has(.delivery-site) { height:var(--lead-cap); }
+  .delivery-layout .delivery-preview > * { flex:none; }
+  .delivery-layout .delivery-preview > :is(.preview-document,.delivery-site) { flex:1 1 auto; min-height:0; max-height:none; height:auto; }
+  .delivery-layout .delivery-preview > img { min-height:0; max-height:100%; }
+  .delivery-layout .project-work { flex:1; min-height:0; grid-template-rows:minmax(0,1fr); grid-auto-rows:auto; align-items:stretch; }
+  .delivery-layout .project-work :is(.task-inbox,.task-lane) { display:flex; flex-direction:column; min-height:0; }
+  .delivery-layout .project-work :is(.task-heading,.task-add,.task-add-error) { flex:none; }
+  .delivery-layout .project-work .task-items { flex:1 1 auto; min-height:0; overflow-y:auto; padding:0 4px 14px 0; }
+}
+`;
 
 const SHARED_JS = `
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
@@ -2682,6 +2704,13 @@ window.addEventListener("popstate", () => {
 });
 ${PROJECT_CHAT_CLIENT}
 ${DELIVERY_BOARD_CLIENT}
+// Each lane scrolls on its own (owner 7 Dec); a refresh replaces a lane's list, so its scroll position is put back.
+{
+  const laneScroll = new Map(), laneKey = list => list.closest(".delivery-project")?.id + (list.closest(".task-inbox") ? " inbox" : " " + list.closest(".task-lane")?.classList[1]);
+  rpm.addEventListener("scroll", e => { if (e.target.matches?.(".task-items")) laneScroll.set(laneKey(e.target), e.target.scrollTop); }, true);
+  new MutationObserver(() => { for (const list of rpm.querySelectorAll(".task-items")) { const top = laneScroll.get(laneKey(list)); if (top && list.scrollTop !== top) list.scrollTop = top; } })
+    .observe(rpm, { childList: true, subtree: true });
+}
 ${DELIVERY_SIDEBAR_CLIENT}
 ${NOTIFY_CLIENT}
 const oldLibrary = { "#project-documents": "docs", "#project-decisions": "decisions" }[location.hash];
