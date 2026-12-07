@@ -10,3 +10,5 @@ How a project's agent remembers, what the board does after each of its turns, an
 6. [Decisions](decisions.md)
 7. [Projects and repositories](projects-and-repositories.md)
 8. [Summary page](summary-page.md)
+
+The same system screen by screen, with annotated screenshots: [Apetown, screen by screen](../explainer/GUIDE.md).
