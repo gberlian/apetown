@@ -173,9 +173,11 @@ aside.panel .pcard.task-detail h2 .inline-value { font:inherit; color:inherit; h
 .task-edit .task-detail-actions { margin:0; }
 .task-edit textarea.check-editor { font:13px/1.45 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace; white-space:pre; overflow:auto; }
 .check-editor-wrap { position:relative; }
-.check-editor-wrap textarea.check-editor { position:relative; display:block; background:transparent; color:transparent; caret-color:var(--text); }
+/* The kit styles every textarea with !important; the editor keeps the check view's look so its highlighted copy lines up. */
+.check-editor-wrap textarea.check-editor { position:relative; display:block; background:transparent !important; color:transparent !important; caret-color:var(--text);
+  font:13px/1.45 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace !important; padding:8px 12px !important; border:1px solid var(--rule) !important; border-radius:6px !important; }
 .check-editor-wrap textarea.check-editor::selection { color:transparent; background:var(--row); }
-.check-editor-hl { position:absolute; inset:0; margin:0; padding:8px; border:1px solid transparent; border-radius:6px; background:var(--ink); color:var(--text);
+.check-editor-hl { position:absolute; inset:0; margin:0; padding:8px 12px; border:1px solid transparent; border-radius:6px; background:var(--ink); color:var(--text);
   font:13px/1.45 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace; white-space:pre; overflow:hidden; pointer-events:none; }
 :is(pre.check-log.hl,.check-editor-hl) :is(.hljs-keyword,.hljs-built_in) { color:var(--syntax-keyword); }
 :is(pre.check-log.hl,.check-editor-hl) .hljs-string { color:var(--syntax-string); }
