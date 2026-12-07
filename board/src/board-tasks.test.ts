@@ -13,7 +13,7 @@ import { projectChatTools, scheduleTools } from "./harness/project-chat-agent.ts
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
 import { DecisionService } from "./decisions.ts";
 
-test("a failing validator records its requirement; a verified commit is not revoked by another checkout's failing run", async () => {
+test("a bash check fails by its exit code and records the commit it ran at; a verified commit is not revoked by another checkout's failing run", async () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-verdicts-")));
   try {
     const ray = "verdict-test";
@@ -25,13 +25,12 @@ test("a failing validator records its requirement; a verified commit is not revo
     const task = addBoardTask(root, ray, project.id, { id: randomUUID(), text: "Create report.txt" });
     expect(taskColumn(task)).toBe("Inbox");
     const failing = await prepareBoardTask(root, ray, project.id, task.id, async () => ({
-      reason: "Checks whether the requested report exists", script: 'if (await Bun.file("report.txt").exists()) { console.log("PASS: report exists"); } else { console.log("FAIL: report missing"); process.exit(1); }',
+      script: "test -f report.txt",
     }));
     expect(taskColumn(failing)).toBe("Failing");
-    expect(failing.requirementCommit).toMatch(/^[0-9a-f]{40}$/);
-    expect(execFileSync("git", ["show", failing.requirementCommit + ":.apetown/requirements/" + task.id + ".md"], {
-      cwd:projectRepository(root, ray, project.id), encoding:"utf8",
-    })).toContain(task.text);
+    expect(failing.script).toBe("test -f report.txt");
+    expect(failing.verdict?.commit).toBe(execFileSync("git", ["rev-parse", "HEAD"], { cwd:projectRepository(root, ray, project.id), encoding:"utf8" }).trim());
+    expect(Object.keys(failing)).not.toContain("requirementCommit");
     const pass = applyBoardVerdict(failing, { exit: 0, output: "PASS: report exists", at: new Date().toISOString(), agent: dev.id });
     expect(taskColumn(pass)).toBe("Passing");
     expect(applyBoardVerdict(pass, { exit: 1, output: "FAIL: report missing", at: pass.verdict!.at, agent: review.id })).toEqual(pass);
@@ -68,7 +67,7 @@ test("a project's agent checks, merges and reads documents only for its own proj
     expect((await revise("Write README.md with the welcome heading.")).status).toBe(200);
     expect(boardTask(root, ray, project.id, task.id).error).toBeUndefined();
     await prepareBoardTask(root, ray, project.id, task.id, async () => ({
-      reason: "Checks the welcome heading", script: 'if ((await Bun.file("README.md").exists()) && (await Bun.file("README.md").text()).includes("# Welcome")) console.log("PASS: welcome heading"); else { console.log("FAIL: welcome heading missing"); process.exit(1); }',
+      script: "grep -qx '# Welcome' README.md",
     }));
     const checkout = await prepareProjectCheckout(root, ray, agent);
     const run = projectChatTools(root, ray, checkout, undefined, agent);

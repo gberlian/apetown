@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DELIVERY_ID, DeliveryError, deliveryProjectFolder, deliveryStore, getBoardProject, projectCodeRepository } from "./delivery-projects.ts";
+import { DELIVERY_ID, DeliveryError, deliveryProjectFolder, deliveryStore, getBoardProject } from "./delivery-projects.ts";
 import { atomicWrite, spawnAsync } from "./harness/tasks.ts";
 import { laneTitle, taskLane } from "./card-lane.ts";
 
@@ -16,11 +15,10 @@ export type BoardTask = {
   question?: string;
   /** Every run of the check, newest last (time, exit code, duration, output). */
   runs?: TaskRun[];
-  requirementCommit?: string;
-  /** The GOALS.md check line this card's script came from (plan-cards.ts); the script follows that line while unchanged. */
-  planCheck?: string;
   /** When the owner archived the card: kept, but out of the lanes, the check queue and the agent's board. */
   archived?: string;
+  /** The GOALS.md check line this card's script came from (plan-cards.ts); the script follows that line while unchanged. */
+  planCheck?: string;
   failures: { id: string; at: string; output: string }[];
 };
 export type TaskRun = { at: string; exit: number; ms?: number; output: string };
@@ -151,57 +149,41 @@ export async function withTaskCheck<T>(root: string, ray: string, project: strin
 }
 
 export function saveBoardTask(root: string, ray: string, task: BoardTask) {
-  const repo = task.verdict?.exit === 1 && !task.requirementCommit ? projectCodeRepository(root, ray, task.project) : undefined;
-  const next = repo ? { ...task, requirementCommit: commitRequirement(repo, task) } : task;
+  // Cards saved before 7 Dec may carry requirementCommit, a leftover of the old review flow; it is dropped on save.
+  const { requirementCommit: _, ...next } = task as BoardTask & { requirementCommit?: string };
   atomicWrite(fileFor(root, ray, task.project, task.id), JSON.stringify(next));
-  return next;
+  return next as BoardTask;
 }
 
-function commitRequirement(repo: string, task: BoardTask) {
-  const relative = ".apetown/requirements/" + task.id + ".md";
-  const file = path.join(repo, relative);
-  const command = (...args: string[]) => {
-    const result = spawnSync("git", args, { cwd:repo, encoding:"utf8", timeout:5000 });
-    if (result.status !== 0) throw new DeliveryError(result.stderr?.trim() || "Could not commit the requirement.", 409);
-    return result.stdout.trim();
-  };
-  for (const dir of [".apetown", ".apetown/requirements"]) {
-    const folder = path.join(repo, dir);
-    mkdirSync(folder, { recursive:true });
-    if (realpathSync(folder) !== path.join(realpathSync(repo), dir)) throw new DeliveryError("The requirements folder must be inside this repository.");
-  }
-  const content = "# Requirement\n\n" + task.text + "\n";
-  const previous = command("log", "-1", "--format=%H", "--", relative);
-  if (previous && command("show", previous + ":" + relative) === content.trim()) return previous;
-  atomicWrite(file, content);
-  command("add", "-f", "--", relative);
-  command("-c", "user.name=Apetown", "-c", "user.email=apetown@localhost", "commit", "--only", "-m", "Record requirement", "--", relative);
-  return command("rev-parse", "HEAD");
-}
+/** The shell a check runs in: Git Bash on Windows (owner 7 Dec: a check is a plain bash command), bash elsewhere. */
+export const CHECK_SHELL = process.env.BOARD_CHECK_SHELL || (process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash");
+/** A check gets this long, then it counts as could not run. */
+export const CHECK_TIMEOUT_MS = 40_000;
 
+/** A card's check is a bash command (owner 7 Dec: "bun test" is the check that all unit tests pass). It runs in the
+ * project's repository; exit 0 passes, any other exit fails, and its output is kept as is. Exit 2 in the verdict means
+ * the command could not run at all (no shell, or it ran out of time): the board keeps the last real verdict then. */
 export async function runBoardValidation(script: string, cwd: string, agent?: string): Promise<TaskVerdict> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(JSX_AI_|.*(?:_API_KEY|_TOKEN|_SECRET)$)/i.test(key)));
   const started = Date.now();
-  const result = await spawnAsync(process.execPath, ["--eval", script], { cwd, timeout: 40_000, env, max: 12_000 });
+  // The whole output is read (a test run prints its summary last) and its last 8,000 characters are kept.
+  const result = await spawnAsync(CHECK_SHELL, ["-c", script], { cwd, timeout: CHECK_TIMEOUT_MS, env, max: 4 * 1024 * 1024 });
   const ms = Date.now() - started;
-  const output = (result.stdout + result.stderr + (result.error?.message ?? "")).trim().slice(-8000);
-  // Code 2 represents a broken or unavailable check. The board leaves its last real verdict in place.
-  const expected = result.status === 0 ? /^PASS:/m : /^FAIL:/m;
-  const exit = result.error || !expected.test(output) ? 2 : result.status ?? 2;
+  const why = result.error && (/ timed out$/.test(result.error.message) ? "The check ran longer than " + CHECK_TIMEOUT_MS / 1000 + " s and was stopped." : result.error.message);
+  const output = [result.stdout.trimEnd(), result.stderr.trimEnd(), why].filter(Boolean).join("\n").trim().slice(-8000);
+  const exit = result.error || result.status == null ? 2 : result.status === 0 ? 0 : 1;
   if (exit === 0 && agent) {
     const status = await spawnAsync("git", ["status", "--porcelain"], { cwd, timeout: 4000, max: 2000 });
     if (status.status !== 0 || status.stdout.trim()) {
       return { at: new Date().toISOString(), exit: 2, output: "The check passed. Commit the verified checkout changes and rerun it.", agent, ms };
     }
   }
-  const git = exit === 0
-    ? await spawnAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: 4000, max: 1000 })
-    : undefined;
-  return { at: new Date().toISOString(), exit, output, agent, ms, commit: git?.status === 0 ? git.stdout.trim() : undefined };
+  const git = await spawnAsync("git", ["rev-parse", "HEAD"], { cwd, timeout: 4000, max: 1000 });
+  return { at: new Date().toISOString(), exit, output, agent, ms, commit: git.status === 0 ? git.stdout.trim() : undefined };
 }
 
 export function applyBoardVerdict(task: BoardTask, verdict: TaskVerdict): BoardTask {
-  // A failing run from another checkout (another agent, or the board's own run) cannot revoke a verified commit.
+  // A failing run from another checkout (another agent, or the board's own run) cannot revoke a passing agent's commit.
   if (task.verdict?.exit === 0 && verdict.agent !== task.verdict.agent && verdict.exit !== 0) return task;
   const runs = withRun(task, verdict);
   if (![0, 1].includes(verdict.exit)) {

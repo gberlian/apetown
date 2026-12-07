@@ -68,12 +68,12 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
       const project = named || projectId;
       if (!project) return { content: "Name the project (its ID or result number).", isError: true };
       if (projectId && project !== projectId) return { content: "This agent works only on its own project.", isError: true };
-      const script = typeof call.args.script === "string" ? call.args.script : "", explanation = typeof call.args.explanation === "string" ? call.args.explanation : "";
+      const script = typeof call.args.script === "string" ? call.args.script : "";
       try {
         if (call.name === "board_card") return { content: await boardCardAction(root, ray, project, String(call.args.card ?? ""), String(call.args.action ?? "") as CardAction) };
         const task = call.name === "check_save"
-          ? await saveTaskCheck(root, ray, project, findBoardTask(root, ray, project, String(call.args.card ?? "")).id, script, explanation)
-          : await addRequirement(root, ray, project, String(call.args.text ?? ""), script.trim() ? { script, explanation } : undefined);
+          ? await saveTaskCheck(root, ray, project, findBoardTask(root, ray, project, String(call.args.card ?? "")).id, script)
+          : await addRequirement(root, ray, project, String(call.args.text ?? ""), script.trim() ? { script } : undefined);
         const head = (call.name === "check_save" ? "Saved the check of card " : "Added card ") + task.id + ": " + task.text.slice(0, 160);
         if (!task.verdict && !task.error) return { content: head + ". It has no check yet: write one with check_save." };
         const run = task.runs?.at(-1);

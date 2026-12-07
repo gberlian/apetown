@@ -48,7 +48,7 @@ export const boardCardTool = () => jsx("tool", {
 }) as ToolNode;
 
 /** Owner 7 Dec: asked for more checks, the agent said it "can't edit it from here". A check is real behaviour, run. */
-const REAL_CHECK = "A check must test real behaviour: run the code or its tests, build it, or request the URL, and judge the output. Never grep the source for keywords. It runs as JavaScript (bun --eval) in the project's repository and must finish within 40 seconds; print a first line starting PASS: or FAIL: with one finding per line after it, and exit 0 for pass, 1 for fail, 2 if it cannot be checked.";
+const REAL_CHECK = "A check is one bash command, usually one line, run with bash (Git Bash on Windows) in the project's repository: exit 0 passes, any other exit fails, and its output is shown as is. Write the shortest command that proves the requirement by real behaviour: bun test, bun test <file>, a build, or curl -sf <url> >/dev/null. No wrapper scripts, no bun -e or node -e programs, no keyword grep of the source. It must finish within 40 seconds.";
 
 /** board_requirement_add: the board's New requirement box, for the agent (owner 7 Dec). */
 export const requirementAddTool = () => jsx("tool", {
@@ -56,19 +56,17 @@ export const requirementAddTool = () => jsx("tool", {
   children:[
     jsx("param", { name:"project", type:"string", children:"Project ID, or the result number for a numbered project (default: the active project)." }),
     jsx("param", { name:"text", type:"string", required:true, children:"The requirement, one plain sentence of up to 4,000 characters." }),
-    jsx("param", { name:"script", type:"string", children:"Optional check script (JavaScript run by bun in the project's repository)." }),
-    jsx("param", { name:"explanation", type:"string", children:"With script: what the check runs and why it proves the requirement, in plain words; it becomes the script's leading comment." }),
+    jsx("param", { name:"script", type:"string", children:"Optional check: one bash command run in the project's repository, e.g. bun test test/login.test.ts." }),
   ],
 }) as ToolNode;
 
 /** check_save: the card's Edit check, for the agent (owner 7 Dec): replaces the check, runs it, keeps the run history. */
 export const checkSaveTool = () => jsx("tool", {
-  name:"check_save", description:"Write or replace the check of one card, as the owner can with the card's Edit check. The script and its explanation are saved, the check runs at once on the project's repository, and the result is returned and added to the card's run history. " + REAL_CHECK + " Use it when the owner asks for a better or a new check; read the current one with board_status first.",
+  name:"check_save", description:"Write or replace the check of one card, as the owner can with the card's Edit check. The command is saved, the check runs at once on the project's repository, and the result is returned and added to the card's run history. " + REAL_CHECK + " Use it when the owner asks for a better or a new check; read the current one with board_status first.",
   children:[
     jsx("param", { name:"project", type:"string", children:"Project ID, or the result number for a numbered project (default: the active project)." }),
     jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
-    jsx("param", { name:"script", type:"string", required:true, children:"The check script (JavaScript run by bun in the project's repository), up to 24,000 characters." }),
-    jsx("param", { name:"explanation", type:"string", required:true, children:"What the check runs and why it proves the requirement, in plain words; it becomes the script's leading comment." }),
+    jsx("param", { name:"script", type:"string", required:true, children:"The check: one bash command run in the project's repository, e.g. bun test or curl -sf https://example.com/ >/dev/null." }),
   ],
 }) as ToolNode;
 
@@ -94,7 +92,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       "You are this project's Apetown agent, the one agent that works on it. Work according to the owner's brief in your context file and the owner's new message.",
       "Use bash (run) for files and commands in your own checkout, with short timeouts (60 s or less) unless it is a build or test. When the owner asks about the inbox, cards, checks or decisions, they mean the Apetown board: read it with board_status, not files in the checkout.",
       BATCH_LINE,
-      "The live project requirements below are authoritative. For a failing requirement, inspect its Git commit when supplied and read its saved validator with task_info. Requirements under .apetown/requirements are board records. Implement what it asks, and use task_check to run a task's check on your checkout. Only the saved validator determines the card's verdict.",
+      "The live project requirements below are authoritative. For a failing requirement, read its saved check (a bash command) with task_info. Implement what it asks, and use task_check to run a task's check on your checkout. Only the saved check determines the card's verdict.",
       "When the owner asks for checks or requirements, use board_requirement_add, check_save and board_card (regenerate) to change the board yourself; a check runs the real code, tests or URL, never a keyword grep of the source.",
       "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message), rebases your branch onto the project's main branch and fast-forwards main, so your work lands in the project folder. Call merge to do that sooner. If a merge conflicts, the next turn starts by asking you to resolve it in your checkout. A public document whose source is in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so changes made to that built file in the repository are overwritten. Use serve_preview for an app that needs a server. Open project skills with skill_read using their listed names.",
       "Keep the project's outcome page, .apetown/index.html in its repository, up to date and commit it: one self-contained HTML page the owner sees on the board as the project's outcome, summarising what the project makes and where it stands. Until you write it, the board shows a starter summary in its place (the project's title, its result line, the requirements with their last check state, the live site in a frame, and the repository's files); write your own from that, keep those parts and a Files list, and maintain it after each change. It runs without scripts: plain HTML and CSS; it may embed the live site in an iframe, screenshots and status.",

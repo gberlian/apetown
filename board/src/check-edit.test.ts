@@ -20,15 +20,15 @@ test("Edit saves and reruns a card's check; Regenerate clears it and starts a ne
     const id = randomUUID();
     createDeliveryProject(root, ray, { id, title: "Club guide", expectations: "Write the guide" });
     const task = addBoardTask(root, ray, id, { id: randomUUID(), text: "The guide names the opening time" });
-    saveBoardTask(root, ray, { ...task, script: "console.log('PASS: old'); process.exit(0)", verdict: { at: new Date().toISOString(), exit: 0, output: "PASS: old" } });
+    saveBoardTask(root, ray, { ...task, script: "echo old", verdict: { at: new Date().toISOString(), exit: 0, output: "old" } });
     const post = (body: unknown) => handleDeliveryProjects(new Request("http://localhost/api/rays/demo/projects/" + id + "/tasks/" + task.id, {
       method: "POST", body: JSON.stringify(body),
     }), root, [ray], true);
 
-    const edited = await (await post({ script: "console.log('FAIL: no opening time'); process.exit(1)" })).json();
+    const edited = await (await post({ script: "echo 'FAIL: no opening time'; exit 1" })).json();
     expect(edited.script).toContain("no opening time");
     expect(edited.verdict.exit).toBe(1);
-    expect(edited.verdict.output).toContain("FAIL: no opening time");
+    expect(edited.verdict.output).toBe("FAIL: no opening time");
     expect(boardTask(root, ray, id, task.id).verdict?.exit).toBe(1);
 
     expect((await post({ script: "   " })).status).toBe(400);

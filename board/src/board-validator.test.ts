@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { addBoardTask, boardTask, taskColumn, type BoardTask } from "./board-tasks.ts";
-import { NeedsDetail, oneLineQuestion, prepareBoardTask, withExplanation, writeBoardCheck } from "./board-validator.ts";
+import { addBoardTask, boardTask, runBoardValidation, taskColumn, type BoardTask } from "./board-tasks.ts";
+import { NeedsDetail, oneLineQuestion, prepareBoardTask, writeBoardCheck } from "./board-validator.ts";
 import { createDeliveryProject } from "./delivery-projects.ts";
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
 import { createNewProject } from "./new-project.ts";
 
-const passing = { reason: "Checks nothing real", script: 'console.log("PASS: ok")' };
+const passing = { script: "echo ok" };
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function workspace(root: string, ray: string) {
   await createNewProject(root, { name: ray, mission: "Build a verified file", provider: "codex" }, {
@@ -78,9 +78,15 @@ test("a refusal becomes one short question; an added detail is kept and the chec
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test("an explanation returned apart from the script becomes the script's leading comment", () => {
-  expect(withExplanation('console.log("PASS: ok")', "Checks ok.\nAssumes the page.")).toBe('// Checks ok.\n// Assumes the page.\nconsole.log("PASS: ok")');
-  expect(withExplanation("// Own comment\nconsole.log(1)", "ignored")).toBe("// Own comment\nconsole.log(1)");
+test("a check is a bash command: exit 0 passes, any other exit fails, and its output is kept as is", async () => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-bash-check-")));
+  try {
+    const pass = await runBoardValidation('echo "$((2 + 3)) tests" && test -d .', dir);
+    expect([pass.exit, pass.output]).toEqual([0, "5 tests"]);
+    const fail = await runBoardValidation("echo checking; echo missing >&2; exit 3", dir);
+    expect([fail.exit, fail.output]).toEqual([1, "checking\nmissing"]);
+    expect((await runBoardValidation("no-such-command-here", dir)).exit).toBe(1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("every check run is kept with its exit code and duration", async () => {
@@ -92,6 +98,6 @@ test("every check run is kept with its exit code and duration", async () => {
     expect(done.runs).toHaveLength(1);
     expect(done.runs![0]!.exit).toBe(0);
     expect(typeof done.runs![0]!.ms).toBe("number");
-    expect(done.script!.startsWith("// Checks nothing real")).toBe(true);
+    expect([done.script, done.runs![0]!.output]).toEqual(["echo ok", "ok"]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

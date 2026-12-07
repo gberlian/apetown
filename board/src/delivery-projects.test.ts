@@ -79,7 +79,7 @@ test("manual projects keep their expectations and delivered snapshots when the p
 
     const task = addBoardTask(root, ray, id, { id:randomUUID(), text:"Include the club opening time" });
     await prepareBoardTask(root, ray, id, task.id, async () => ({
-      reason:"Check the opening time", script:'console.log("FAIL: opening time is missing"); process.exit(1);',
+      script:'echo "FAIL: opening time is missing"; exit 1',
     }));
     const liveContext = await projectChatContext(root, ray, chat.id);
     expect(liveContext.system).toContain("Failing " + task.id + " Include the club opening time");

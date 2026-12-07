@@ -4,18 +4,17 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { addBoardTask, applyBoardVerdict, archiveBoardTask, boardTask, deleteBoardTask, findBoardTask, runBoardValidation, saveBoardTask, withTaskCheck } from "./board-tasks.ts";
-import { withExplanation, writeBoardCheck } from "./board-validator.ts";
+import { writeBoardCheck } from "./board-validator.ts";
 import { DeliveryError, getBoardProject, projectCodeRepository } from "./delivery-projects.ts";
 
 export type CardAction = "delete" | "archive" | "restore" | "regenerate";
 export const CARD_ACTIONS: readonly CardAction[] = ["delete", "archive", "restore", "regenerate"];
 
-/** Edit check (owner 6 Dec): a script written by hand replaces the card's check and runs at once on the project's
- * repository; the run joins the card's history. The card's Edit check button and the agent's check_save share it.
- * An explanation, when given, becomes the script's leading comment block (the one place a check explains itself). */
-export async function saveTaskCheck(root: string, ray: string, project: string, id: string, script: string, explanation = "") {
-  const body = script.trim(), text = explanation.trim() ? withExplanation(body, explanation, true) : body;
-  if (!body || text.length > 24_000) throw new DeliveryError("Enter a check script of up to 24,000 characters.");
+/** Edit check (owner 6 Dec): a bash command written by hand replaces the card's check and runs at once on the project's
+ * repository; the run joins the card's history. The card's Edit check button and the agent's check_save share it. */
+export async function saveTaskCheck(root: string, ray: string, project: string, id: string, script: string) {
+  const text = script.trim();
+  if (!text || text.length > 24_000) throw new DeliveryError("Enter a check command of up to 24,000 characters.");
   const cwd = projectCodeRepository(root, ray, project) || path.join(root, ray);
   return withTaskCheck(root, ray, project, id, async task =>
     saveBoardTask(root, ray, applyBoardVerdict({ ...task, script: text, reason: undefined, question: undefined, verdict: undefined, error: undefined }, await runBoardValidation(text, cwd))));
@@ -31,15 +30,15 @@ export async function regenerateTaskCheck(root: string, ray: string, project: st
 
 /** New requirement (the board's "Describe a requirement…" box, owner 7 Dec for the agent): a card in the project's
  * Inbox. Without a check it says "No check yet" until one is written; with one, it is saved and run at once. */
-export async function addRequirement(root: string, ray: string, project: string, text: string, check?: { script: string; explanation?: string }) {
+export async function addRequirement(root: string, ray: string, project: string, text: string, check?: { script: string }) {
   const task = addBoardTask(root, ray, project, { id: randomUUID(), text });
-  return check?.script?.trim() ? saveTaskCheck(root, ray, project, task.id, check.script, check.explanation) : task;
+  return check?.script?.trim() ? saveTaskCheck(root, ray, project, task.id, check.script) : task;
 }
 
 export async function boardCardAction(root: string, ray: string, project: string, card: string, action: CardAction): Promise<string> {
   if (!CARD_ACTIONS.includes(action)) throw new DeliveryError("Choose delete, archive, restore or regenerate.");
   getBoardProject(root, ray, project);
-  // Every requirement is a card (a numbered project's plan lines were moved to cards, migrate-plan-cards.ts).
+  // Every requirement is a card (a numbered project's plan lines are synced to cards, plan-cards.ts).
   const task = findBoardTask(root, ray, project, card);
   if (action === "regenerate") {
     const next = await regenerateTaskCheck(root, ray, project, task.id);
