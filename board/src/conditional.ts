@@ -41,6 +41,16 @@ export async function answerByRevision(req: Asking, key: string, revision: strin
   return json(k.text, k.etag);
 }
 
+/** Answers `build()` as JSON, built again only when `signature` (cheap file stamps) changed or the kept answer is older
+ * than `maxAgeMs`, which catches what the stamps miss. The ETag is the body's, so a rebuild that changed nothing still
+ * answers 304. */
+export async function answerBySignature(req: Asking, key: string, signature: string, maxAgeMs: number, build: () => Promise<unknown> | unknown): Promise<Response> {
+  const last = kept.get(key);
+  const k = last?.revision === signature && Date.now() - last.at < maxAgeMs ? last
+    : await keep(key, async () => { const text = JSON.stringify(await build()); return { at: Date.now(), text, etag: tag(text), revision: signature }; });
+  return matches(req.headers.get("if-none-match"), k.etag) ? unchanged(k.etag) : json(k.text, k.etag);
+}
+
 /** A polled answer kept from the last ask within `ttlMs` (any tab), or null: the caller builds it then. */
 export function keptAnswer(req: Asking, key: string, ttlMs: number, now = Date.now()): Response | null {
   const k = kept.get(key);

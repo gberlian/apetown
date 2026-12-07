@@ -172,3 +172,6 @@ export function startBoardValidator(root: string, draft: Draft = draftBoardValid
   timer.unref?.();
   return () => clearInterval(timer);
 }
+
+/** The checks being written for one workspace right now, for the project list's signature (it shows their queue). */
+export const checksBeingWritten = (ray: string) => [...running.values()].filter(item => item.ray === ray).map(item => item.id).sort().join(",");

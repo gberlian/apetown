@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { answerByRevision, clearAnswers, keepAnswer, keptAnswer } from "./conditional.ts";
+import { answerByRevision, answerBySignature, clearAnswers, keepAnswer, keptAnswer } from "./conditional.ts";
 import { headFromFiles } from "./harness/project-chats.ts";
 
 const asking = (etag?: string) => new Request("http://x.test/", etag ? { headers: { "if-none-match": etag } } : {});
@@ -62,4 +62,25 @@ test("a checkout's HEAD is read from its git files: plain repo, worktree file, p
     expect(headFromFiles(co)).toBe(sha);
     expect(headFromFiles(path.join(dir, "missing"))).toBeNull();
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a signature answer is built again only when its stamps change or it is too old, and a same body stays 304", async () => {
+  clearAnswers();
+  let builds = 0, body = "a";
+  const build = () => { builds++; return { body }; };
+  const first = await answerBySignature(asking(), "s", "sig1", 60_000, build);
+  const etag = first.headers.get("etag")!;
+  expect((await answerBySignature(asking(etag), "s", "sig1", 60_000, build)).status).toBe(304);
+  expect(builds).toBe(1);
+  // New stamps, same body: built again, still 304 for the page.
+  expect((await answerBySignature(asking(etag), "s", "sig2", 60_000, build)).status).toBe(304);
+  expect(builds).toBe(2);
+  // Too old: built again whatever the stamps, and a changed body reaches the page.
+  body = "b";
+  const late = await answerBySignature(asking(etag), "s", "sig2", 0, build);
+  expect(late.status).toBe(200); expect(await late.json()).toEqual({ body: "b" }); expect(builds).toBe(3);
+  // A board write clears it.
+  clearAnswers();
+  await answerBySignature(asking(), "s", "sig2", 60_000, build);
+  expect(builds).toBe(4);
 });

@@ -9,7 +9,9 @@ import { repoCommits, repoRowAsync } from "./repos-tab.ts";
 import { gitQueued } from "./git-queue.ts";
 import { readConfig } from "./harness/provider.ts";
 import { addBoardTask, addTaskDetail, applyBoardVerdict, archiveBoardTask, boardTask, boardTasks, deleteBoardTask, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
-import { boardQueue, writeBoardCheck } from "./board-validator.ts";
+import { boardQueue, checksBeingWritten, writeBoardCheck } from "./board-validator.ts";
+import { answerBySignature } from "./conditional.ts";
+import { children, fingerprint } from "./change-gate.ts";
 import { lastTurnChecks } from "./turn-checks.ts";
 import { existsSync } from "node:fs";
 import { OUTCOME_PAGE } from "./delivery-projects.ts";
@@ -27,6 +29,20 @@ export function skillSeed(root: string, ray: string, project: string): string[] 
   const primary = chats.find(chat => chat.projectId === project);
   const selected = primary ? [primary] : chats.filter(chat => chat.watchedProjects.includes(project));
   return [...new Set(selected.flatMap(chat => getProjectChat(root, ray, chat.id).watch?.skills ?? []))];
+}
+
+/** How long a kept project list may be served unchanged: what the folder stamps below miss shows within this time. */
+export const LIST_MAX_AGE_MS = 10_000;
+/** Stamps of what the project list is built from: the results, each project's folders, each agent chat's files and
+ * the checks being written. Files are replaced by rename, which changes their folder's stamp. */
+export function projectListSignature(root: string, ray: string) {
+  const board = path.join(root, ray, ".board"), store = path.join(board, "projects"), chats = path.join(board, "harness", "chats");
+  return fingerprint([
+    path.join(root, ray, "GOALS.md"), path.join(board, "tasks"),
+    ...["harness.json", "settings.json", "port", "project-previews.json", "project-repos.json"].map(file => path.join(board, file)),
+    store, ...children(store).flatMap(id => [path.join(store, id), ...children(path.join(store, id)).map(name => path.join(store, id, name))]),
+    chats, ...children(chats).flatMap(id => ["", "chat.json", "watch.json", "turn-checks.json", "turns"].map(name => path.join(chats, id, name))),
+  ]) + "#" + checksBeingWritten(ray);
 }
 
 export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|pause|artifacts|tasks|preview|code|skills|decisions|summary)(?:\/(.+))?)?$/;
@@ -72,12 +88,12 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         if (file === OUTCOME_PAGE && !projectRepositoryHas(root, ray!, id, OUTCOME_PAGE)) return starterOutcomePage(root, ray!, id, new URL(req.url).hostname);
         return openRepositoryPreview(root, ray!, id, file);
       }
-      if (!id) {
+      if (!id) return await answerBySignature(req, "projects:" + ray + ":" + new URL(req.url).hostname, projectListSignature(root, ray!), LIST_MAX_AGE_MS, () => {
         const chats = listProjectChats(root, ray!), projects = boardProjects(root, ray!);
         const tasks = new Map(projects.map(project => [project.id, boardTasks(root, ray!, project.id, true).map(task =>
           ({ ...task, checking: isBoardTaskChecking(root, ray!, project.id, task.id) }))]));
         const queue = boardQueue(root, ray!, [...tasks.values()].flat().filter(task => !task.archived));
-        return Response.json({ connected: !!readConfig(root, ray!), projects: projects.map(project => {
+        return { connected: !!readConfig(root, ray!), projects: projects.map(project => {
           const watchers = chats.filter(chat => chat.watchedProjects.includes(project.id))
             .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
           const repository = projectCodeRepository(root, ray!, project.id);
@@ -98,8 +114,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
             tasks: tasks.get(project.id)!.map(task => ({ ...task, queue: queue.get(task.id) })),
             artifacts,
           };
-        }) });
-      }
+        }) };
+      });
     } else if (!id) {
       const body = await req.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
