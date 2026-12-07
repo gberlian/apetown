@@ -16,6 +16,7 @@ import { readRayGoals } from "./goals.ts";
 import { atomicWrite } from "./harness/tasks.ts";
 import { CHAT_ID, checkoutPath, getProjectChat, listProjectChats, prepareProjectCheckout } from "./harness/project-chats.ts";
 import { projectNames } from "./projects.ts";
+import { syncPlanCardsIfChanged } from "./plan-cards.ts";
 
 
 export type Requirement = { name: string; declaration: string; run: () => Promise<{ pass: boolean; output: string }> };
@@ -64,6 +65,7 @@ export function newestTurn(root: string, ray: string, id: string): Turn | undefi
 
 /** Every requirement of one project: its result check and each card with a saved check. */
 export function projectRequirements(root: string, ray: string, project: string, checks: CheckService, agent?: { id: string; checkout: string }): Requirement[] {
+  syncPlanCardsIfChanged(root, ray);
   const out: Requirement[] = [];
   const workspace = path.join(root, ray);
   const record = (id: string, spec: CheckSpec) => async () => {
@@ -76,7 +78,7 @@ export function projectRequirements(root: string, ray: string, project: string, 
     const declaration = (goal?.checkDeclarations ?? []).join("\n");
     const spec = parseCheckDeclaration(declaration);
     if (goal && spec && spec.kind !== "manual") out.push({ name: "Result: " + goal.title, declaration, run: record(goal.id, spec) });
-    // A plan line's own check line moved into its card's script (migrate-plan-cards.ts); the cards run below.
+    // A plan line's own check line is its card's script (plan-cards.ts); the cards run below.
   }
   for (const task of boardTasks(root, ray, project)) {
     if (!task.script) continue;

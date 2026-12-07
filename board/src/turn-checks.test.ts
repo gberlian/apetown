@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { CheckService } from "./checks.ts";
 import { boardTasks } from "./board-tasks.ts";
-import { migratePlanCards } from "./migrate-plan-cards.ts";
+import { syncPlanCards } from "./plan-cards.ts";
 import { projectRequirements, recordOutcomes, runRequirements, type CheckOutcome } from "./turn-checks.ts";
 
 const fail = (name: string, output = "exit 1\nboom"): CheckOutcome => ({ name, declaration: "check: run x", pass: false, output });
@@ -38,7 +38,7 @@ test("a project's requirements are its result check and each card's check, recor
   ].join("\n"));
   const checks = new CheckService(root, path.join(root, ".data"));
   // A plan line's check line moved into its card's script (once); the cards run as cards.
-  assert.equal(migratePlanCards(root, ray), 3);
+  assert.equal(syncPlanCards(root, ray), 3);
   const reqs = projectRequirements(root, ray, "1", checks);
   assert.deepEqual(reqs.map(r => r.name), ["Result: Ship it", "Card: Write the page", "Card: Draw the logo"]);
   const out = await runRequirements(reqs);

@@ -8,7 +8,9 @@ import { projectRepos, type RepoRow } from "./repos-tab.ts";
 import { projectServices, type ServiceRow } from "./services-tab.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
-import { cardLane } from "./card-lane.ts";
+import { taskLane } from "./card-lane.ts";
+import { boardTasks } from "./board-tasks.ts";
+import { syncPlanCardsIfChanged } from "./plan-cards.ts";
 import { parseRpm, setStepMark, setStepProof, type Rpm, type Step } from "./rpm.ts";
 import { makeRayCard, expandHandoff } from "./ray-goals-api.ts";
 import { newestResume } from "./board.ts";
@@ -47,12 +49,12 @@ export function readRpm(root: string, ray: string): Rpm {
 /** A project with a .board/hidden file is left off the daily board; folder and history stay (owner 1 Dec: Ship v1). */
 export function isHiddenProject(root: string, ray: string): boolean { return isFile(path.join(root, ray, ".board", "hidden")); }
 
-/** results[].done counts ticked cards; results[].passing counts cards in the Passing lane (cardLane: their own check ran
- * and passed), read through cardStatus, the last status of a card's check. */
-export function listProjects(root: string, running: string[], sessions: Record<string, SessionInfo>, now = Date.now(), includeHidden = false,
-  cardStatus: (ray: string, result: string, step: Step) => string | null = () => null): ProjectRow[] {
+/** results[].passing (and done) count the result's requirement cards whose check ran and passed (taskLane); total
+ * counts its live cards. The cards are the one source: GOALS.md plan lines are synced to them first (plan-cards.ts). */
+export function listProjects(root: string, running: string[], sessions: Record<string, SessionInfo>, now = Date.now(), includeHidden = false): ProjectRow[] {
   const live = new Set(running.map((r) => r.toLowerCase()));
   const rows = projectRays(root).filter((ray) => includeHidden || !isHiddenProject(root, ray)).map((ray) => {
+    syncPlanCardsIfChanged(root, ray);
     const rpm = readRpm(root, ray);
     const s = sessions[ray];
     const resume = newestResume(ray, root);
@@ -60,8 +62,10 @@ export function listProjects(root: string, running: string[], sessions: Record<s
     const lastActivity = Math.max(files, s?.ago != null ? now - s.ago : 0);
     let created = 0; try { const st = statSync(path.join(root, ray)); created = st.birthtimeMs || st.ctimeMs; } catch {}
     return { ray, name: workspaceDisplayName(path.join(root, ray)) ?? rpm.name, vision: rpm.vision, running: live.has(ray.toLowerCase()), session: s?.session ?? "stopped", lastActivity, created,
-      results: rpm.results.map((r) => ({ id: r.id, title: r.title, done: r.steps.filter((x) => x.mark === "x").length,
-        passing: r.steps.filter((x) => cardLane({ check: x.check, checkStatus: x.check ? cardStatus(ray, r.id, x) : null }) === "passing").length, total: r.steps.length, now: r.steps.some((x) => x.mark === "~") })) };
+      results: rpm.results.map((r) => {
+        const cards = boardTasks(root, ray, r.id), passing = cards.filter((t) => taskLane(t) === "passing").length;
+        return { id: r.id, title: r.title, done: passing, passing, total: cards.length, now: r.steps.some((x) => x.mark === "~") };
+      }) };
   });
   // Owner 28 Nov: newest on top; 29 Nov: the row shows its last activity, so the project that moved last is on top.
   return rows.sort((a, b) => (b.lastActivity ?? 0) - (a.lastActivity ?? 0) || b.created - a.created || a.ray.localeCompare(b.ray));

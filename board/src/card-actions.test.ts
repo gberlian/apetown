@@ -11,7 +11,7 @@ import { createNewProject } from "./new-project.ts";
 import { applyEdit } from "./projects-api.ts";
 import { parseRpm } from "./rpm.ts";
 import { boardStatus } from "./harness/board-status.ts";
-import { migratePlanCards } from "./migrate-plan-cards.ts";
+import { syncPlanCards } from "./plan-cards.ts";
 
 async function workspace(root: string, ray: string) {
   await createNewProject(root, { name: ray, mission: "Build a verified file", provider: "codex" }, {
@@ -74,7 +74,7 @@ test("the agent's board_card tool edits a numbered project's cards (its plan lin
     await workspace(root, ray);
     const file = path.join(root, ray, "GOALS.md");
     writeFileSync(file, GOALS);
-    expect(migratePlanCards(root, ray)).toBe(4);
+    expect(syncPlanCards(root, ray)).toBe(4);
     expect(await boardCardAction(root, ray, "1", "Third", "archive")).toContain("Archived");
     expect(boardTasks(root, ray, "1").map(task => task.text)).not.toContain("Third card");
     expect(await boardCardAction(root, ray, "1", "Third", "restore")).toContain("Restored");

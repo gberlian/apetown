@@ -24,7 +24,7 @@ import { renderDoc, serveDocAsset, safeUnder } from './docs-page.ts';
 import { handleHarnessRoutes, isHarnessProject } from './harness-routes.ts';
 import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts';
 import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
-import { migrateAllPlanCards } from './migrate-plan-cards.ts';
+import { syncAllPlanCards } from './plan-cards.ts';
 import { resumeInterruptedTurns, runningTurns } from './harness/project-chats.ts';
 import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
@@ -44,8 +44,8 @@ import { startJobScanStore } from './jobs-cache-store.ts';
 const markdownModule = readFileSync(new URL(import.meta.resolve("markdown-it/browser")));
 const s=settings();
 process.env.APETOWN_WORKSPACE_ROOT = s.root;
-// Owner 7 Dec: GOALS.md plan lines become requirement cards, once per workspace (a backup is kept in .board/projects/backup).
-{const moved=migrateAllPlanCards(s.root,projectNames(s.root));if(moved)console.log('Plan lines moved to requirement cards: '+moved);}
+// Owner 7 Dec: GOALS.md plan lines are requirement cards, synced whenever GOALS.md changes (a backup is kept first).
+{const moved=syncAllPlanCards(s.root,projectNames(s.root));if(moved)console.log('Plan lines synced to requirement cards: '+moved);}
 const config=loadConfig();
 const decisions=new DecisionService(s.root);
 const checks=new CheckService(s.root,installDir(),Date.now,false,config.features?.priorityChecks);

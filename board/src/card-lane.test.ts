@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CARD_LANE_JS, cardLane, cardLaneWord, taskLane, taskWord } from "./card-lane.ts";
-import { migratePlanCards } from "./migrate-plan-cards.ts";
-import { taskColumn, type BoardTask } from "./board-tasks.ts";
+import { syncPlanCards } from "./plan-cards.ts";
+import { boardTasks, saveBoardTask, taskColumn, type BoardTask } from "./board-tasks.ts";
 import { cardCheckId } from "./checks.ts";
 import { boardStatus } from "./harness/board-status.ts";
 import { listProjects } from "./projects.ts";
@@ -72,8 +72,8 @@ test("plan lines become cards once; board_status and the projects list never cou
     } }));
     process.env.APETOWN_HOME = dataDir;
     // The plan lines are moved to cards once; board_status then lists them as cards, by their check, never their tick.
-    assert.equal(migratePlanCards(root, ray), 4);
-    assert.equal(migratePlanCards(root, ray), 0, "once");
+    assert.equal(syncPlanCards(root, ray), 4);
+    assert.equal(syncPlanCards(root, ray), 0, "never twice");
     const status = boardStatus(root, ray, "1");
     const section = (name: string) => status.split("## ").find(part => part.startsWith(name)) ?? "";
     assert.match(section("Inbox"), /Formulas render in the book \(No check yet\)/);
@@ -82,10 +82,13 @@ test("plan lines become cards once; board_status and the projects list never cou
     assert.doesNotMatch(section("Passing"), /Formulas/);
     assert.doesNotMatch(status, /plan card/);
 
-    const rows = listProjects(root, [], {}, Date.now(), true, (_ray, result, step) => step.text.startsWith("Parts") ? "pass" : step.text.startsWith("Presentation") ? "fail" : null);
+    // The projects list counts the cards, by their own check: a tick alone never counts as passing.
+    const parts = boardTasks(root, ray, "1").find(t => t.text.startsWith("Parts"))!;
+    saveBoardTask(root, ray, { ...parts, verdict: { at: new Date().toISOString(), exit: 0, output: "ok" } });
+    const rows = listProjects(root, [], {}, Date.now(), true);
     const result = rows.find(row => row.ray === ray)?.results[0];
-    assert.equal(result?.done, 3);
     assert.equal(result?.passing, 1);
+    assert.equal(result?.total, 4);
   } finally {
     if (home === undefined) delete process.env.APETOWN_HOME; else process.env.APETOWN_HOME = home;
     rmSync(root, { recursive: true, force: true });

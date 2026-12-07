@@ -5,6 +5,7 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { boardTasks, taskColumn } from "../board-tasks.ts";
 import { taskWord } from "../card-lane.ts";
+import { syncPlanCardsIfChanged } from "../plan-cards.ts";
 import { boardProjects, getBoardProject } from "../delivery-projects.ts";
 import { readDecision } from "../decisions.ts";
 
@@ -25,6 +26,7 @@ type Row = { lane: string; line: string };
 
 export function boardStatus(root: string, ray: string, projectId: string) {
   const project = getBoardProject(root, ray, projectId);
+  syncPlanCardsIfChanged(root, ray);
   const tasks = boardTasks(root, ray, projectId), archived = boardTasks(root, ray, projectId, true).filter(task => task.archived);
   const taskLine = (task: (typeof tasks)[number], detail = "") => `- ${task.id}: ${firstLine(task.text)}${detail}`;
   const rows: Row[] = [

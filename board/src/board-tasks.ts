@@ -17,6 +17,8 @@ export type BoardTask = {
   /** Every run of the check, newest last (time, exit code, duration, output). */
   runs?: TaskRun[];
   requirementCommit?: string;
+  /** The GOALS.md check line this card's script came from (plan-cards.ts); the script follows that line while unchanged. */
+  planCheck?: string;
   /** When the owner archived the card: kept, but out of the lanes, the check queue and the agent's board. */
   archived?: string;
   failures: { id: string; at: string; output: string }[];

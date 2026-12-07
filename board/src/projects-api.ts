@@ -10,7 +10,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statSync } from
 import { ledgerRay } from "./goals.ts";
 import os from "node:os";
 import path from "node:path";
-import { listProjects, projectDetail, projectRays, writeGoals, jobTexts, validRayName, validName, projectSlug, syncProject, type SessionInfo } from "./projects.ts";
+import { listProjects, projectDetail, projectRays, writeGoals, jobTexts, validRayName, validName, projectSlug, syncProject, type SessionInfo, type StepCard } from "./projects.ts";
 import { makeRayCard } from "./ray-goals-api.ts";
 import { EditError, newProjectFiles, setHeader, setWorkspaceTitle, setResultField, setStepText, setStepMark, addStep, addResult, reorderResults, type Mark, parseRpm, newestResults } from "./rpm.ts";
 import { artifactResponse, returnedArtifacts, localJobGuard, rescueJob, readFleetLimit, setFleetLimit, writeFloor, validLimit, validFleetLimit, safeArtifact, artifactHref, queueAttachments } from "./project-arpe.ts";
@@ -23,7 +23,10 @@ import { renderDoc, safeUnder, serveDocAsset, DOC_STYLE } from "./docs-page.ts";
 import { builtPdf, primeProjectFiles } from "./library.ts";
 import { connectPage, projectsPage, projectPage, decisionInboxPage } from "./projects-page.ts";
 import { parseGoals, readRayGoals } from "./goals.ts";
-import { CheckService, cardCheckStatus } from "./checks.ts";
+import { CheckService } from "./checks.ts";
+import { boardTasks } from "./board-tasks.ts";
+import { taskLane } from "./card-lane.ts";
+import { normalisePlanText, syncPlanCardsIfChanged } from "./plan-cards.ts";
 import { EDIT_LOG, type OwnerEdit } from "./edits-summary.ts";
 import { hasDeliveryProjects } from "./delivery-projects.ts";
 import { readConfig } from "./harness/provider.ts";
@@ -186,10 +189,9 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     } catch(e) { return json({error: e instanceof Error ? e.message : String(e)},400); }
   }
   if (p === "/api/board/projects") {
-    const listChecks = checkService ?? new CheckService(config.raysRoot, config.dataDir, Date.now);
     if (req.method === "GET")
-      return json({ projects: listProjects(config.raysRoot, running, await sessions(), Date.now(), url.searchParams.get("hidden") === "1",
-        (ray, result, step) => cardCheckStatus(listChecks, ray, result, step)), editEnabled: canEdit, fleetLimit });
+      return json({ projects: listProjects(config.raysRoot, running, await sessions(), Date.now(), url.searchParams.get("hidden") === "1"),
+        editEnabled: canEdit, fleetLimit });
     if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
     const denied = writeGuard(req, config, true);
     if (denied) return denied;
@@ -382,6 +384,7 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
   // 2 Dec: the documents a cold build would read in one blocking turn are read ahead without blocking. The page uses
   // only its own project's decisions (listing every project's read each GOALS.md and decision on every build).
   await primeProjectFiles(config.raysRoot, ray);
+  syncPlanCardsIfChanged(config.raysRoot, ray);
   const detail = projectDetail(config.raysRoot, ray, running, all[ray], led.jobs, led.error, canEdit, fleetLimit, shelf?.rays[ray]?.floor ?? null, decisions.list([ray]));
   const checks = checkService ?? new CheckService(config.raysRoot, config.dataDir ?? path.join(config.raysRoot, ".checks-data"), Date.now,
     process.env.RAY_BOARD_DEMO === "1" || process.env.RAY_BOARD_DEMO === "true");
@@ -391,8 +394,16 @@ export async function handleProjects(req: Request, config: BoardConfig, running:
     const goal = goals.find(g => g.id === r.id);
     const checkResult = goal ? checks.light(ray, goal) : null;
     const checkState = checkResult?.state === "pass" || checkResult?.state === "fail" ? checkResult.state : "stale";
-    // Each card carries its own check's last status, the input of cardLane (Passing only when that check ran and passed).
-    const cards = r.cards.map(card => ({ ...card, checkStatus: cardCheckStatus(checks, ray, r.id, card) }));
+    // The results view reads the requirement cards, the one source on screen (owner 7 Dec): each board card, its lane
+    // from its own check (taskLane), with its plan line's details (jobs, proof) when a line matches it.
+    const steps = new Map(r.cards.map(card => [normalisePlanText(card.text), card]));
+    const cards = boardTasks(config.raysRoot, ray, r.id, true).map((task, i) => {
+      const step = steps.get(normalisePlanText(task.text)), lane = taskLane(task);
+      const base: StepCard = step ?? { index: 10_000 + i, mark: " ", must: false, text: task.text, who: null, dur: null, owners: [], duration: null,
+        shared: false, raw: "", proofs: [], column: "planned", cause: null, jobs: [] };
+      return { ...base, text: task.text, taskId: task.id, mark: task.archived ? "-" as const : lane === "passing" ? "x" as const : base.mark === "x" ? " " as const : base.mark,
+        check: task.script || undefined, checkStatus: lane === "passing" ? "pass" : lane === "failing" ? "fail" : null };
+    });
     return { ...r, cards, check:goal?.check ?? "", checkState, checkResult };
   }) });
 }

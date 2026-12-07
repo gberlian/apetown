@@ -11,7 +11,7 @@ import { readConfig } from "./harness/provider.ts";
 import { addBoardTask, addTaskDetail, applyBoardVerdict, archiveBoardTask, boardTask, boardTasks, deleteBoardTask, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
 import { regenerateTaskCheck, saveTaskCheck } from "./card-actions.ts";
 import { checksBeingWritten, writeBoardCheck } from "./board-validator.ts";
-import { migratePlanCards } from "./migrate-plan-cards.ts";
+import { syncPlanCardsIfChanged } from "./plan-cards.ts";
 import { answerBySignature } from "./conditional.ts";
 import { children, fingerprint } from "./change-gate.ts";
 import { lastTurnChecks } from "./turn-checks.ts";
@@ -82,8 +82,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         if (file === OUTCOME_PAGE && !projectRepositoryHas(root, ray!, id, OUTCOME_PAGE)) return starterOutcomePage(root, ray!, id, new URL(req.url).hostname);
         return openRepositoryPreview(root, ray!, id, file);
       }
-      // A workspace that appeared after the board started moves its plan lines to cards here, once.
-      if (!id) try { migratePlanCards(root, ray!); } catch (error) { console.error("Moving plan lines to cards:", error); }
+      // GOALS.md plan lines become cards whenever the file changed (plan-cards.ts).
+      if (!id) syncPlanCardsIfChanged(root, ray!);
       if (!id) return await answerBySignature(req, "projects:" + ray + ":" + new URL(req.url).hostname, projectListSignature(root, ray!), LIST_MAX_AGE_MS, () => {
         const chats = listProjectChats(root, ray!), projects = boardProjects(root, ray!);
         const tasks = new Map(projects.map(project => [project.id, boardTasks(root, ray!, project.id, true).map(task =>

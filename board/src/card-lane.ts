@@ -4,7 +4,7 @@
  *  - Passing: the card's check ran and its last run passed.
  *  - Failing: the card's last check run failed.
  *  - Inbox: everything else (no check, a check that never ran); taskWord says which in plain words. The GOALS.md card
- *    functions serve only the old results view: the project board reads requirement cards (migrate-plan-cards.ts).
+ *    functions are kept for old callers; every screen reads requirement cards (plan-cards.ts).
  *    A GOALS.md card ticked done without a check stays in the Inbox with the state word "Done · no check".
  * The functions are self-contained plain JavaScript once types are stripped: the board's page scripts embed their source
  * (`${taskLane}`), so the browser sorts with the same code the server uses. Keep them free of outside references. */
