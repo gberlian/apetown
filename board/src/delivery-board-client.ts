@@ -34,6 +34,7 @@ export const DELIVERY_BOARD_CSS = `
 .preview-tabs button[aria-pressed=true] { color:var(--text); background:var(--row); }
 .delivery-artifact-caption > span { flex:1; min-width:0; }
 .delivery-artifact-caption > .open-tab { display:inline-grid; place-items:center; width:28px; height:26px; border:1px solid var(--rule); border-radius:5px; color:var(--soft); text-decoration:none; line-height:1; }
+.delivery-artifact-caption > button.open-tab { background:transparent; padding:0; font:inherit; font-size:14px; cursor:pointer; }
 .delivery-artifact-caption > .open-tab:hover { background:var(--hover); color:var(--text); }
 .delivery-layout .project-nav-row { display:none; }
 .delivery-project-nav-row { display:flex; align-items:center; justify-content:space-between; min-width:0; gap:8px; padding:0 12px; border-bottom:1px solid var(--rule); }
@@ -454,10 +455,13 @@ function previewHtml(preview, project) {
   const label = esc(preview.title), href = esc(preview.href || "");
   const website = /\\.html$/i.test(preview.name), image = /\\.(png|jpe?g|gif|webp)$/i.test(preview.name);
   const microphone = preview.key === "live" && preview.microphone && new URL(preview.href).origin !== location.origin;
-  return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + (microphone ? ' microphone' : '') + '">' +
+  const summary = preview.key === OUTCOME_KEY;
+  return '<section class="delivery-preview" data-preview-key="' + esc(preview.href || preview.key) + (microphone ? ' microphone' : '') + '"' + (summary ? ' data-summary' : '') + '>' +
     '<div class="delivery-artifact-caption">' + previewTabs(project, preview) + '<span>' + (preview.key === "live" ? label : preview.key === OUTCOME_KEY ? "Summary" : esc(preview.name)) + '</span>' +
     // Owner 7 Dec: the summary is not a site, so no "Open site" label: one icon button, its name in the tooltip.
-    (website || image ? '<a class="open-tab" href="' + href + '" target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" title="Open in a new tab">↗</a>' :
+    // Owner 7 Dec: the owner edits the summary page too; Edit sits beside Open, the same icon button.
+    (summary && project && P?.editEnabled ? '<button type="button" class="open-tab" data-edit-summary="' + esc(project.id) + '" aria-label="Edit the summary page" title="Edit">✎</button>' : '') +
+    (website || image ? '<a class="open-tab"href="' + href + '" target="_blank" rel="noopener noreferrer" aria-label="Open in a new tab" title="Open in a new tab">↗</a>' :
       '') + '</div>' +
     (website ? '<div class="delivery-site"><iframe title="' + label + '" src="' + href + '" sandbox="allow-scripts allow-forms' +
       // An address the owner named runs as itself (its own origin, its own data requests).
@@ -1130,6 +1134,7 @@ rpm.addEventListener("click", e => {
   }
   if (control.dataset.writeCheck || control.dataset.writeCard !== undefined) { void writeCheck(control); return; }
   const { taskId, taskProject, legacyTask } = control.dataset;
+  if (control.dataset.editSummary) { void openSummaryEditor(control.dataset.editSummary); return; }
   if (control.dataset.previewTab) {
     const files = control.dataset.previewTab === "files";
     if (files) { previewFiles.add(selectedProject); previewSite.delete(selectedProject); }

@@ -14,6 +14,7 @@ import { lastTurnChecks } from "./turn-checks.ts";
 import { existsSync } from "node:fs";
 import { OUTCOME_PAGE } from "./delivery-projects.ts";
 import { starterOutcomePage, starterVersion } from "./outcome-starter.ts";
+import { readSummaryPage, saveSummaryPage } from "./summary-page.ts";
 
 const projectRepositoryHas = (root: string, ray: string, id: string, file: string) => {
   const repo = projectCodeRepository(root, ray, id);
@@ -28,7 +29,7 @@ export function skillSeed(root: string, ray: string, project: string): string[] 
   return [...new Set(selected.flatMap(chat => getProjectChat(root, ray, chat.id).watch?.skills ?? []))];
 }
 
-export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|pause|artifacts|tasks|preview|code|skills|decisions)(?:\/(.+))?)?$/;
+export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|pause|artifacts|tasks|preview|code|skills|decisions|summary)(?:\/(.+))?)?$/;
 
 export async function handleDeliveryProjects(req: Request, root: string, names: string[], trusted: boolean) {
   const [, ray, id, action, artifact] = DELIVERY_ROUTE.exec(new URL(req.url).pathname)!;
@@ -62,6 +63,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
           ? readDeliverySkill(root, ray!, id, name)
           : readInstalledSkill(name) });
       }
+      // The summary page's HTML source, for the owner's Edit (owner 7 Dec).
+      if (id && action === "summary" && !artifact) return Response.json(await readSummaryPage(root, ray!, id, new URL(req.url).hostname), { headers: { "cache-control": "no-store" } });
       if (id && action === "preview" && artifact) {
         let file: string;
         try { file = decodeURIComponent(artifact); } catch { throw new DeliveryError("Invalid preview path."); }
@@ -111,6 +114,9 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         console.error("Project agent:", error);
       });
       return Response.json(project, { status: 201 });
+    } else if (!artifact && action === "summary") {
+      const body = await req.json().catch(() => null) as { text?: unknown } | null;
+      return Response.json(await saveSummaryPage(root, ray!, id, body?.text));
     } else if (!artifact && (action === "edit" || action === "chat")) {
       const body = await req.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");

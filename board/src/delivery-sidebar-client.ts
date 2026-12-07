@@ -216,6 +216,47 @@ function addDocumentEdit(session, ref, reopen) {
     } catch (error) { card.querySelector(".board-document").prepend(Object.assign(document.createElement("p"), { className:"bad", textContent:error.message })); }
   };
 }
+// The summary page's Edit (owner 7 Dec): its HTML source in the documents' editor; Save writes it into the project's
+// repository, commits only that file, and reloads the summary frame.
+async function openSummaryEditor(projectId) {
+  if (!P?.editEnabled) return;
+  const session = { summary:projectId };
+  beginPanel(session);
+  panel.classList.add("wide");
+  pbody.innerHTML = '<div class="pcard"><h2>Summary</h2><div class="board-document">Loading…</div></div>';
+  showPanel();
+  const card = pbody.querySelector(".pcard"), url = deliveryUrl + "/" + encodeURIComponent(projectId) + "/summary";
+  try {
+    const response = await fetch(url, { cache:"no-store" });
+    const page = await response.json();
+    if (!response.ok) throw Error(page.error || "Could not open the summary page.");
+    if (panelCard !== session) return;
+    session.editing = true;
+    const form = document.createElement("form");
+    form.className = "task-edit document-edit";
+    form.innerHTML = '<textarea name="text" rows="24" spellcheck="false" aria-label="Summary page HTML" class="check-editor"></textarea>' +
+      '<div class="task-detail-actions"><button type="submit">Save</button><button type="button" class="quiet" data-cancel>Cancel</button></div><output class="bad" role="status"></output>';
+    form.elements.text.value = page.text;
+    card.querySelector(".board-document").replaceWith(form);
+    form.elements.text.focus();
+    form.querySelector("[data-cancel]").onclick = () => { session.editing = false; closePanel(); };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      for (const control of form.elements) control.disabled = true;
+      try {
+        await projectAction(url, { text:form.elements.text.value });
+        session.editing = false;
+        if (panelCard === session) closePanel();
+        const frame = rpm.querySelector('.delivery-preview[data-summary] iframe');
+        if (frame) frame.src = frame.src.replace(/([?&]v=)[^&]*/, "$1" + Date.now());
+        void loadDeliveryBoard();
+      } catch (error) {
+        form.querySelector("output").textContent = error.message;
+        for (const control of form.elements) control.disabled = false;
+      }
+    };
+  } catch (error) { if (panelCard === session) card.querySelector(".board-document").textContent = error.message; }
+}
 // A click on an embed opens its source in the same reader, at the quoted lines.
 async function openSourceInPanel(source, start) {
   const session = { source };

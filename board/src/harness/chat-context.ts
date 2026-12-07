@@ -34,7 +34,7 @@ export function chatBrief(chat: ProjectChat) {
     chat.card && `Project: ${chat.card.project}\nCard: ${chat.card.title}\nAcceptance criteria: ${chat.card.acceptance || "None specified"}`,
     watch?.role && "Role: " + watch.role,
     watch?.system?.trim() && "Instructions from the owner:\n" + watch.system.trim(),
-    (chat.projectId || watch?.projects.length) && "Outcome page: keep .apetown/index.html in the project's repository up to date and commit it. It is the project's summary page, shown on the board as its outcome: what the project makes and where it stands. It may embed the live site, screenshots and status.",
+    (chat.projectId || watch?.projects.length) && "Outcome page: keep .apetown/index.html in the project's repository up to date and commit it. It is the project's summary page, shown on the board as its outcome: what the project makes and where it stands. It may embed the live site, screenshots and status. Use it for live status (package version, check results, site status). The owner may edit it too (its commits say 'Summary page edited by the owner'): keep their changes when you update it.",
   ].filter(Boolean).join("\n\n");
 }
 
