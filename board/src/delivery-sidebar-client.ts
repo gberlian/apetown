@@ -472,8 +472,7 @@ projectDetails.addEventListener("change", async e => {
 async function skillAction(project, button) {
   const name = button.dataset.skillArchive || button.dataset.skillDelete, remove = !!button.dataset.skillDelete;
   const output = button.parentElement.querySelector("output");
-  // Delete asks once, in the menu.
-  if (remove && !button.dataset.confirm) { button.dataset.confirm = "1"; button.textContent = "Delete " + name + "?"; return; }
+  // Owner 8 Dec: Delete acts at once, no confirmation (the same rule as cards).
   button.disabled = true;
   try {
     await projectAction(deliveryUrl + "/" + project.id + "/skills", remove ? { name, delete:true } : { name, archive:true });
@@ -481,7 +480,7 @@ async function skillAction(project, button) {
     updateSkillCache(project.id, list => list.filter(skill => skill.name !== name));
   } catch (failure) {
     button.disabled = false;
-    if (output) output.textContent = failure.message;
+    if (output) { output.textContent = failure.message; rowMenu.open(button.closest(".row-menu")); }
   }
 }
 const projectRecordForms = {

@@ -26,6 +26,9 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-nav-actions [data-new-delivery] { width:34px; padding:0; font-size:21px; line-height:1; }
 .agent-bar { display:flex; align-items:center; gap:10px; min-width:0; padding:4px 14px 0; }
 .agent-bar #parallel-context { margin-inline-start:auto; flex:none; font-size:13px; }
+/* Owner 8 Dec: Stop sits at a fixed spot on the right; the running line before it truncates, so the ticking time never moves it. */
+.agent-bar #stop-turn { flex:none; margin-inline-start:auto; }
+.agent-bar #stop-turn:not([hidden]) + #parallel-context { margin-inline-start:0; }
 .delivery-layout .chat.has-project-details .agent-bar { order:99; padding:6px 14px; border-top:1px solid var(--rule); }
 .delivery-artifact-caption { padding:8px 12px; border-bottom:1px solid var(--rule); font-size:14px; color:var(--mute); overflow-wrap:anywhere; display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .delivery-artifact-caption :is(a,button) { flex:none; }
@@ -49,7 +52,7 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-nav-actions { display:flex; flex:none; align-items:center; gap:6px; margin-inline-start:auto; }
 .delivery-nav-actions button { min-height:32px; white-space:nowrap; }
 .project-sidebar-heading { flex:none; min-width:0; }
-#sidebar-agent-state { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mute); font-size:13px; font-variant-numeric:tabular-nums; }
+#sidebar-agent-state { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mute); font-size:13px; font-variant-numeric:tabular-nums; }
 /* Owner 7 Dec: commit messages are plain text everywhere; hovering shows the full hash. */
 :is(a[data-project-commit],a[data-verification-commit],a[data-commit]) { text-decoration:none !important; color:inherit; }
 :is(a[data-project-commit],a[data-verification-commit],a[data-commit]):hover { color:var(--text); background:var(--row); }
@@ -93,11 +96,6 @@ export const DELIVERY_BOARD_CSS = `
 #app-settings-dialog { width:min(550px,calc(100vw - 28px)); max-height:85dvh; }
 #app-settings-dialog > button { display:block; margin-inline-start:auto; border:0; background:transparent; font-size:20px; line-height:1; padding:4px 8px; color:var(--mute); }
 .board-service-group + .board-service-group { margin-top:18px; }
-.agent-menu-trigger { min-width:34px; font-weight:700; line-height:1; }
-#agent-menu { width:max-content; max-width:calc(100vw - 24px); margin:0; padding:5px; border:1px solid var(--rule); border-radius:7px; background:var(--row); color:var(--text); box-shadow:0 8px 30px #0005; }
-#agent-menu:popover-open { display:grid; gap:2px; }
-#agent-menu :is(button,a) { display:block; text-align:left; font:inherit; color:var(--soft); background:none; text-decoration:none; border:0; border-radius:4px; padding:8px 10px; }
-#agent-menu :is(button,a):hover { background:var(--hover); color:var(--text); }
 .project-lead { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; margin-bottom:22px; }
 .project-lead:has(.delivery-preview:not([data-preview-key=""])) .project-context { margin-bottom:0; }
 .project-work { display:grid; grid-template-columns:minmax(0,1fr); gap:18px 22px; align-items:start; }
@@ -141,16 +139,13 @@ export const DELIVERY_BOARD_CSS = `
 .board-task-card > .card-menu { float:right; margin:-3px -5px 0 6px; }
 .board-task-card > .card-menu summary { border-color:transparent; }
 .board-task-card:hover > .card-menu summary, .board-task-card > .card-menu[open] summary { border-color:var(--rule); }
-.board-task-card > .card-menu > div { position:fixed; right:auto; top:auto; }
-.task-archived { grid-column:1 / -1; }
-.task-archived > .quiet { margin-bottom:8px; }
 .task-card-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; white-space:pre-wrap; }
 .task-empty { color:var(--mute); margin:0; }
-.task-add { display:flex; gap:8px; align-items:flex-start; }
-.task-add textarea { flex:1; min-width:0; min-height:40px; max-height:160px; resize:vertical; border:1px solid var(--rule); background:var(--ink); color:var(--text); border-radius:7px; padding:9px 10px; font:inherit; }
+/* Owner 8 Dec: one compact line that grows as the owner types; Enter adds, Shift+Enter starts a new line. */
+.task-add { display:block; }
+.task-add textarea { display:block; box-sizing:border-box; width:100%; min-width:0; height:34px; max-height:160px; resize:none; overflow-y:hidden; border:1px solid var(--rule); background:var(--ink); color:var(--text); border-radius:7px; padding:6px 10px; font:inherit; line-height:20px; }
 .task-add textarea:focus { outline:1px solid var(--done); outline-offset:0; }
-.task-add button { font:inherit; min-height:40px; min-width:54px; cursor:pointer; }
-.task-add button:disabled { opacity:.55; }
+.task-add textarea:read-only { opacity:.6; }
 .task-add-error { margin:.35rem 0 0; }
 .task-detail h2 { line-height:1.25; white-space:pre-wrap; overflow-wrap:anywhere; }
 .task-detail .task-detail-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0 18px; }
@@ -207,9 +202,9 @@ pre.check-log { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mon
 .task-result strong { color:var(--text); }
 
 .delivery-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.delivery-actions button, .task-add button { min-height:32px; padding:5px 10px; }
+.delivery-actions button { min-height:32px; padding:5px 10px; }
 .delivery-actions button:hover { border-color:var(--mute); }
-#delivery-dialog button[type=submit], .task-add button:not(:disabled) { background:var(--done); color:var(--ink); border-color:transparent; font-weight:600; }
+#delivery-dialog button[type=submit] { background:var(--done); color:var(--ink); border-color:transparent; font-weight:600; }
 .delivery-artifacts { list-style:none; padding:0; margin:0; }
 .delivery-artifacts li { border-bottom:1px solid var(--rule); }
 .delivery-artifacts :is(a,button) { display:block; width:100%; padding:9px 4px; color:var(--text); overflow-wrap:anywhere; text-align:left; background:none; border:0; text-decoration:none; cursor:pointer; }
@@ -220,15 +215,6 @@ pre.check-log { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mon
 .skill-row { padding:8px 0; }
 .skill-row .t { background:none; border:0; padding:0; color:var(--text); font:inherit; text-align:start; cursor:pointer; }
 .skill-row .t:hover { text-decoration:underline; text-underline-offset:3px; }
-.row-menu { position:relative; flex:none; }
-.row-menu summary { list-style:none; cursor:pointer; padding:0 8px; border:1px solid var(--rule); border-radius:5px; color:var(--soft); line-height:20px; }
-.row-menu summary::-webkit-details-marker { display:none; }
-.row-menu > div { position:absolute; right:0; top:calc(100% + 4px); z-index:5; display:grid; gap:2px; min-width:150px; padding:4px; background:var(--card); border:1px solid var(--rule); border-radius:6px; box-shadow:0 8px 24px var(--shadow); }
-.row-menu > div button { background:none; border:0; padding:6px 8px; border-radius:4px; color:var(--text); font:inherit; text-align:start; cursor:pointer; }
-.row-menu > div button:hover { background:var(--hover); }
-.row-menu > div button[data-confirm] { color:var(--fail); }
-.row-menu output:empty { display:none; }
-.row-menu output { color:var(--fail); font-size:12px; padding:2px 8px; }
 .project-records .decision-row { display:flex; justify-content:space-between; align-items:baseline; gap:12px; width:100%; padding:10px 4px; text-align:left; cursor:pointer; border:0; border-bottom:1px solid var(--rule); font:inherit; background:transparent; color:var(--text); }
 .project-records .decision-row:hover { background:var(--hover); }
 .project-records .decision-choice[data-pending] { color:var(--busy); }
@@ -312,7 +298,7 @@ details.earlier > summary:hover { color:var(--text); }
   .delivery-nav-actions button { min-height:36px; padding-inline:6px; }
   .project-detail-tabs { gap:2px; }
   .project-detail-tabs button { min-height:42px; }
-  .task-add button,.task-add textarea { min-height:44px; }
+  .task-add textarea { min-height:40px; }
   .delivery-site, .delivery-preview .preview-document { max-height:210px; }
 }
 
@@ -514,68 +500,44 @@ async function loadPreviewDocument(preview = rpm.querySelector("[data-document-p
   } catch (error) { preview.textContent = error.message; }
 }
 function taskHtml(task) {
-  const output = task.verdict?.output?.trim().split(String.fromCharCode(10)).find(line => line.trim());
   const writing = task.checking || writingChecks.has(task.id);
+  // Owner 8 Dec ("bun test v1.4.3 … after each passing card"): the card shows checkLine's one telling line of its last run
+  // (a test count when it passed, the first error when it failed), never the first line of the output.
   const info = writing ? (task.verdict ? "Running validation…" : "Writing check…") :
-    task.question || task.error || !task.script || !output ? taskWord(task) : output.replace(/^(PASS|FAIL):\\s*/i, "");
-  // No check yet: one quiet button has the board write it now (Retry after a failed draft).
-  const action = P?.editEnabled && !task.archived && !task.verdict && !task.script && !writing && !task.question ? '<button type="button" class="quiet" data-write-check="' + esc(task.id) +
-    '" data-task-project="' + esc(task.project) + '">' + (task.error ? "Retry" : "Write check") + '</button>' : "";
+    task.question || task.error || !task.script || !task.verdict ? taskWord(task) : checkLine(task.verdict.output, task.verdict.exit === 0).replace(/^(PASS|FAIL):\\s*/i, "") || (task.verdict.exit === 0 ? "" : "Failing");
+  // Owner 8 Dec: no per-card Write check button; a card without a check says "No check yet", and the one "Write missing
+  // checks" above the lanes writes them all.
   return '<div role="button" tabindex="0" class="board-task-card" data-task-id="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '">' +
-    cardMenu(' data-task-ref="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '"', task.text, !!task.archived) +
-    '<span class="task-card-title">' + esc(task.text) + '</span>' + (info ? '<small>' + esc(info) + '</small>' : '') + action + '</div>';
+    cardMenu(' data-task-ref="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '"', task.text) +
+    '<span class="task-card-title">' + esc(task.text) + '</span>' + (info ? '<small>' + esc(info) + '</small>' : '') + '</div>';
 }
 const writingChecks = new Set();
-// Every card has one ⋯ menu (owner 7 Dec: "how do i delete it?"): Archive (Restore when archived) and Delete, which asks once.
-function cardMenu(attrs, title, archived) {
+// Every card has one ⋯ menu (owner 7 Dec: "how do i delete it?"). Owner 8 Dec: Delete acts at once, no confirmation, and
+// cards have no Archive.
+function cardMenu(attrs, title) {
   if (!P?.editEnabled) return "";
   return '<details class="row-menu card-menu"><summary aria-label="Actions for ' + esc(title.slice(0, 80)) + '">⋯</summary><div>' +
-    '<button type="button" data-card-action="' + (archived ? "restore" : "archive") + '"' + attrs + '>' + (archived ? "Restore" : "Archive") + '</button>' +
-    '<button type="button" data-card-action="delete"' + attrs + '>Delete</button><output></output></div></details>';
+    '<button type="button" data-card-action="delete"' + attrs + '>Delete</button></div></details>';
 }
-// Projects whose archived cards are shown (the Archived filter under the lanes).
-const showArchived = new Set();
 async function cardAction(button) {
-  const { cardAction: action, taskRef, taskProject } = button.dataset;
-  const card = button.closest(".board-task-card"), output = button.parentElement.querySelector("output");
-  const title = card?.querySelector(".task-card-title")?.textContent || "this card";
-  // Delete asks once, in the menu.
-  if (action === "delete" && !button.dataset.confirm) {
-    button.dataset.confirm = "1";
-    button.textContent = "Delete " + (title.length > 40 ? title.slice(0, 39) + "…" : title) + "?";
-    return;
-  }
-  button.disabled = true;
+  const { taskRef, taskProject } = button.dataset;
+  const card = button.closest(".board-task-card");
+  // The card leaves its lane at once; it comes back with the error if the delete fails.
+  if (card) card.hidden = true;
   try {
-    await projectAction(deliveryUrl + "/" + taskProject + "/tasks/" + taskRef, action === "delete" ? { delete:true } : { archive:action === "archive" });
+    await projectAction(deliveryUrl + "/" + taskProject + "/tasks/" + taskRef, { delete:true });
     const project = deliveryData?.projects.find(item => item.id === taskProject);
-    if (project) project.tasks = action === "delete" ? project.tasks.filter(item => item.id !== taskRef)
-      : project.tasks.map(item => item.id === taskRef ? { ...item, archived:action === "archive" ? new Date().toISOString() : undefined } : item);
+    if (project) project.tasks = project.tasks.filter(item => item.id !== taskRef);
     card?.remove();
     renderDeliveryBoard();
     void loadDeliveryBoard();
   } catch (error) {
-    button.disabled = false;
-    if (output) output.textContent = error.message;
-  }
-}
-async function writeCheck(button) {
-  const { writeCheck: taskId, taskProject } = button.dataset;
-  const project = deliveryData?.projects.find(item => item.id === taskProject);
-  button.disabled = true;
-  button.textContent = "Writing check…";
-  try {
-    const task = await projectAction(deliveryUrl + "/" + taskProject + "/tasks/" + taskId, { prepare:true });
-    writingChecks.add(task.id);
-    setTimeout(() => writingChecks.delete(task.id), 6000);
-    if (project) project.tasks = [...(project.tasks || []).filter(item => item.id !== task.id), { ...task, checking:true }];
-    renderDeliveryBoard();
-    void loadDeliveryBoard();
-  } catch (error) {
-    button.disabled = false;
-    button.textContent = "Retry";
-    const note = button.closest(".board-task-card")?.querySelector("small");
-    if (note) { note.textContent = error.message; note.classList.add("bad"); }
+    if (!card) return;
+    card.hidden = false;
+    let note = card.querySelector("small");
+    if (!note) { note = document.createElement("small"); card.append(note); }
+    note.textContent = error.message;
+    note.classList.add("bad");
   }
 }
 function openBoardServices() {
@@ -605,8 +567,6 @@ function openBoardServices() {
 }
 function projectTasksHtml(project) {
   const tasks = project.tasks || [];
-  // Archived cards leave the lanes; the Archived filter shows them with Restore.
-  const archivedCards = tasks.filter(task => task.archived).map(taskHtml);
   // Lanes come from taskLane (card-lane.ts), the server's own rule: Passing only when the card's check ran and passed.
   const live = tasks.filter(task => !task.archived);
   const laneOf = lane => live.filter(task => taskLane(task) === lane).map(taskHtml);
@@ -614,7 +574,10 @@ function projectTasksHtml(project) {
   const heading = (title, count, extra = "") => '<div class="task-heading"><h3>' + title + '</h3>' + extra + '<span class="task-count">' + (count || "") + '</span></div>';
   // One project-level action for every card without a check (owner 7 Dec): a single message to the project's agent.
   const missing = live.filter(task => !task.script).length;
-  const writeAll = P?.editEnabled && missing ? '<button type="button" class="quiet" data-write-missing="' + esc(project.id) + '">Write missing checks</button>' : "";
+  // Owner 8 Dec: while the agent's turn writes them, it reads "Writing checks…" (disabled), also after a refresh.
+  const busy = missingChecksBusy(project);
+  const writeAll = P?.editEnabled && (missing || busy) ? '<button type="button" class="quiet" data-write-missing="' + esc(project.id) + '"' + (busy ? " disabled" : "") + '>' +
+    (busy ? "Writing checks…" : "Write missing checks") + '</button>' : "";
   // Owner 7 Dec: Inbox, Failing and Passing are three columns side by side; an empty lane keeps its heading there (no
   // "None" text) and is left out on a narrow screen, where the lanes stack.
   const lane = (title, list) => '<section class="task-lane ' + title.toLowerCase() + (list.length ? '' : ' empty') + '">' + heading(title, list.length) +
@@ -623,12 +586,10 @@ function projectTasksHtml(project) {
   return '<section class="task-inbox" aria-label="Requirements">' + heading("Inbox", inbox.length, writeAll) +
     (P?.editEnabled ? '<form class="task-add" data-add-task="' + esc(project.id) +
       '"><textarea rows="1" name="text" maxlength="4000" required aria-label="New requirement" placeholder="Describe a requirement…">' +
-      esc(taskDrafts.get(project.id)?.text || "") + '</textarea><button type="submit">Add</button></form>' : "") +
+      esc(taskDrafts.get(project.id)?.text || "") + '</textarea></form>' : "") +
     '<p class="delivery-error task-add-error" role="alert">' + esc(error || "") + '</p>' +
     '<div class="task-items">' + inbox.join("") + '</div></section><div class="task-lanes">' +
-    lane("Failing", failing) + lane("Passing", passing) + (archivedCards.length ? '<div class="task-archived"><button type="button" class="quiet" data-show-archived="' +
-      esc(project.id) + '" aria-pressed="' + showArchived.has(project.id) + '">Archived · ' + archivedCards.length + '</button>' +
-      (showArchived.has(project.id) ? '<div class="task-items">' + archivedCards.join("") + '</div>' : "") + '</div>' : "") + '</div>';
+    lane("Failing", failing) + lane("Passing", passing) + '</div>';
 }
 /** A check is a bash command (owner 7 Dec): shown and edited with bash highlighting (bash-highlight.ts). */
 ${highlightBashHtml.toString()}
@@ -652,24 +613,47 @@ function bashEditor(textarea) {
   paint();
 }
 /** The text "Write missing checks" sends to the project's agent: every card without a check, by ID, and what to do. */
+const MISSING_CHECKS_START = "Write a check for each requirement below";
 function missingChecksMessage(project) {
   const missing = (project.tasks || []).filter(task => !task.archived && !task.script);
-  return "Write a check for each requirement below; none of them has one yet. For each, look at the code first, then call check_save " +
+  return MISSING_CHECKS_START + "; none of them has one yet. For each, look at the code first, then call check_save " +
     "with the card ID and a plain inline command that shows on its face what it proves (the CLI, curl -s <url> with an assertion on its output, or a short bun -e that imports the public API and asserts one thing; " +
     "bun test only for an all-tests-pass requirement; no wrapper scripts, never a keyword grep of the source). When all are saved, reply with one line per requirement: what its check runs and whether it passed or failed." +
     String.fromCharCode(10, 10) + missing.map(task => "- " + task.id + ": " + task.text.replace(/\\s+/g, " ").slice(0, 300)).join(String.fromCharCode(10));
 }
+// When "Write missing checks" was sent, per project; the running turn itself is read from the project's chat, so the
+// state holds across a refresh: the chat is busy and its last turn is that message.
+const missingChecksSent = new Map();
+let missingChecksShown = false;
+function missingChecksBusy(project) {
+  if (!project) return false;
+  const chat = activeChatData?.projectId === project.id ? activeChatData : null;
+  const last = chat?.turns?.at(-1);
+  const ours = !!last && String(last.text || "").startsWith(MISSING_CHECKS_START);
+  if (chat?.busy && ours) return true;
+  const sent = missingChecksSent.get(project.id);
+  if (!sent) return false;
+  // Sent, but its turn is not in the chat yet (or queued behind another): held until it shows up finished, at most 30 s.
+  if ((ours && !chat.busy && Date.parse(last.at) >= sent - 5000) || Date.now() - sent > 30000) { missingChecksSent.delete(project.id); return false; }
+  return true;
+}
+setInterval(() => {
+  if (TASK_BOARD) return;
+  const busy = missingChecksBusy(deliveryData?.projects.find(item => item.id === selectedProject));
+  if (busy !== missingChecksShown) { missingChecksShown = busy; renderDeliveryBoard(); }
+}, 1000);
 async function writeMissingChecks(button) {
   const project = deliveryData?.projects.find(item => item.id === button.dataset.writeMissing);
   if (!project) return;
   button.disabled = true;
-  button.textContent = "Sending…";
+  button.textContent = "Writing checks…";
+  missingChecksSent.set(project.id, Date.now());
   try {
     await projectAction(deliveryUrl + "/" + project.id + "/chat", { id:crypto.randomUUID(), text:missingChecksMessage(project) });
-    button.textContent = "Sent to the agent";
     await loadParallelChats();
     void loadDeliveryBoard();
   } catch (error) {
+    missingChecksSent.delete(project.id);
     button.disabled = false;
     button.textContent = "Write missing checks";
     const note = rpm.querySelector(".task-add-error");
@@ -706,7 +690,7 @@ function renderDeliveryBoard() {
   renderProjectDetails();
   const active = document.activeElement;
   const editing = rpm.contains(active) && active.matches(".task-add textarea");
-  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results, [...previewFiles], [...previewSite], [...showArchived]]);
+  const signature = JSON.stringify([data, project?.id, deliveryError, [...taskErrors], P?.editEnabled, P?.results, [...previewFiles], [...previewSite], missingChecksBusy(project)]);
   if (signature === deliverySignature) return;
   deliverySignature = signature;
 
@@ -730,10 +714,11 @@ function renderDeliveryBoard() {
     };
     for (const selector of [".delivery-heading",".project-context",".delivery-board > .delivery-error",".task-lanes"]) update(selector);
     if (editing && P?.editEnabled) {
-      for (const selector of [".task-inbox .task-count",".task-add-error",".task-inbox .task-items"]) update(selector);
+      for (const selector of [".task-inbox .task-heading",".task-add-error",".task-inbox .task-items"]) update(selector);
     } else update(".task-inbox");
     if (rpm.querySelector(".delivery-preview").dataset.previewKey !== template.content.querySelector(".delivery-preview").dataset.previewKey) update(".delivery-preview");
   } else rpm.innerHTML = html;
+  growTaskBox(rpm.querySelector(".task-add textarea"));
   void loadPreviewDocument();
 }
 function loadDeliveryBoard() {
@@ -755,23 +740,21 @@ async function fetchDeliveryBoard() {
 }
 rpm.addEventListener("input", e => {
   const form = e.target.closest("form[data-add-task]");
-  if (form) taskDrafts.set(form.dataset.addTask, { text: e.target.value });
+  if (form) { taskDrafts.set(form.dataset.addTask, { text: e.target.value }); growTaskBox(e.target); }
 });
-// A card's menu opens over the lanes (the Inbox row scrolls sideways and would clip it): placed under its ⋯, right-aligned,
-// and only one is open at a time.
-rpm.addEventListener("toggle", e => {
-  const menu = e.target;
-  if (!menu.matches?.(".card-menu") || !menu.open) return;
-  for (const other of rpm.querySelectorAll(".card-menu[open]")) if (other !== menu) other.open = false;
-  const box = menu.querySelector("summary").getBoundingClientRect(), list = menu.querySelector("div");
-  list.style.top = Math.round(box.bottom + 4) + "px";
-  list.style.left = Math.max(8, Math.round(box.right - list.offsetWidth)) + "px";
-}, true);
+/** The requirement box is one line and grows with its text, up to its max height (then it scrolls). */
+function growTaskBox(box) {
+  if (!box) return;
+  box.style.height = "auto";
+  const height = box.scrollHeight + 2;
+  box.style.height = height + "px";
+  box.style.overflowY = height >= 160 ? "auto" : "hidden";
+}
 rpm.addEventListener("focusout", e => {
   if (e.target.matches(".task-add textarea")) deliverySignature = "";
 });
 rpm.addEventListener("keydown", e => {
-  // Task cards are role=button blocks (they hold their own Write check button): Enter and Space open them.
+  // Task cards are role=button blocks (they hold their ⋯ menu): Enter and Space open them.
   if (e.target.matches?.(".board-task-card") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); return; }
   if (!e.target.matches(".task-add textarea") || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
   e.preventDefault();
@@ -939,8 +922,7 @@ rpm.addEventListener("submit", async e => {
   form.dataset.saving = "1";
   const id = taskDrafts.get(project)?.id || crypto.randomUUID();
   taskDrafts.set(project, { id, text });
-  const submit = form.querySelector("button");
-  submit.disabled = true;
+  form.elements.text.readOnly = true;
   try {
     const task = await projectAction(deliveryUrl + "/" + project + "/tasks", { id, text });
     const row = deliveryData?.projects.find(p => p.id === project);
@@ -955,7 +937,7 @@ rpm.addEventListener("submit", async e => {
     delete form.dataset.saving;
     const refocus = form.elements.text === document.activeElement && !taskDrafts.get(project)?.text;
     if (taskErrors.has(project) || refocus) form.elements.text.blur();
-    submit.disabled = false;
+    form.elements.text.readOnly = false;
     renderDeliveryBoard();
     if (refocus) rpm.querySelector(".task-add textarea")?.focus();
   }
@@ -979,8 +961,15 @@ function checkDuration(ms) {
   if (!Number.isFinite(ms)) return "";
   return ms < 1000 ? Math.round(ms) + " ms" : ms < 60000 ? (ms / 1000).toFixed(1) + " s" : Math.floor(ms / 60000) + " min " + Math.round(ms % 60000 / 1000) + " s";
 }
-function checkOutputHtml(output, exit, ms, heading = "Check output", key = "task-output") {
-  const meta = [Number.isInteger(exit) ? '<span' + (exit === 0 ? "" : ' class="fail"') + '>Exit ' + exit + '</span>' : "", esc(checkDuration(ms))].filter(Boolean).join(" · ");
+// How long ago a check ran (owner 8 Dec: the run's own age is the only time the card window shows).
+function runAge(at) {
+  const t = Date.parse(at || "");
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  return s < 45 ? "just now" : s < 3600 ? Math.max(1, Math.round(s / 60)) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : plainTime(at);
+}
+function checkOutputHtml(output, exit, ms, heading = "Check output", key = "task-output", at = "") {
+  const meta = [Number.isInteger(exit) ? '<span' + (exit === 0 ? "" : ' class="fail"') + '>Exit ' + exit + '</span>' : "", esc(checkDuration(ms)), esc(runAge(at))].filter(Boolean).join(" · ");
   const text = plainCheckOutput(output);
   return '<div class="check-run"><h3>' + esc(heading) + '</h3>' + (meta ? '<span class="check-run-meta">' + meta + '</span>' : "") + '</div>' +
     '<pre class="check-log" tabindex="0" data-scroll-key="' + esc(key) + '" aria-label="' + esc(heading) + '">' + esc(text || "No output") + '</pre>';
@@ -1007,18 +996,13 @@ function inspectBoardTask(task, reopen = false) {
   session.signature = JSON.stringify(task);
   const verdict = task.verdict;
   const project = deliveryData?.projects.find(item => item.id === task.project);
-  const agent = verdict?.agent && parallelChats.find(chat => chat.id === verdict.agent);
   const runs = taskRuns(task);
   if (!Number.isInteger(session.run) || session.run >= runs.length || session.runCount !== runs.length) session.run = runs.length - 1;
   session.runCount = runs.length;
   const status = verdict ? (verdict.exit === 0 ? "Passing" : "Failing") : task.checking ? "Writing check" : task.question ? "Needs detail to write a check" : task.error ? (task.script ? "Check could not run" : "Check could not be written") : taskWord(task) || "Inbox";
-  // Owner 7 Dec: "Ran at <hash> · <time>", the repository's commit when the check ran; the hash opens that commit the
-  // way the Repo tab does.
-  const ranAt = verdict ? '<span class="task-ran">Ran at ' + (verdict.commit ? '<a data-verification-commit href="/board/diff?' +
-    esc(new URLSearchParams({ ray: RAY, hash: verdict.commit, ...(project?.repository ? { project: task.project } : {}) }).toString()) + '" title="' + esc(verdict.commit) + '"><code>' +
-    esc(verdict.commit.slice(0, 7)) + '</code></a> · ' : "") + '<time datetime="' + esc(verdict.at) + '">' + esc(plainTime(verdict.at)) + '</time></span>' : "";
-  const result = '<div class="task-result"><strong class="' + (verdict ? status.toLowerCase() : task.error && !task.question ? "failing" : "") + '">' + status + '</strong>' +
-    (verdict ? '<span>' + esc(agent?.title ? agent.title + "’s checkout" : verdict.agent ? "Agent checkout" : "Workspace checkout") + '</span>' + ranAt : "") + '</div>';
+  // Owner 8 Dec ("Workspace checkout / Ran at 636184c - dont need to say that"): the state word alone; the run's age is in
+  // its output heading.
+  const result = '<div class="task-result"><strong class="' + (verdict ? status.toLowerCase() : task.error && !task.question ? "failing" : "") + '">' + status + '</strong></div>';
   const rerun = P?.editEnabled && (task.script || task.error && !task.question) ? '<button type="button" data-rerun-board-task' +
     (task.checking ? " disabled" : "") + '>' + (task.checking ? "Checking…" : task.script ? "Run check" : "Retry") + '</button>' : "";
   // The check writer could not guess what to measure: its one question and a box for the answer, never a wall of text.
@@ -1029,10 +1013,13 @@ function inspectBoardTask(task, reopen = false) {
     (task.script ? '<button type="button" class="quiet" data-edit-check>Edit</button>' : '') +
     (task.question ? '' : '<button type="button" class="quiet" data-regenerate-check>' + (task.script ? "Regenerate" : "Write check") + '</button>') + '</span>' : '';
   const run = runs[session.run];
-  const scriptColumn = task.script || scriptActions ? '<div class="check-col"><div class="task-heading"><h3>Check</h3>' + scriptActions + '</div>' +
-    (task.script ? '<pre class="check-log" tabindex="0" data-scroll-key="task-script" aria-label="Check command">' + esc(task.script) + '</pre>' : "") + '</div>' : "";
+  // Owner 8 Dec: while a check is written the Check column stays in place and says so, so the output column never moves.
+  const writingCheck = task.checking && !task.script;
+  const scriptColumn = task.script || scriptActions || task.checking ? '<div class="check-col"><div class="task-heading"><h3>Check</h3>' + scriptActions + '</div>' +
+    (task.script ? '<pre class="check-log" tabindex="0" data-scroll-key="task-script" aria-label="Check command">' + esc(task.script) + '</pre>' :
+      writingCheck ? '<pre class="check-log mute" aria-label="Check command">Writing check…</pre>' : "") + '</div>' : "";
   const outputColumn = run ? '<div class="check-col" data-run-output>' + checkOutputHtml(run.output, run.exit, run.ms,
-    session.run === runs.length - 1 ? "Latest output" : "Output of " + plainTime(run.at)) + '</div>' : "";
+    session.run === runs.length - 1 ? "Latest output" : "Output of " + plainTime(run.at), undefined, run.at) + '</div>' : "";
   replaceScrollContent(pbody, '<div class="pcard task-detail">' +
     (project ? '<p class="mute">' + esc(project.title) + '</p>' : "") + '<h2>' + inlineBrief("Edit task", "title", task.text, task.text, P?.editEnabled && !task.checking,
       ' data-brief-task="' + esc(task.id) + '" data-brief-project="' + esc(task.project) + '"') + '</h2>' +
@@ -1046,7 +1033,7 @@ function inspectBoardTask(task, reopen = false) {
     session.run = Number(row.dataset.runIndex);
     const chosen = runs[session.run], column = pbody.querySelector("[data-run-output]");
     if (column) column.innerHTML = checkOutputHtml(chosen.output, chosen.exit, chosen.ms,
-      session.run === runs.length - 1 ? "Latest output" : "Output of " + plainTime(chosen.at));
+      session.run === runs.length - 1 ? "Latest output" : "Output of " + plainTime(chosen.at), undefined, chosen.at);
     for (const other of pbody.querySelectorAll("[data-run-index]")) other.setAttribute("aria-pressed", String(other === row));
   });
   pbody.querySelector("[data-task-detail]")?.addEventListener("submit", async e => {
@@ -1146,13 +1133,6 @@ rpm.addEventListener("click", e => {
   if (e.target.closest(".card-menu")) return;
   const control = e.target.closest("button,.board-task-card") || (!e.target.closest("a") && e.target.closest("[data-document-preview]"));
   if (!control) return;
-  if (control.dataset.showArchived) {
-    const id = control.dataset.showArchived;
-    if (showArchived.has(id)) showArchived.delete(id); else showArchived.add(id);
-    renderDeliveryBoard();
-    return;
-  }
-  if (control.dataset.writeCheck) { void writeCheck(control); return; }
   if (control.dataset.writeMissing) { void writeMissingChecks(control); return; }
   const { taskId, taskProject } = control.dataset;
   if (control.dataset.editSummary) { void openSummaryEditor(control.dataset.editSummary); return; }

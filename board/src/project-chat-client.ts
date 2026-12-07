@@ -28,7 +28,7 @@ const parallelModelLabel = document.getElementById("parallel-model-label");
 const contextButton = document.getElementById("parallel-context");
 // Owner 7 Dec: Stop ends the running turn: its model call and commands end, the turn is recorded as stopped by the
 // owner, and what it changed is merged as at the end of any turn.
-const stopTurnButton = Object.assign(document.createElement("button"), { type: "button", id: "stop-turn", className: "chat-usage", textContent: "Stop", hidden: true });
+const stopTurnButton = Object.assign(document.createElement("button"), { type: "button", id: "stop-turn", className: "quiet", textContent: "Stop", hidden: true });
 stopTurnButton.onclick = async () => {
   const id = activeChat;
   if (!id || stopTurnButton.dataset.chat) return;
@@ -56,7 +56,6 @@ const noProjectAgent = document.getElementById("no-project-agent");
 const chatTitle = workspaceLayout.querySelector(".chat-title");
 const sidebarProjectHeading = document.getElementById("project-sidebar-heading");
 const projectConnect = document.getElementById("project-connect");
-const agentMenu = document.getElementById("agent-menu");
 const agentMenuTrigger = document.getElementById("agent-menu-trigger");
 const composerStates = new Map();
 const parallelTools = new Map();
@@ -74,7 +73,7 @@ if (TASK_BOARD) {
   document.getElementById("workspace-services").hidden = true;
 }
 else {
-  sidebarProjectHeading.append(agentMenuTrigger, agentMenu);
+  sidebarProjectHeading.append(agentMenuTrigger);
   // Owner 7 Dec: the agent's state and Context (with its size) sit in a small bar right above the message box, and
   // stay when another tab is open.
   const agentBar = document.createElement("div");
@@ -85,13 +84,6 @@ else {
   stateEl.hidden = true;
   agentBar.append(stateEl, stopTurnButton, contextButton);
   compose.before(agentBar);
-  agentMenu.append(resetProjectChat);
-  agentMenuTrigger.onclick = () => {
-    const anchor = agentMenuTrigger.getBoundingClientRect();
-    agentMenu.style.inset = "auto";
-    agentMenu.style.top = anchor.bottom + 5 + "px";
-    agentMenu.style.right = Math.max(12, innerWidth - anchor.right) + "px";
-  };
 }
 // Phone width: Project or Chat fills the screen; the last one chosen comes back on the next visit.
 const MOBILE_PANE_KEY = "apetown-pane:" + RAY;
@@ -271,7 +263,7 @@ function selectWorkspaceChat(id) {
   activeChat = id;
   activeChatData = null;
   drawAgentState(null);
-  if (!TASK_BOARD) agentMenu.hidePopover();
+  if (!TASK_BOARD) rowMenu.close(agentMenuTrigger);
   chatSignature = "";
   parallelRequest++;
   chatPicker.value = id;
@@ -355,9 +347,8 @@ async function loadParallelChat() {
     }
   }
 }
-// The bar right above the message box (owner 7 Dec) says only what the chat does not: the working copy being prepared,
-// and Stop while a turn runs. The running turn already reads "Working…" with its time, and each finished turn shows its
-// duration, cost and stop reason, so none of that is repeated here.
+// The bar right above the message box (owner 7 Dec): the working copy being prepared, or the step running now with its
+// time and Stop beside it; nothing when idle.
 const agentStateEl = () => document.getElementById("sidebar-agent-state");
 const kTokens = n => n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
 // Owner 7 Dec: while a working copy is made, the bar above the message box reads "Preparing working copy · 70%".
@@ -376,9 +367,38 @@ async function whilePreparing(project, work) {
   })();
   try { return await work(); } finally { done = true; }
 }
-function agentStateHtml(data) {
-  return data.preparing ? '<span class="working">' + esc(preparingLine(data.preparing)) + '</span>' : "";
+// Owner 8 Dec ("status line above chat is missing like saying how long running step is going"): while a turn runs the
+// bar reads the step that runs now and how long it has run, ticking: "Running: bun test · 12 s", or "Thinking · 4 s"
+// between steps. Idle, it shows nothing.
+function elapsedLabel(at) {
+  const t = Date.parse(at || "");
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + String(s % 60).padStart(2, "0") + " s";
 }
+function runningStep(data) {
+  const turn = data?.busy && !data.preparing ? data.turns?.at(-1) : null;
+  if (!turn) return null;
+  const events = turn.events || [], ended = new Set(events.filter(e => e.kind === "end").map(e => e.id));
+  const open = events.filter(e => e.kind === "start" && !ended.has(e.id)).at(-1);
+  if (open) {
+    const command = typeof open.input?.command === "string" ? open.input.command.trim().split(String.fromCharCode(10))[0] : "";
+    const what = command || open.title || open.name || "a step";
+    return { label:"Running: " + (what.length > 60 ? what.slice(0, 59) + "…" : what), since:open.at };
+  }
+  const last = events.filter(e => e.kind === "end").at(-1);
+  return { label:"Thinking", since:last?.at || turn.at };
+}
+function agentStateHtml(data) {
+  if (data.preparing) return '<span class="working">' + esc(preparingLine(data.preparing)) + '</span>';
+  const step = runningStep(data);
+  if (!step) return "";
+  const since = elapsedLabel(step.since);
+  return '<span class="working">' + esc(step.label) + (since ? ' · <span data-elapsed="' + esc(step.since) + '">' + since + '</span>' : "") + '</span>';
+}
+setInterval(() => {
+  for (const el of document.querySelectorAll("[data-elapsed]")) { const text = elapsedLabel(el.dataset.elapsed); if (el.textContent !== text) el.textContent = text; }
+}, 1000);
 function drawAgentState(data) {
   const el = agentStateEl();
   if (!el) return;
@@ -618,7 +638,7 @@ function wireRequestTabs() {
   };
 }
 contextButton.onclick = async () => {
-  if (!TASK_BOARD) agentMenu.hidePopover();
+  if (!TASK_BOARD) rowMenu.close(agentMenuTrigger);
   let id;
   try { id = await contextChatId(); } catch (error) { contextButton.textContent = error.message; return; }
   if (!id) return;
@@ -666,7 +686,7 @@ contextButton.onclick = async () => {
 resetProjectChat.onclick = async () => {
   const id = activeChat, state = composerState(id);
   if (!id || !activeChatData?.projectId || resetProjectChat.disabled) return;
-  if (!TASK_BOARD) agentMenu.hidePopover();
+  if (!TASK_BOARD) rowMenu.close(agentMenuTrigger);
   if (!confirm("Reset this conversation? The project expectations and delivered artifacts stay.")) return;
   state.resetting = true;
   paintComposer();
