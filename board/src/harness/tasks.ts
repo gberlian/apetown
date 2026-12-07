@@ -65,6 +65,9 @@ export function killProcessTree(pid: number): Promise<void> {
     } catch { done(); }
   });
 }
+/** Arguments that let the current runtime run a .ts file: Bun runs it as is, Node 22 needs type stripping. */
+export const tsRuntimeArgs = (): string[] => process.versions.bun ? [] : ["--experimental-strip-types", "--disable-warning=ExperimentalWarning"];
+
 /** 1 Dec: spawnSync here froze the board for 94 s; every command is async, with a timeout and an output cap. */
 export function spawnAsync(
   cmd: string,

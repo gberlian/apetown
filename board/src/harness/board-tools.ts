@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { ask, readDecision, wait, type DecisionOption, type DecisionQuestion } from "../decisions.ts";
 import { sendNote } from "../ray-note.ts";
 import { enqueue } from "./inbox.ts";
@@ -122,7 +122,7 @@ export async function rpmReport(before: string, after: string): Promise<string> 
   const checker = process.env.RPM_CHECK || fileURLToPath(new URL("../../../tools/rpm-check.ts", import.meta.url));
   if (!existsSync(checker)) return "";
   try {
-    const { check } = await import(checker) as { check: (md: string) => { results: { rule: string; hard: boolean; pass: boolean; goal: string | null; line: number | null; detail: string }[] } };
+    const { check } = await import(pathToFileURL(checker).href) as { check: (md: string) => { results: { rule: string; hard: boolean; pass: boolean; goal: string | null; line: number | null; detail: string }[] } };
     const hard = (md: string) => check(md).results.filter((r) => r.hard && !r.pass);
     const old = new Set(hard(before).map((r) => `${r.rule}|${r.goal}|${r.detail}`));
     const now = hard(after);

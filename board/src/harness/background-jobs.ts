@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, c
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { atomicWrite } from "./tasks.ts";
+import { atomicWrite, tsRuntimeArgs } from "./tasks.ts";
 
 export type JobOwner = { taskId: string; attempt: number };
 type Job = { id: string; command: string; cwd: string; started: string; pid?: number; owner?: JobOwner };
@@ -48,7 +48,7 @@ export function runBackground(root: string, command: string, cwd: string, owner?
     HARNESS_JOB_EXIT: fileFor(dir, id, "exit"),
     HARNESS_JOB_CMD: command,
   };
-  const child = spawn(process.execPath, [supervisor], { cwd, env, detached: true, stdio: "ignore", windowsHide: true });
+  const child = spawn(process.execPath, [...tsRuntimeArgs(), supervisor], { cwd, env, detached: true, stdio: "ignore", windowsHide: true });
   child.once("error", () => atomicWrite(env.HARNESS_JOB_EXIT, "1\n"));
   atomicWrite(fileFor(dir, id, "json"), JSON.stringify({ ...job, pid: child.pid }) + "\n");
   child.unref();

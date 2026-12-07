@@ -7,7 +7,7 @@
  * Nothing here depends on a particular model runtime: the agent and the validator are injected. */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { atomicWrite, listTasks, readTask, spawnAsync, taskDir, updateTask, type AttemptUsage, type Status, type Task } from "./tasks.ts";
+import { atomicWrite, listTasks, readTask, spawnAsync, tsRuntimeArgs, taskDir, updateTask, type AttemptUsage, type Status, type Task } from "./tasks.ts";
 import { waitForAttemptJobs } from "./background-jobs.ts";
 import { builtIn, readRoles, type RoleSpec } from "./roles.ts";
 
@@ -61,7 +61,7 @@ export function nextTask(root: string, ray: string, alive = isAlive): Task | nul
 export async function runValidation(folder: string, output: string, timeout = 600_000): Promise<Verdict> {
   const t0 = Date.now();
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("JSX_AI_")));
-  const r = await spawnAsync(process.execPath, ["validate.ts", output], { cwd: folder, env, timeout, max: 1024 * 1024 });
+  const r = await spawnAsync(process.execPath, [...tsRuntimeArgs(), "validate.ts", output], { cwd: folder, env, timeout, max: 1024 * 1024 });
   const timedOut = /timed out/.test(r.error?.message ?? "");
   return { exit: timedOut ? 124 : r.status ?? 1, ms: Date.now() - t0, output: (r.stdout + r.stderr + (r.error ? "\n" + r.error.message : "")).slice(-20_000) };
 }
