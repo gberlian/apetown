@@ -20,12 +20,12 @@ export function taskLane(task: { verdict?: { exit: number } | null; script?: str
   return "inbox";
 }
 
-/** Where an Inbox card's check stands, in plain words (owner 7 Dec: cards showed "Queued", left over from the worker
- * queue; nothing writes a check by itself any more, so a card without one says so next to its Write check action). */
+/** Where an Inbox card's check stands, in plain words, only when it says more than the lane does (owner 8 Dec: "its
+ * clear if card is in the box it doesnt have a check"): a card without a check shows nothing. */
 export function taskWord(task: { script?: string | null; verdict?: { exit: number } | null; error?: string | null; question?: string | null }): string {
   if (task.question) return "Needs detail";
   if (task.error) return task.script ? "Check could not run" : "Check failed to write";
-  if (!task.script) return "No check yet";
+  if (!task.script) return "";
   return task.verdict ? "" : "Check not run yet";
 }
 
@@ -61,9 +61,11 @@ export function checkLine(output: string | null | undefined, passed: boolean): s
     }
     return "";
   }
-  const useful = lines.filter(line => !noise.test(line));
+  // Source lines a failed test quotes ("14 | function run(…)", the "^" under them) are context, never the error.
+  const useful = lines.filter(line => !noise.test(line) && !/^\d+\s*\|/.test(line) && !/^[\^~\s]+$/.test(line));
   const short = (line: string) => line.length > 160 ? line.slice(0, 159) + "…" : line;
-  const telling = useful.find(line => /\b(error|assert\w*|expected|received|exception|cannot|can't|not found|no such|denied|refused|timed? ?out|did not match|missing|ENOENT|ECONNREFUSED)\b/i.test(line))
+  const telling = useful.find(line => /^(\w*Error|error|panic|fatal)\b/i.test(line))
+    ?? useful.find(line => /\b(error|assert\w*|expected|received|exception|cannot|can't|not found|no such|denied|refused|timed? ?out|did not match|missing|ENOENT|ECONNREFUSED)\b/i.test(line))
     ?? useful.find(line => /^\(fail\)|^not ok\b|^✗|^×|FAIL\b/.test(line))
     ?? lines.find(line => /^[1-9]\d* fail$/i.test(line) || /^# fail [1-9]/i.test(line))
     ?? useful[0];

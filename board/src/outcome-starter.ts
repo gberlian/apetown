@@ -88,7 +88,7 @@ function render(s) {
   for (const x of s.services) rows.push([new URL(x.url).host, x.status === null ? (x.checkedAt ? "down" : "checking") : x.status + (x.ok ? " up" : "")]);
   if (s.requirements.total) rows.push(["Checks", s.requirements.passing + " passing · " + s.requirements.failing + " failing · " + s.requirements.inbox + " not checked"]);
   document.getElementById("status").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", k), el("dd", v)]));
-  const word = { passing: ["Passing", "pass"], failing: ["Failing", "fail"], inbox: ["No check yet", "wait"] };
+  const word = { passing: ["Passing", "pass"], failing: ["Failing", "fail"], inbox: ["Not checked", "wait"] };
   document.getElementById("req-head").hidden = !s.requirements.cards.length;
   document.getElementById("requirements").replaceChildren(...s.requirements.cards.map(c => {
     const [w, cls] = word[c.lane] || word.inbox, li = el("li", ""), state = el("span", w, cls);

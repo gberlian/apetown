@@ -76,8 +76,8 @@ test("plan lines become cards once; board_status and the projects list never cou
     assert.equal(syncPlanCards(root, ray), 0, "never twice");
     const status = boardStatus(root, ray, "1");
     const section = (name: string) => status.split("## ").find(part => part.startsWith(name)) ?? "";
-    assert.match(section("Inbox"), /Formulas render in the book \(No check yet\)/);
-    assert.match(section("Inbox"), /Send the series \(No check yet\)/);
+    assert.match(section("Inbox"), /Formulas render in the book \(no check yet\)/);
+    assert.match(section("Inbox"), /Send the series \(no check yet\)/);
     assert.match(section("Inbox"), /Parts checked against the model \(Check not run yet\)/);
     assert.doesNotMatch(section("Passing"), /Formulas/);
     assert.doesNotMatch(status, /plan card/);
@@ -96,14 +96,14 @@ test("plan lines become cards once; board_status and the projects list never cou
 });
 
 test("an Inbox card says where its check stands in plain words, never Queued", () => {
-  assert.equal(taskWord(task({})), "No check yet");
+  assert.equal(taskWord(task({})), "");
   assert.equal(taskWord(task({ script: "x" })), "Check not run yet");
   assert.equal(taskWord(task({ script: "x", verdict: verdict(0) })), "");
   assert.equal(taskWord(task({ error: "model down" })), "Check failed to write");
   assert.equal(taskWord(task({ script: "x", error: "no verdict" })), "Check could not run");
   assert.equal(taskWord(task({ question: "Which page?", error: "Which page?" })), "Needs detail");
   const page = new Function(CARD_LANE_JS + "\nreturn { taskWord };")();
-  assert.equal(page.taskWord(task({})), "No check yet");
+  assert.equal(page.taskWord(task({})), "");
 });
 
 test("a card's line under its title: a test count when it passed, the telling line when it failed, never a banner", () => {
@@ -119,6 +119,9 @@ test("a card's line under its title: a test count when it passed, the telling li
   assert.equal(checkLine("bun test v1.4.3 (c6da4a4d3)\n(fail) adds [1ms]\n 1 fail", false), "(fail) adds [1ms]");
   assert.equal(checkLine("package.json 0.23.0, npm 0.22.0", false), "package.json 0.23.0, npm 0.22.0");
   assert.equal(checkLine("FAIL: no", false), "FAIL: no");
+  // Owner 8 Dec: the apetown suite's card showed a quoted source line ("14 | function run(…)") that mentions r.error.
+  const quoted = "bun test v1.4.3 (c6da4a4d3)\n(pass) ok [35ms]\n14 | function run(entry){return spawnSync(process.execPath,[entry],{encoding:'utf8'});}\n15 | function passed(r){assert.equal(r.status,0,`${r.error||''}`);}\n                               ^\nAssertionError: exit 1\n\nEEXIST: file already exists, mkdir 'C:\\x'\n(fail) copies files [135ms]";
+  assert.equal(checkLine(quoted, false), "AssertionError: exit 1");
   const page = new Function(CARD_LANE_JS + "\nreturn { checkLine };")();
   assert.equal(page.checkLine(bunPass, true), "217 tests pass");
   assert.equal(page.checkLine(bunFail, false), "error: expect(received).toBe(expected)");

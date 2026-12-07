@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { addBoardTask, boardTask, runBoardValidation, taskColumn, type BoardTask } from "./board-tasks.ts";
-import { NeedsDetail, oneLineQuestion, prepareBoardTask, writeBoardCheck } from "./board-validator.ts";
+import { NeedsDetail, WRITERS, checkWriterModel, isCheckBeingWritten, oneLineQuestion, prepareBoardTask, writeBoardCheck, writeMissingBoardChecks } from "./board-validator.ts";
 import { createDeliveryProject } from "./delivery-projects.ts";
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
 import { createNewProject } from "./new-project.ts";
@@ -100,4 +100,32 @@ test("every check run is kept with its exit code and duration", async () => {
     expect(typeof done.runs![0]!.ms).toBe("number");
     expect([done.script, done.runs![0]!.output]).toEqual(["echo ok", "ok"]);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("Write missing checks runs the board's check writer for every card without a check, a few at a time", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-validator-")));
+  try {
+    const ray = "missing-test", project = await workspace(root, ray);
+    const ids = Array.from({ length: 5 }, (_, i) => addBoardTask(root, ray, project.id, { id: randomUUID(), text: "Card " + i }).id);
+    let now = 0, most = 0;
+    const draft = async (_root: string, _ray: string, task: BoardTask) => {
+      now++; most = Math.max(most, now);
+      await sleep(80);
+      now--;
+      return { script: task.text.endsWith("0") ? "echo ok" : "echo no; exit 1" };
+    };
+    expect(writeMissingBoardChecks(root, ray, project.id, draft)).toBe(5);
+    // Every card counts as being written at once (the board shows "Writing check…"), and a second press starts nothing.
+    expect(ids.every(id => isCheckBeingWritten(ray, id))).toBe(true);
+    expect(writeMissingBoardChecks(root, ray, project.id, draft)).toBe(0);
+    for (let i = 0; i < 200 && ids.some(id => isCheckBeingWritten(ray, id)); i++) await sleep(25);
+    expect(most).toBeLessThanOrEqual(WRITERS);
+    expect(ids.map(id => taskColumn(boardTask(root, ray, project.id, id)))).toEqual(["Passing", "Failing", "Failing", "Failing", "Failing"]);
+    expect(writeMissingBoardChecks(root, ray, project.id, draft)).toBe(0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("the check writer uses a cheap fast model on a Claude account", () => {
+  expect(checkWriterModel({ provider: "claude", model: "claude-opus-5-5" }, "claude-opus-5-5")).toBe("claude-haiku-5-5");
+  expect(checkWriterModel({ provider: "codex" }, "gpt-5.6-sol")).toBe("gpt-5.6-sol");
 });

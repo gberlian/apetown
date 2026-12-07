@@ -188,7 +188,10 @@ export function applyBoardVerdict(task: BoardTask, verdict: TaskVerdict): BoardT
   if (task.verdict?.exit === 0 && verdict.agent !== task.verdict.agent && verdict.exit !== 0) return task;
   const runs = withRun(task, verdict);
   if (![0, 1].includes(verdict.exit)) {
-    return { ...task, runs, error: verdict.output || "Validation did not report a verdict. Retry the check." };
+    // Owner 8 Dec ("very long red message which is not even inside of any container"): the error is one line, why it
+    // could not run (the run's last line: the time limit, the missing shell); the whole output stays in the run.
+    const why = verdict.output?.trim().split(/\r?\n/).at(-1)?.trim() ?? "";
+    return { ...task, runs, error: why ? (why.length > 160 ? why.slice(0, 159) + "…" : why) : "Validation did not report a verdict. Retry the check." };
   }
   const failures = verdict.exit === 1 && task.verdict?.exit !== 1
     ? [...task.failures, { id: randomUUID(), at: verdict.at, output: verdict.output }]

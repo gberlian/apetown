@@ -76,7 +76,7 @@ export const REAL_CHECK = "A check is one bash command, usually one line, run wi
 
 /** board_requirement_add: the board's New requirement box, for the agent (owner 7 Dec). */
 export const requirementAddTool = () => jsx("tool", {
-  name:"board_requirement_add", description:"Add a new requirement card to a project's board, as the owner can with the board's requirement box: one sentence saying what must be true. With a check script it is saved and run at once (like check_save); without one the card shows No check yet until check_save writes one. Always give a script. " + REAL_CHECK + " Use it when the owner asks for requirements or more checks.",
+  name:"board_requirement_add", description:"Add a new requirement card to a project's board, as the owner can with the board's requirement box: one sentence saying what must be true. With a check script it is saved and run at once (like check_save); without one the board's check writer writes one at once and runs it (it never changes code), so leave the script out unless you know the exact command. " + REAL_CHECK + " Use it when the owner asks for requirements or more checks.",
   children:[
     jsx("param", { name:"project", type:"string", children:OWN_PROJECT }),
     jsx("param", { name:"text", type:"string", required:true, children:"The requirement, one plain sentence of up to 4,000 characters." }),

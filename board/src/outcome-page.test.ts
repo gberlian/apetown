@@ -51,7 +51,7 @@ test("a project without its own summary page gets the board's starter: title, re
     assert.equal(page.status, 200);
     assert.ok(page.headers.get("content-security-policy")!.includes("connect-src 'self' https://registry.npmjs.org https://api.github.com;"));
     const html = await page.text();
-    for (const text of ["<h1>Clock page</h1>", "Shows the time", "No check yet", "requirements.cards"]) assert.ok(html.includes(text), text);
+    for (const text of ["<h1>Clock page</h1>", "Shows the time", "Not checked", "requirements.cards"]) assert.ok(html.includes(text), text);
     // Owner 8 Dec: no written status; the requirements are drawn by the script from the live status.
     assert.ok(!html.includes("Digits are large"));
     // Its one script reads the project's live status from the board on load.

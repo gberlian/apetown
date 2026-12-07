@@ -32,7 +32,7 @@ export function boardStatus(root: string, ray: string, projectId: string) {
   const rows: Row[] = [
     ...tasks.map(task => {
       const lane = taskColumn(task);
-      const detail = lane === "Inbox" ? " (" + taskWord(task) + ")"
+      const detail = lane === "Inbox" ? " (" + (taskWord(task) || "no check yet") + ")"
         : lane === "Failing" && task.verdict ? " — " + firstLine(checkLine(task.verdict.output, false), 120) : "";
       return { lane, line: taskLine(task, detail) };
     }),

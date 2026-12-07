@@ -29,10 +29,11 @@ export async function regenerateTaskCheck(root: string, ray: string, project: st
 }
 
 /** New requirement (the board's "Describe a requirement…" box, owner 7 Dec for the agent): a card in the project's
- * Inbox. Without a check it says "No check yet" until one is written; with one, it is saved and run at once. */
+ * Inbox. With a check it is saved and run at once; without one the board's check writer starts on it at once (owner 8 Dec). */
 export async function addRequirement(root: string, ray: string, project: string, text: string, check?: { script: string }) {
   const task = addBoardTask(root, ray, project, { id: randomUUID(), text });
-  return check?.script?.trim() ? saveTaskCheck(root, ray, project, task.id, check.script) : task;
+  if (check?.script?.trim()) return saveTaskCheck(root, ray, project, task.id, check.script);
+  return { ...task, checking: writeBoardCheck(root, ray, project, task.id) };
 }
 
 export async function boardCardAction(root: string, ray: string, project: string, card: string, action: CardAction): Promise<string> {

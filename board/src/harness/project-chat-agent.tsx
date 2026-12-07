@@ -78,7 +78,7 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
           ? await saveTaskCheck(root, ray, project, findBoardTask(root, ray, project, String(call.args.card ?? "")).id, script)
           : await addRequirement(root, ray, project, String(call.args.text ?? ""), script.trim() ? { script } : undefined);
         const head = (call.name === "check_save" ? "Saved the check of card " : "Added card ") + task.id + ": " + task.text.slice(0, 160);
-        if (!task.verdict && !task.error) return { content: head + ". It has no check yet: write one with check_save." };
+        if (!task.verdict && !task.error) return { content: head + ((task as { checking?: boolean }).checking ? ". The board's check writer is writing its check now and runs it once; read the result with board_status." : ". It has no check yet: write one with check_save.") };
         const run = task.runs?.at(-1);
         const state = task.error ? "could not be checked (exit 2)" : task.verdict!.exit === 0 ? "PASS" : "FAIL";
         return { content: head + ".\nRan it: " + state + (run?.ms == null ? "" : " in " + Math.round(run.ms / 1000) + " s") + "; " + (task.runs?.length ?? 0) + " runs in the card's history.\n" + (run?.output ?? task.error ?? ""), isError: !!task.error };

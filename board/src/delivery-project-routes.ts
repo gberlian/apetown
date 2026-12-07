@@ -11,7 +11,7 @@ import { gitQueued } from "./git-queue.ts";
 import { readConfig } from "./harness/provider.ts";
 import { addBoardTask, addTaskDetail, applyBoardVerdict, archiveBoardTask, boardTask, boardTasks, deleteBoardTask, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
 import { regenerateTaskCheck, saveTaskCheck } from "./card-actions.ts";
-import { checksBeingWritten, writeBoardCheck } from "./board-validator.ts";
+import { checksBeingWritten, isCheckBeingWritten, writeBoardCheck, writeMissingBoardChecks } from "./board-validator.ts";
 import { syncPlanCardsIfChanged } from "./plan-cards.ts";
 import { answerBySignature } from "./conditional.ts";
 import { children, fingerprint } from "./change-gate.ts";
@@ -92,7 +92,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       if (!id) return await answerBySignature(req, "projects:" + ray + ":" + new URL(req.url).hostname, projectListSignature(root, ray!), LIST_MAX_AGE_MS, () => {
         const chats = listProjectChats(root, ray!), projects = boardProjects(root, ray!);
         const tasks = new Map(projects.map(project => [project.id, boardTasks(root, ray!, project.id, true).map(task =>
-          ({ ...task, checking: isBoardTaskChecking(root, ray!, project.id, task.id) }))]));
+          ({ ...task, checking: isCheckBeingWritten(ray!, task.id) || isBoardTaskChecking(root, ray!, project.id, task.id) }))]));
         return { connected: !!readConfig(root, ray!), projects: projects.map(project => {
           const repository = projectCodeRepository(root, ray!, project.id);
           const artifacts = listArtifacts(root, ray!, project.id);
@@ -166,11 +166,20 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       if (!artifact) {
         const body = await req.json().catch(() => null);
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
+        // Write missing checks (owner 8 Dec): the board's check writer for every card without a check, a few at a
+        // time, never a chat turn.
+        if (body.writeMissing === true) {
+          getBoardProject(root, ray!, id);
+          return Response.json({ started: writeMissingBoardChecks(root, ray!, id) }, { status: 202 });
+        }
         const task = addBoardTask(root, ray!, id, body);
         if (readConfig(root, ray!)) {
           void enableDeliveryAgent(root, ray!, getBoardProject(root, ray!, id)).catch(error => console.error("Project agent:", error));
         }
-        return Response.json(task, { status: 201 });
+        // A new requirement gets its check at once from the board's check writer (owner 8 Dec: "why it didnt try to
+        // write checks for them immediately"); it runs once and the card moves to Failing or Passing.
+        const checking = !task.script && !!readConfig(root, ray!) && writeBoardCheck(root, ray!, id, task.id);
+        return Response.json({ ...task, checking }, { status: 201 });
       }
       const input = await req.json().catch(() => ({}));
       // The card's ⋯ menu (owner 7 Dec): Delete removes the card with its check and runs; Archive hides it, Restore brings it back.

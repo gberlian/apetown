@@ -43,7 +43,7 @@ async function load() {
   if (s?.requirements?.total) facts.set("Checks", [s.requirements.passing + " passing · " + s.requirements.failing + " failing · " + s.requirements.inbox + " not checked",
     s.requirements.failing ? "fail" : s.requirements.passing === s.requirements.total ? "pass" : "wait"]);
   showFacts();
-  const word = { passing: ["Passing", "pass"], failing: ["Failing", "fail"], inbox: ["No check yet", "wait"] };
+  const word = { passing: ["Passing", "pass"], failing: ["Failing", "fail"], inbox: ["Not checked", "wait"] };
   if (s) document.getElementById("requirements").replaceChildren(...s.requirements.cards.map(c => { const [w, cls] = word[c.lane] || word.inbox;
     return row(c.text, w + (c.at ? " · " + day(c.at) : ""), cls); }));
   if (commits.value) document.getElementById("commits").replaceChildren(...commits.value.map(c =>

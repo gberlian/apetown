@@ -40,6 +40,7 @@ export const DELIVERY_BOARD_CSS = `
 .delivery-artifact-caption > .open-tab { display:inline-grid; place-items:center; width:28px; height:26px; border:1px solid var(--rule); border-radius:5px; color:var(--soft); text-decoration:none; line-height:1; }
 .delivery-artifact-caption > button.open-tab { background:transparent; padding:0; font:inherit; font-size:14px; cursor:pointer; }
 .delivery-artifact-caption > .open-tab:hover { background:var(--hover); color:var(--text); }
+.delivery-artifact-caption > button.open-tab:disabled { opacity:.45; cursor:default; background:transparent; }
 .delivery-layout .project-nav-row { display:none; }
 .delivery-project-nav-row { display:flex; align-items:center; justify-content:space-between; min-width:0; gap:8px; padding:0 12px; border-bottom:1px solid var(--rule); }
 #delivery-tabs { display:flex; gap:6px; flex:1 1 auto; align-items:center; min-width:0; }
@@ -125,8 +126,8 @@ export const DELIVERY_BOARD_CSS = `
 .task-inbox .task-items { margin-top:9px; }
 .board-task-card { display:block; width:100%; padding:9px 11px; color:var(--text); background:var(--card); border:1px solid var(--rule); border-radius:7px; text-align:left; text-decoration:none; font:inherit; line-height:1.4; overflow-wrap:anywhere; cursor:pointer; }
 .board-task-card:hover, .board-task-card:focus-visible { border-color:var(--mute); background:var(--hover); }
-.board-task-card small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; color:var(--mute); margin-top:4px; }
-.board-task-card small.bad { color:var(--fail); }
+.board-task-card small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--mute); margin-top:4px; }
+.board-task-card small.bad { color:color-mix(in srgb, var(--fail) 75%, var(--mute)); }
 .board-task-card > .card-menu { float:right; margin:-3px -5px 0 6px; }
 .board-task-card > .card-menu summary { border-color:transparent; }
 .board-task-card:hover > .card-menu summary, .board-task-card > .card-menu[open] summary { border-color:var(--rule); }
@@ -187,6 +188,7 @@ aside.panel .pcard.task-detail h2 .inline-value { font:inherit; color:inherit; h
 pre.check-log { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace; font-size:13px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4;
   max-height:min(50dvh,360px); overflow:auto; overscroll-behavior:contain; margin:6px 0 12px; padding:10px 12px; border:1px solid var(--rule); border-radius:6px; background:var(--ink); }
 .task-detail .delivery-error:not(:empty) { display:block; }
+.task-detail .task-error-line { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:color-mix(in srgb, var(--fail) 75%, var(--mute)); }
 .task-result { display:flex; gap:8px 12px; flex-wrap:wrap; align-items:baseline; margin:10px 0 0; color:var(--mute); }
 .task-result .passing { color:var(--pass); }
 .task-result .failing { color:var(--fail); }
@@ -445,6 +447,8 @@ function previewHtml(preview, project) {
     '<div class="delivery-artifact-caption">' + previewTabs(project, preview) + '<span>' + (preview.key === "live" ? label : preview.key === OUTCOME_KEY ? "Result" : esc(preview.name)) + '</span>' +
     // Owner 7 Dec: the summary is not a site, so no "Open site" label: one icon button, its name in the tooltip.
     // Owner 7 Dec: the owner edits the summary page too; Edit sits beside Open, the same icon button.
+    // Owner 8 Dec ("Result - do we have refresh button there?"): reloads the result's frame, so its live data is fetched again.
+    (summary && website ? '<button type="button" class="open-tab" data-refresh-preview aria-label="Refresh the result page" title="Refresh">↻</button>' : '') +
     (summary && project && P?.editEnabled ? '<button type="button" class="open-tab" data-edit-summary="' + esc(project.id) + '" aria-label="Edit the result page" title="Edit">✎</button>' : '') +
     // Owner 7 Dec: the summary opens in the board's reader too, at full size.
     (summary ? '<button type="button" class="open-tab" data-open-summary="' + esc(project?.id || "") + '" aria-label="Open the result page" title="Open">⤢</button>' : '') +
@@ -459,6 +463,16 @@ function previewHtml(preview, project) {
       image ? '<img alt="' + label + '" src="' + href + '">' :
       '<div class="preview-document board-document" data-document-preview data-document-src="' + href + '"' +
       (project && preview.key.startsWith("repo:") ? ' data-document-ref="' + esc("repo:" + project.id + "/" + preview.name) + '"' : '') + ' tabindex="0" aria-label="' + label + '">Loading preview…</div>') + '</section>';
+}
+/** Refresh on the Result panel: reloads only its frame (the board page stays), disabled until the frame has loaded. */
+function refreshPreviewFrame(button) {
+  const frame = button.closest(".delivery-preview")?.querySelector("iframe");
+  if (!frame || button.disabled) return;
+  button.disabled = true;
+  const done = () => { clearTimeout(limit); button.disabled = false; };
+  const limit = setTimeout(done, 15000);
+  frame.addEventListener("load", done, { once:true });
+  frame.src = frame.src;
 }
 async function renderProjectMarkdown(element, text, from) {
   try {
@@ -494,13 +508,14 @@ function taskHtml(task) {
   const writing = task.checking || writingChecks.has(task.id);
   // Owner 8 Dec ("bun test v1.4.3 … after each passing card"): the card shows checkLine's one telling line of its last run
   // (a test count when it passed, the first error when it failed), never the first line of the output.
-  const info = writing ? (task.verdict ? "Running validation…" : "Writing check…") :
-    task.question || task.error || !task.script || !task.verdict ? taskWord(task) : checkLine(task.verdict.output, task.verdict.exit === 0).replace(/^(PASS|FAIL):\\s*/i, "") || (task.verdict.exit === 0 ? "" : "Failing");
-  // Owner 8 Dec: no per-card Write check button; a card without a check says "No check yet", and the one "Write missing
-  // checks" above the lanes writes them all.
+  const info = writing ? (task.script ? "Running check…" : "Writing check…") :
+    task.question || task.error || !task.script || !task.verdict ? taskWord(task) : checkLine(task.verdict.output, task.verdict.exit === 0).replace(/^(PASS|FAIL):\\s*/i, "");
+  // Owner 8 Dec: no per-card Write check button, and no words that repeat the lane (an Inbox card has no check). A failing
+  // card's line is one muted red line cut with "…"; the whole output is in the card's window.
+  const bad = !writing && task.verdict?.exit === 1;
   return '<div role="button" tabindex="0" class="board-task-card" data-task-id="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '">' +
     cardMenu(' data-task-ref="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '"', task.text) +
-    '<span class="task-card-title">' + esc(task.text) + '</span>' + (info ? '<small>' + esc(info) + '</small>' : '') + '</div>';
+    '<span class="task-card-title">' + esc(task.text) + '</span>' + (info ? '<small' + (bad ? ' class="bad"' : '') + (writing ? ' data-writing' : '') + '>' + esc(info) + '</small>' : '') + '</div>';
 }
 const writingChecks = new Set();
 // Every card has one ⋯ menu (owner 7 Dec: "how do i delete it?"). Owner 8 Dec: Delete acts at once, no confirmation, and
@@ -563,9 +578,10 @@ function projectTasksHtml(project) {
   const laneOf = lane => live.filter(task => taskLane(task) === lane).map(taskHtml);
   const inbox = laneOf("inbox"), failing = laneOf("failing"), passing = laneOf("passing");
   const heading = (title, count, extra = "") => '<div class="task-heading"><h3>' + title + '</h3>' + extra + '<span class="task-count">' + (count || "") + '</span></div>';
-  // One project-level action for every card without a check (owner 7 Dec): a single message to the project's agent.
+  // One project-level action for every card without a check (owner 8 Dec): the board's check writer for each, a few at
+  // a time, never a chat turn. While any is written it reads "Writing checks…" and is disabled; the server's state says
+  // so, so it holds across a refresh.
   const missing = live.filter(task => !task.script).length;
-  // Owner 8 Dec: while the agent's turn writes them, it reads "Writing checks…" (disabled), also after a refresh.
   const busy = missingChecksBusy(project);
   const writeAll = P?.editEnabled && (missing || busy) ? '<button type="button" class="quiet" data-write-missing="' + esc(project.id) + '"' + (busy ? " disabled" : "") + '>' +
     (busy ? "Writing checks…" : "Write missing checks") + '</button>' : "";
@@ -603,46 +619,31 @@ function bashEditor(textarea) {
   textarea.addEventListener("scroll", follow);
   paint();
 }
-/** The text "Write missing checks" sends to the project's agent: every card without a check, by ID, and what to do. */
-const MISSING_CHECKS_START = "Write a check for each requirement below";
-function missingChecksMessage(project) {
-  const missing = (project.tasks || []).filter(task => !task.archived && !task.script);
-  return MISSING_CHECKS_START + "; none of them has one yet. For each, look at the code first, then call check_save " +
-    "with the card ID and a plain inline command that shows on its face what it proves (the CLI, curl -s <url> with an assertion on its output, or a short bun -e that imports the public API and asserts one thing; " +
-    "bun test only for an all-tests-pass requirement; no wrapper scripts, never a keyword grep of the source). When all are saved, reply with one line per requirement: what its check runs and whether it passed or failed." +
-    String.fromCharCode(10, 10) + missing.map(task => "- " + task.id + ": " + task.text.replace(/\\s+/g, " ").slice(0, 300)).join(String.fromCharCode(10));
-}
-// When "Write missing checks" was sent, per project; the running turn itself is read from the project's chat, so the
-// state holds across a refresh: the chat is busy and its last turn is that message.
+// The project whose Write missing checks was just pressed, until the board's list shows its writers.
 const missingChecksSent = new Map();
-let missingChecksShown = false;
 function missingChecksBusy(project) {
   if (!project) return false;
-  const chat = activeChatData?.projectId === project.id ? activeChatData : null;
-  const last = chat?.turns?.at(-1);
-  const ours = !!last && String(last.text || "").startsWith(MISSING_CHECKS_START);
-  if (chat?.busy && ours) return true;
+  if ((project.tasks || []).some(task => !task.archived && !task.script && task.checking)) return true;
   const sent = missingChecksSent.get(project.id);
-  if (!sent) return false;
-  // Sent, but its turn is not in the chat yet (or queued behind another): held until it shows up finished, at most 30 s.
-  if ((ours && !chat.busy && Date.parse(last.at) >= sent - 5000) || Date.now() - sent > 30000) { missingChecksSent.delete(project.id); return false; }
-  return true;
+  if (sent && Date.now() - sent < 10000) return true;
+  missingChecksSent.delete(project.id);
+  return false;
 }
+// While the check writer works on any card the board reloads every 2 s (the list answers 304 when nothing changed), so
+// a card moves from "Writing check…" to Failing or Passing by itself.
 setInterval(() => {
-  if (TASK_BOARD) return;
-  const busy = missingChecksBusy(deliveryData?.projects.find(item => item.id === selectedProject));
-  if (busy !== missingChecksShown) { missingChecksShown = busy; renderDeliveryBoard(); }
-}, 1000);
+  if (TASK_BOARD || document.visibilityState !== "visible") return;
+  if (deliveryData?.projects.some(project => missingChecksSent.has(project.id) || (project.tasks || []).some(task => task.checking))) void loadDeliveryBoard();
+}, 2000);
 async function writeMissingChecks(button) {
   const project = deliveryData?.projects.find(item => item.id === button.dataset.writeMissing);
-  if (!project) return;
+  if (!project || button.disabled || missingChecksBusy(project)) return;
   button.disabled = true;
   button.textContent = "Writing checks…";
   missingChecksSent.set(project.id, Date.now());
   try {
-    await projectAction(deliveryUrl + "/" + project.id + "/chat", { id:crypto.randomUUID(), text:missingChecksMessage(project) });
-    await loadParallelChats();
-    void loadDeliveryBoard();
+    await projectAction(deliveryUrl + "/" + project.id + "/tasks", { writeMissing:true });
+    await loadDeliveryBoard();
   } catch (error) {
     missingChecksSent.delete(project.id);
     button.disabled = false;
@@ -973,6 +974,8 @@ function taskRuns(task) {
   if (verdict && !runs.some(run => run.at === verdict.at)) runs.push({ at:verdict.at, exit:verdict.exit, ms:verdict.ms, output:verdict.output });
   return runs.sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
+/** One line of a card's error (owner 8 Dec): older cards kept a whole run's output as their error; its last line says why. */
+const errorLine = text => String(text || "").trim().split(String.fromCharCode(10)).at(-1).trim();
 const runWord = exit => exit === 0 ? "Passed" : exit === 1 ? "Failed" : "Could not run";
 function runRowsHtml(runs, selected) {
   return runs.map((run, index) => ({ run, index })).reverse().map(({ run, index }) =>
@@ -1016,7 +1019,7 @@ function inspectBoardTask(task, reopen = false) {
       ' data-brief-task="' + esc(task.id) + '" data-brief-project="' + esc(task.project) + '"') + '</h2>' +
     (task.details ? '<p class="task-details">' + esc(task.details) + '</p>' : "") +
     result + (rerun ? '<div class="task-detail-actions">' + rerun + '</div>' : "") +
-    '<output class="delivery-error" role="status">' + esc(task.question ? "" : task.error || "") + '</output>' + needsDetail +
+    '<output class="delivery-error task-error-line" role="status">' + esc(task.question ? "" : errorLine(task.error)) + '</output>' + needsDetail +
     (scriptColumn || outputColumn ? '<div class="check-grid">' + scriptColumn + outputColumn + '</div>' : "") +
     (runs.length > 1 ? '<h3>Runs</h3><div class="check-runs">' + runRowsHtml(runs, session.run) + '</div>' : "") + '</div>');
   highlightBash(pbody.querySelector('[data-scroll-key="task-script"]'));
@@ -1128,6 +1131,7 @@ rpm.addEventListener("click", e => {
   if (!control) return;
   if (control.dataset.writeMissing) { void writeMissingChecks(control); return; }
   const { taskId, taskProject } = control.dataset;
+  if (control.hasAttribute("data-refresh-preview")) { refreshPreviewFrame(control); return; }
   if (control.dataset.editSummary) { void openSummaryEditor(control.dataset.editSummary); return; }
   if (control.dataset.openSummary) { openSummaryReader(control.dataset.openSummary); return; }
   if (control.dataset.previewTab) {
