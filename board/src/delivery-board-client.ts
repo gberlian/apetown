@@ -1100,16 +1100,18 @@ function inspectBoardTask(task, reopen = false) {
     openCommitDiff(e.currentTarget);
   });
   const button = pbody.querySelector("[data-rerun-board-task]");
+  // While the check runs, its own button and the check's Edit and Regenerate are disabled (owner 8 Dec).
+  const checkControls = () => [button, ...pbody.querySelectorAll("[data-edit-check],[data-regenerate-check]")];
   if (button) button.onclick = async () => {
     session.checking = true;
-    button.disabled = true;
+    for (const control of checkControls()) control.disabled = true;
     button.textContent = "Checking…";
     try {
       const next = await projectAction(deliveryUrl + "/" + task.project + "/tasks/" + task.id, task.script ? {} : { prepare:true });
       if (panelCard === session) inspectBoardTask(next, true);
       void loadDeliveryBoard();
     } catch (error) {
-      button.disabled = false;
+      for (const control of checkControls()) control.disabled = false;
       button.textContent = task.script ? "Run check" : "Retry";
       if (panelCard === session) pbody.querySelector("output").textContent = error.message;
     } finally { session.checking = false; }
