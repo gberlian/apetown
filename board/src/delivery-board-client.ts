@@ -655,8 +655,8 @@ function bashEditor(textarea) {
 function missingChecksMessage(project) {
   const missing = (project.tasks || []).filter(task => !task.archived && !task.script);
   return "Write a check for each requirement below; none of them has one yet. For each, look at the code first, then call check_save " +
-    "with the card ID and the shortest bash command that tests real behaviour (bun test, bun test <file>, a build, or curl -sf <url> >/dev/null; " +
-    "no wrapper scripts, never a keyword grep of the source). When all are saved, reply with one line per requirement: what its check runs and whether it passed or failed." +
+    "with the card ID and a plain inline command that shows on its face what it proves (the CLI, curl -s <url> with an assertion on its output, or a short bun -e that imports the public API and asserts one thing; " +
+    "bun test only for an all-tests-pass requirement; no wrapper scripts, never a keyword grep of the source). When all are saved, reply with one line per requirement: what its check runs and whether it passed or failed." +
     String.fromCharCode(10, 10) + missing.map(task => "- " + task.id + ": " + task.text.replace(/\\s+/g, " ").slice(0, 300)).join(String.fromCharCode(10));
 }
 async function writeMissingChecks(button) {

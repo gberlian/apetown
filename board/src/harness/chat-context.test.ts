@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseContextFile } from "jsx-ai";
-import { oldConversation, oldTurnRecord, storedTurnRecord } from "./chat-context.ts";
+import { dropSetupHeader, oldConversation, oldTurnRecord, storedTurnRecord } from "./chat-context.ts";
 import { createProjectChat, projectChatFolder, readChatContext, runProjectChatTurn } from "./project-chats.ts";
 import { migrateChatContexts } from "./migrate-chat-context.ts";
 
@@ -52,7 +52,8 @@ test("a chat turn sends one message and folds its record into the context file; 
     const chat = await createProjectChat(root, "museum", { title: "Welcome sign" });
     const folder = projectChatFolder(root, "museum", chat.id);
     const first = readChatContext(root, "museum", chat.id);
-    expect(parseContextFile(first).brief).toBe("Chat: Welcome sign");
+    expect(parseContextFile(first).brief).toBe("");
+    expect(first).toStartWith("# Working memory");
     expect(parseContextFile(first).turns).toHaveLength(3);
 
     const turnId = crypto.randomUUID();
@@ -84,4 +85,13 @@ test("a chat turn sends one message and folds its record into the context file; 
     expect(readFileSync(path.join(folder, "context.md"), "utf8")).toContain("- run `bun test` · error: exit 1 · 4.2 s · 12k chars");
     expect(existsSync(path.join(folder, "working-memory.json"))).toBe(false);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("an old file's setup header and Chat-only Brief are dropped; the owner's own brief lines stay", () => {
+  const old = "Workspace: coordinator · Project: jsx-ai (ID 2)\nRepository: C:/x · Branch: b · Checkout: C:/y\n\n# Brief\n\nChat: jsx-ai\n\n# Working memory\n\nUses bun.\n\n# Earlier\n\n# Previous turns\n";
+  const lean = dropSetupHeader(old);
+  expect(lean).toStartWith("# Working memory\n\nUses bun.");
+  expect(dropSetupHeader(lean)).toBe(lean);
+  const own = old.replace("Chat: jsx-ai", "Chat: jsx-ai\n\nAnswer in one paragraph.");
+  expect(parseContextFile(dropSetupHeader(own)).brief).toBe("Answer in one paragraph.");
 });

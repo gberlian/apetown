@@ -24,8 +24,6 @@ export const CLAUDE_DEFAULT = "claude-sonnet-5-5";
 /** A ChatGPT login only accepts models in its account's catalog: 30 Nov e2e, through the app server, gpt-5-codex and
  * the CLI's own configured gpt-6.1-sol were refused (model_not_in_accessible_catalog); gpt-5.6-sol answered. */
 export const CODEX_DEFAULT = process.env.HARNESS_CODEX_MODEL || "gpt-5.6-sol";
-/** Anthropic accepts a Claude Code login only for requests that introduce themselves as Claude Code. */
-export const CLAUDE_CODE_LINE = "You are Claude Code, Anthropic's official CLI for Claude.";
 
 export function readConfig(raysRoot: string, ray: string): HarnessConfig | null {
   const f = path.join(raysRoot, ray, ".board", "harness.json");
@@ -53,7 +51,7 @@ export async function testConnection(cfg: HarnessConfig): Promise<Connection> {
   const opts = callOptions(cfg);
   try {
     const prompt = jsx("prompt", { children: [
-      jsx("system", { children: `${cfg.provider === "claude" ? CLAUDE_CODE_LINE + " " : ""}Reply with the single word OK.` }),
+      jsx("system", { children: "Reply with the single word OK." }),
       jsx("message", { role: "user", children: "Connection test." }),
     ] });
     const r: any = await (callLLM as any)(prompt, opts);

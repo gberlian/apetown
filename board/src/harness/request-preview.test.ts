@@ -3,13 +3,15 @@ import { callLLM, type FragmentNode } from "jsx-ai";
 import { Fragment } from "jsx-ai/jsx-runtime";
 import { nextRequest } from "./request-preview.ts";
 import { projectChatOptions, projectChatRequest, checkpointTool, boardStatusTool } from "./project-chat-prompt.ts";
-import { CLAUDE_CODE_LINE, type HarnessConfig } from "./provider.ts";
+import { CLAUDE_CODE_INTRO } from "jsx-ai";
+import type { HarnessConfig } from "./provider.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
 const tools = () => Fragment({ children: [boardStatusTool(), checkpointTool()] }) as unknown as FragmentNode;
-const system = CLAUDE_CODE_LINE + "\n\nYou are an independent Apetown agent.";
+// The board never writes the Claude Code line: jsx-ai adds it for the Claude Code login only.
+const system = "You are an independent Apetown agent.";
 const cfg: HarnessConfig = { provider: "claude", auth: "oauth", model: "claude-sonnet-5-5" };
 
 test("the Context window's instructions and tools are the ones a turn sends", async () => {
@@ -27,11 +29,20 @@ test("the Context window's instructions and tools are the ones a turn sends", as
   await callLLM(projectChatRequest(system, tools(), "# Context\n\nBrief.", "hello"), { ...projectChatOptions(cfg, "C:/tmp/checkout"), retries: 0 } as any);
 
   expect(preview.system).toBe(sent.system.map((block: any) => block.text).join("\n\n"));
-  expect(preview.system.startsWith(CLAUDE_CODE_LINE)).toBe(true);
+  expect(preview.system.startsWith(CLAUDE_CODE_INTRO + "\n\nYou are")).toBe(true);
+  expect(preview.added).toEqual([{ text: CLAUDE_CODE_INTRO, reason: "Claude Code login" }]);
   expect(preview.tools.map(tool => tool.name)).toEqual(["board_status", "checkpoint"]);
   expect(preview.tools.map(tool => tool.schema)).toEqual(sent.tools.map((tool: any) => tool.input_schema));
   expect(preview.tools.every(tool => tool.tokens > 0)).toBe(true);
   const { context, instructions, tools: toolTokens, total } = preview.tokens;
   expect(toolTokens).toBe(preview.tools.reduce((sum, tool) => sum + tool.tokens, 0));
   expect(total).toBe(context + instructions + toolTokens);
+});
+
+test("no Claude Code line for an API key or for Codex", () => {
+  for (const other of [{ ...cfg, auth: "apikey" }, { provider: "codex", auth: "oauth", model: "gpt-5.6-sol" }] as HarnessConfig[]) {
+    const preview = nextRequest(system, tools(), "# Working memory", other, "C:/tmp/checkout");
+    expect(preview.system).not.toContain("Claude Code");
+    expect(preview.added).toEqual([]);
+  }
 });

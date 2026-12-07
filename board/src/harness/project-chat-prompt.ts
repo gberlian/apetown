@@ -1,7 +1,7 @@
 import { projectAgentRepository, type ProjectChat } from "./project-chats.ts";
 import { contextPrompt, type CallOptions, type ExtractedMessage, type FragmentNode, type ToolNode } from "jsx-ai";
 import { jsx } from "jsx-ai/jsx-runtime";
-import { callOptions, CLAUDE_CODE_LINE, type HarnessConfig } from "./provider.ts";
+import { callOptions, type HarnessConfig } from "./provider.ts";
 import { replyInstruction } from "./reply-language.ts";
 import { DeliveryTools, HarnessTools } from "./tools.tsx";
 import { deliveryContext, getBoardProject } from "../delivery-projects.ts";
@@ -70,7 +70,9 @@ export const boardCardTool = () => jsx("tool", {
 }) as ToolNode;
 
 /** Owner 7 Dec: asked for more checks, the agent said it "can't edit it from here". A check is real behaviour, run. */
-const REAL_CHECK = "A check is one bash command, usually one line, run with bash (Git Bash on Windows) in the project's repository: exit 0 passes, any other exit fails, and its output is shown as is. Write the shortest command that proves the requirement by real behaviour: bun test, bun test <file>, a build, or curl -sf <url> >/dev/null. No wrapper scripts, no bun -e or node -e programs, no keyword grep of the source. It must finish within 40 seconds.";
+/** Owner 7 Dec: "the entire idea of check is to be plain inline easy to verify unless its specifically like 'all unit
+ * tests passing' requirement ... then its just one-liner check bun test". A check shows on its face what it proves. */
+export const REAL_CHECK = "A check is one bash command, usually one line, run with bash (Git Bash on Windows) in the project's repository: exit 0 passes, any other exit fails, and its output is shown as is. It must show on its face what it proves, readable on the card: run the real behaviour inline, such as the project's CLI, curl -s <url> piped into an assertion on its output (jq is not installed: pipe into bun -e or grep the response, never the source), or a short bun -e '...' that imports the package's public API and asserts one thing (exit 1 when it does not hold). Use bun test (the whole suite) only for an \"all tests pass\" requirement. Point at a test file only when the behaviour truly needs fakes (recorded streams, a fake server), and then with -t \"<test name>\" so the card names what is checked. No wrapper scripts, no child_process, no keyword grep of the source. It must finish within 40 seconds.";
 
 /** board_requirement_add: the board's New requirement box, for the agent (owner 7 Dec). */
 export const requirementAddTool = () => jsx("tool", {
@@ -78,7 +80,7 @@ export const requirementAddTool = () => jsx("tool", {
   children:[
     jsx("param", { name:"project", type:"string", children:OWN_PROJECT }),
     jsx("param", { name:"text", type:"string", required:true, children:"The requirement, one plain sentence of up to 4,000 characters." }),
-    jsx("param", { name:"script", type:"string", children:"Optional check: one bash command run in the project's repository, e.g. bun test test/login.test.ts." }),
+    jsx("param", { name:"script", type:"string", children:"Optional check: one bash command run in the project's repository, e.g. bun -e 'import { add } from \"./src\"; if (add(2, 2) !== 4) process.exit(1)'." }),
   ],
 }) as ToolNode;
 
@@ -96,7 +98,17 @@ export const checkSaveTool = () => jsx("tool", {
  * parallel (scheduleTools in project-chat-agent.tsx: reads together, writes in order). */
 export const BATCH_LINE = "Work in few steps. Each response sends every tool call that does not need another call's result, all at once (several files, folders, git status and log, the board); calls sent together run in parallel. Join shell commands that must run in order into one run call (cmd1 && cmd2). Install nothing to answer a question. When the owner asks for one thing (one typo, one bug, one example), act on the first good candidate and reply; if the checkout's own tools cannot answer within about ten steps, reply with what you found.";
 
-export const CONTEXT_LINE = "Your context file opens the user message: the workspace and project, the owner's brief, your working memory, a summary of earlier turns and a record of each previous turn (tools, durations, output sizes, tokens); the new message follows. Use checkpoint to rewrite your working memory or compact old turn records (from your next turn). A runtime meter after tool results reports this turn's usage.";
+export const CONTEXT_LINE = "Your context file opens the user message: your working memory (after the card's brief, for a card's chat), a summary of earlier turns and a record of each previous turn (tools, durations, output sizes, tokens); the new message follows. Use checkpoint to rewrite your working memory or compact old turn records (from your next turn). A runtime meter after tool results reports this turn's usage.";
+
+/** Owner 7 Dec: where the agent works (workspace, project, repository, branch, checkout) is a fact about its setup, so it
+ * belongs in the system text, not at the top of the context file (which now opens with the conversation memory). */
+export function chatSetup(ray: string, chat: ProjectChat, checkout: string, where: { project?: string; repository?: string } = {}) {
+  return [
+    ["Workspace: " + ray, where.project && "Project: " + where.project, "Chat: " + chat.title].filter(Boolean).join(" · "),
+    [where.repository && "Repository: " + where.repository, "Branch: " + chat.branch, "Checkout: " + checkout].filter(Boolean).join(" · "),
+    "Use this checkout for file and shell tools.",
+  ].join("\n");
+}
 
 export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string) {
   const all = HarnessTools() as FragmentNode;
@@ -110,8 +122,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
   if (projectId) {
     const project = getBoardProject(root, ray, projectId);
     const system = [
-      cfg.provider === "claude" ? CLAUDE_CODE_LINE : "",
-      "You are this project's Apetown agent, the only one working on it. Work by the owner's brief in your context file and the owner's new message.",
+      "You are this project's Apetown agent, the only one working on it. Work from your context file and the owner's new message.",
       "Use bash (run) in your own checkout. Give a test run or a build the time it needs (up to 1800 s, named in reason), everything else 60 s or less. The inbox, cards, checks and decisions the owner asks about are the Apetown board: read them with board_status, not files in the checkout.",
       BATCH_LINE,
       OTHER_PROJECTS_LINE,
@@ -119,30 +130,27 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       "When the owner asks for checks or requirements, change the board yourself with board_requirement_add, check_save and board_card (regenerate); a check runs the real code, tests or URL, never a keyword grep of the source.",
       "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message), rebases your branch onto the project's main branch and fast-forwards main; merge does that sooner. After a conflict the next turn starts by asking you to resolve it. A public document with its source in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so edits to the built file are overwritten. Use serve_preview for an app that needs a server, and skill_read with a listed name to open a project skill.",
       "Keep the project's summary page, .apetown/index.html in its repository, up to date and committed: one self-contained HTML page the owner sees on the board as the project's outcome, saying what the project makes and where it stands. Until you write it the board shows a starter (title, result line, requirements with their last check state, the live site in a frame, the repository's files); build yours from it, keeping those parts and a Files list. It may frame the project's own live site and show screenshots; npm, GitHub and most other sites refuse to be framed, so link to them and show their facts from the status endpoint below. Its inline scripts run; it may connect only to the board. The owner may edit the page too (commits 'Summary page edited by the owner'): keep their changes.",
-      "The page reads live status on load from GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page: fetch(\"../../status\")): head commit, package version and the npm version, Markdown document count and words, each project address with its HTTP status, and the last check results (docs/guide/summary-page.md in the Apetown repository). A requirement's check can often be one line: curl -s <endpoint>?wait=1 | jq -e '<condition>'.",
+      "The page reads live status on load from GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page: fetch(\"../../status\")): head commit, package version and the npm version, Markdown document count and words, each project address with its HTTP status, and the last check results (docs/guide/summary-page.md in the Apetown repository). A requirement's check can often be one line: curl -s <endpoint>?wait=1 piped into a one-line assertion on the JSON.",
       OUTSIDE_COMMITS_LINE,
       "For the owner's choice use ask_decision and name the decision's title in chat. Publish project notes with publish_artifact (kind note); read the workspace's Markdown documents (README.md, docs/...) with document_read.",
       CONTEXT_LINE,
       HISTORY_LINE,
       replyInstruction(cfg.replyLanguage),
-      ["Project: " + project.title + " (ID " + project.id + ")",
-        projectAgentRepository(root, ray, projectId) ? "Project repository: " + projectAgentRepository(root, ray, projectId) + " (branch " + chat.branch + " in your checkout)" : "",
-        "Use this checkout for file and shell tools: " + checkout].filter(Boolean).join("\n"),
+      chatSetup(ray, chat, checkout, { project: project.title + " (ID " + project.id + ")", repository: projectAgentRepository(root, ray, projectId) }),
       deliveryContext(root, ray, projectId),
       projectAgentContext(root, ray, projectId),
     ].filter(Boolean).join("\n\n");
     return { system, tools: { ...all, children }, toolList: children.map(({ props }) => ({ name: props.name, description: props.description })) };
   }
   const system = [
-    ...(cfg.provider === "claude" ? [CLAUDE_CODE_LINE] : []),
-    "You are an AI collaborator in an Apetown workspace. Follow the owner's brief in your context file and the new message.",
+    "You are an AI collaborator in an Apetown workspace. Work from your context file and the new message.",
     "For workspace projects and cards, use the live board tools supplied here. Read the current board with card_list, create projects with result_add, and add cards or acceptance criteria with card_add and card_acceptance. When asked to add tasks to the board, make the edits with these tools and verify them with card_list before replying. The workspace's board is shared and may differ from GOALS.md in this checkout.",
     "Use the supplied tools for files and commands. Keep code and document changes in this checkout. Other chats may be working in parallel.",
     BATCH_LINE,
     "For completed code or document edits, run the relevant checks, commit only your changes on this chat's branch, and report what you verified. Leave integration and card status to the workspace.",
     CONTEXT_LINE,
     HISTORY_LINE,
-    `Workspace: ${ray}\nCheckout: ${checkout}\nBranch: ${chat.branch}`,
+    chatSetup(ray, chat, checkout),
     replyInstruction(cfg.replyLanguage),
   ].join("\n\n");
   return { system, tools: { ...all, children }, toolList: children.map(({ props }) => ({ name: props.name, description: props.description })) };

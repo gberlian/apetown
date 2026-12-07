@@ -4,9 +4,9 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleProjectChats } from "../project-chat-routes.ts";
-import { checkoutOfRepository, checkoutPath, contextHeader, createProjectChat, getProjectChat, listProjectChats, plainGitError, preparingProjects, prepareProjectCheckout, projectChatView } from "./project-chats.ts";
+import { checkoutOfRepository, checkoutPath, createProjectChat, projectAgentRepository, getProjectChat, listProjectChats, plainGitError, preparingProjects, prepareProjectCheckout, projectChatView } from "./project-chats.ts";
 import { projectChatTools } from "./project-chat-agent.tsx";
-import { projectChatPrompt } from "./project-chat-prompt.ts";
+import { chatSetup, projectChatPrompt } from "./project-chat-prompt.ts";
 
 test("parallel chats branch from the same commit, retain their own edits, and stay in their workspace", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "apetown-parallel-chats-"));
@@ -104,8 +104,8 @@ test("a numbered project's agent works in the project's own repository and follo
     expect(readFileSync(path.join(path.dirname(checkout), aside, "draft.md"), "utf8")).toBe("unsaved");
     expect(checkoutOfRepository(path.join(path.dirname(checkout), aside), workspace)).toBe(true);
     expect(readFileSync(path.join(kept, "x"), "utf8")).toBe("x");
-    const header = contextHeader(root, "museum", getProjectChat(root, "museum", made.id));
-    expect(header).toContain("Repository: " + site.replaceAll(path.sep, "/") + " · Branch: " + chat.branch);
+    const setup = chatSetup("museum", getProjectChat(root, "museum", made.id), checkout, { repository: projectAgentRepository(root, "museum", "5") });
+    expect(setup).toContain("Repository: " + projectAgentRepository(root, "museum", "5") + " · Branch: " + chat.branch + " · Checkout: " + checkout);
     expect(getProjectChat(root, "museum", made.id).base).toBe(git(site, "rev-parse", "HEAD"));
 
     // The project's repository changes: the next turn's checkout comes from the new one, no restart.

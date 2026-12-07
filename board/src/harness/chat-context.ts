@@ -26,13 +26,23 @@ export type StoredTurn = { id: string; at: string; text: string; answer?: string
 export const contextPath = (chatDir: string) => path.join(chatDir, "context.md");
 const legacyMemoryPath = (chatDir: string) => path.join(chatDir, "working-memory.json");
 
-/** The owner's brief for a chat: its title and card. A project's agent gets its project's words (title, result,
- * purpose) live in the system text, and the summary-page rule once there (owner 7 Dec: the two copies drifted). */
+/** The owner's brief for a chat: the card it works on, if any. A project's agent gets its project's words (title,
+ * result, purpose) live in the system text, and the summary-page rule once there (owner 7 Dec: the two copies drifted).
+ * The chat's name, workspace, project, repository, branch and checkout are in the system text too (chatSetup), so a
+ * chat without a card has no Brief and its file opens with the working memory. */
 export function chatBrief(chat: ProjectChat) {
-  return [
-    "Chat: " + chat.title,
-    chat.card && `Project: ${chat.card.project}\nCard: ${chat.card.title}\nAcceptance criteria: ${chat.card.acceptance || "None specified"}`,
-  ].filter(Boolean).join("\n\n");
+  return chat.card ? `Project: ${chat.card.project}\nCard: ${chat.card.title}\nAcceptance criteria: ${chat.card.acceptance || "None specified"}` : "";
+}
+
+/** Files written before 8 Dec open with a setup header ("Workspace: … · Project: …", then repository, branch and
+ * checkout) and a Brief that starts with "Chat: <title>". Both now live in the system text; this drops them, keeping
+ * anything the owner wrote in the Brief below that line. */
+export function dropSetupHeader(text: string) {
+  const file = parseContextFile(text);
+  const preamble = /^Workspace: /.test(file.preamble) ? "" : file.preamble;
+  const brief = file.brief.replace(/^Chat: [^\n]*(?:\n+|$)/, "").trim();
+  if (preamble === file.preamble && brief === file.brief) return text;
+  return renderContextFile({ ...file, preamble, brief });
 }
 
 export function writeContext(chatDir: string, text: string) {

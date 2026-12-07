@@ -297,7 +297,7 @@ let judged: JudgeAnswer[] = [];
 
 async function askReviewRole(system: string, user: string, image?: { path: string; mimeType: string }): Promise<string> {
   const dir = projectDir();
-  const { readConfig, callOptions, CLAUDE_CODE_LINE } = await import("./harness/provider.ts");
+  const { readConfig, callOptions } = await import("./harness/provider.ts");
   const { readRoles } = await import("./harness/roles.ts");
   const harness = readConfig(path.dirname(dir), path.basename(dir));
   let review: any; try { review = readRoles(dir).review; } catch {}
@@ -306,7 +306,7 @@ async function askReviewRole(system: string, user: string, image?: { path: strin
   const { callLLM } = await import("jsx-ai");
   const { jsx } = (await import("jsx-ai/jsx-runtime")) as any;
   const prompt = jsx("prompt", { children: [
-    jsx("system", { children: `${CLAUDE_CODE_LINE}\n\n${system}` }),
+    jsx("system", { children: system }),
     jsx("message", { role: "user", ...(image ? { attachments: [{ type: "image", path: image.path, mimeType: image.mimeType }] } : {}), children: user }),
   ] });
   const r: any = await (callLLM as any)(prompt, opts);

@@ -9,6 +9,8 @@ import { CHARS_PER_TOKEN } from "../workspace-settings.ts";
 export type RequestTokens = { context: number; instructions: number; tools: number; total: number };
 export type NextRequest = {
   provider: string; model: string | null; system: string;
+  /** System text jsx-ai adds by itself (already in `system`): the Claude Code introduction for that login. */
+  added: { text: string; reason: string }[];
   tools: (RequestToolPreview & { tokens: number })[];
   tokens: RequestTokens;
 };
@@ -26,7 +28,7 @@ export function nextRequest(system: string, tools: FragmentNode, context: string
     const preview = previewRequest(projectChatRequest(system, tools, context, ""), options);
     const withTokens = preview.tools.map(tool => ({ ...tool, tokens: estimate(JSON.stringify({ name: tool.name, description: tool.description, input_schema: tool.schema })) }));
     const instructions = estimate(preview.system), toolTokens = withTokens.reduce((sum, tool) => sum + tool.tokens, 0), ctx = estimate(context);
-    return { provider: preview.provider, model: preview.model, system: preview.system, tools: withTokens,
+    return { provider: preview.provider, model: preview.model, system: preview.system, added: preview.added ?? [], tools: withTokens,
       tokens: { context: ctx, instructions, tools: toolTokens, total: ctx + instructions + toolTokens } };
   } finally {
     for (const [name, value] of saved) if (value === undefined) delete process.env[name]; else process.env[name] = value;

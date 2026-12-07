@@ -11,7 +11,7 @@ import { replyInstruction } from "./reply-language.ts";
 import { hasDeliveryProjects } from "../delivery-projects.ts";
 import { boardContext } from "./context.ts";
 import { combine, drain, enqueue, harnessDir, inflightToolsFile, pending, recoverInflight, settle } from "./inbox.ts";
-import { callOptions, CLAUDE_CODE_LINE, readConfig, type HarnessConfig } from "./provider.ts";
+import { callOptions, readConfig, type HarnessConfig } from "./provider.ts";
 import { Confined, executeTool, HarnessTools } from "./tools.tsx";
 
 import { handoffText } from "./tasks.ts";
@@ -108,7 +108,7 @@ export function callTitle(args: unknown): { title?: string } {
 function prompt(cfg: HarnessConfig, board: string, history: readonly ExtractedMessage[]) {
   return (
     <prompt>
-      <system>{`${cfg.provider === "claude" ? CLAUDE_CODE_LINE + "\n\n" : ""}${INSTRUCTION}${replyInstruction(cfg.replyLanguage)}\n\n${board}`}</system>
+      <system>{`${INSTRUCTION}${replyInstruction(cfg.replyLanguage)}\n\n${board}`}</system>
       <HarnessTools />
       {history.map((m) => (
         <message role={m.role} toolCalls={m.toolCalls} toolCallId={m.toolCallId} toolName={m.toolName} isError={m.isError} attachments={m.attachments}>

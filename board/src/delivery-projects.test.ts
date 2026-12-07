@@ -52,10 +52,13 @@ test("manual projects keep their expectations and delivered snapshots when the p
     resetDeliveryChat(root, ray, id);
     const context = await projectChatContext(root, ray, id);
     expect(context.turnRecords).toBe(0);
-    // Owner 7 Dec: the second line names the repository, branch and folder the agent works in.
-    expect(context.context).toStartWith("Workspace: demo · Project: Club guide (ID " + id + ")\nRepository: ");
-    expect(context.context).toContain(" · Branch: apetown-chat/" + id + " · Checkout: ");
-    expect(context.context).toContain("\n\n# Brief\n\nChat: Club guide");
+    // Owner 7 Dec: workspace, project, repository, branch and checkout are system facts; the context file opens with
+    // the working memory, and a chat without a card has no Brief.
+    expect(context.context).toStartWith("# Working memory");
+    expect(context.context).not.toContain("# Brief");
+    expect(context.system).toContain("Workspace: demo · Project: Club guide (ID " + id + ") · Chat: ");
+    expect(context.system).toContain(" · Branch: apetown-chat/" + id + " · Checkout: ");
+    expect(context.request.added).toEqual([]);
     expect(context.system).toContain(deliveryContext(root, ray, id));
     expect(context.raw.system).toBe(context.system);
     // One agent per project: its task tools need no project, and nothing switches it to another project.
@@ -103,12 +106,12 @@ test("manual projects keep their expectations and delivered snapshots when the p
     const withMemory = await projectChatContext(root, ray, id);
     expect(withMemory.toolList.map(tool => tool.name)).toEqual(expect.arrayContaining(["checkpoint", "board_status", "run", "task_check"]));
     expect(withMemory.toolList.map(tool => tool.name)).not.toContain("list_dir");
-    expect(withMemory.context.split(String.fromCharCode(10))[0]).toBe("Workspace: demo · Project: A better club guide (ID " + id + ")");
+    expect(withMemory.system).toContain("Workspace: demo · Project: A better club guide (ID " + id + ")");
     expect(withMemory.context).toContain("# Working memory\n\nThe guide uses the main entrance.");
     expect(withMemory.raw.messages[0]?.content).toContain("The guide uses the main entrance.");
     expect(withMemory.raw.tools.find(tool => tool.name === "run")?.parameters.properties?.timeout_seconds?.type).toBe("number");
     // The owner's edit is what the next request sends.
-    saveChatContext(root, ray, id, withMemory.context.replace("Chat: Club guide", "Chat: Club guide\n\nAlways answer in one paragraph."));
+    saveChatContext(root, ray, id, withMemory.context.replace("# Working memory\n\n", "# Working memory\n\nAlways answer in one paragraph.\n"));
     expect((await projectChatContext(root, ray, id)).raw.messages[0]?.content).toContain("Always answer in one paragraph.");
     expect(() => saveChatContext(root, ray, id, 42)).toThrow("text");
     // checkpoint: the agent replaces its memory and compacts older turn records.

@@ -16,7 +16,7 @@ import { conflictNote, mergeAgentBranch, readMerges, saveMerge, type MergeResult
 import { configuredCodeRoot } from "../doc-build.ts";
 import { HISTORY_NOTE, updateHistoryIndex } from "./history-search.ts";
 import { markOutsideSeen, outsideCommits, outsideCommitsSection, recordOwnCommits, turnCommitsFile, type OutsideCommits } from "./outside-commits.ts";
-import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
+import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, dropSetupHeader, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Card = { project: string; result: string; title: string; acceptance?: string };
@@ -277,25 +277,11 @@ export function readChatContext(root: string, ray: string, id: string) {
   const chat = getProjectChat(root, ray, id);
   const dir = directory(root, ray, id);
   const text = ensureChatContext(dir, () => seedFromChat(dir, chat, chatTurnRecords(dir), oldConversation(oldConversationFile(root, ray))));
-  // Owner 6 Dec: the agent must know where it is. The first line names the workspace and project; the board keeps it current.
-  const file = parseContextFile(text), header = contextHeader(root, ray, chat);
-  if (file.preamble === header) return text;
-  const next = renderContextFile({ ...file, preamble: header });
-  writeContext(dir, next);
+  // Owner 7 Dec: workspace, project, repository, branch and checkout are in the system text (chatSetup); files written
+  // before then carried them as a header and a "Chat: <title>" Brief, dropped here the first time they are read.
+  const next = dropSetupHeader(text);
+  if (next !== text) writeContext(dir, next);
   return next;
-}
-
-export function contextHeader(root: string, ray: string, chat: ProjectChat) {
-  const id = chat.projectId;
-  let project = "";
-  if (id) { try { const p = getBoardProject(root, ray, id); project = "Project: " + p.title + " (ID " + p.id + ")"; } catch {} }
-  // Owner 7 Dec: the header also names the repository, branch and folder the agent works in.
-  const repo = id ? projectAgentRepository(root, ray, id) : undefined;
-  const slash = (p: string) => p.replace(/\\/g, "/");
-  const where = id && repo ? ["Repository: " + slash(repo), "Branch: " + chat.branch,
-    "Checkout: " + slash(checkoutPath(root, ray, chat.id))] : [];
-  const first = ["Workspace: " + ray, project || "Chat: " + chat.title].join(" · ");
-  return where.length ? first + "\n" + where.join(" · ") : first;
 }
 
 export function saveChatContext(root: string, ray: string, id: string, value: unknown) {

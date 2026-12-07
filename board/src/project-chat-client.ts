@@ -593,7 +593,9 @@ function toolParamsHtml(schema) {
   }).join("") + '</ul>';
 }
 function requestPartsHtml(req) {
-  return '<div data-request-part="instructions" hidden><pre class="request-text" tabindex="0" aria-label="Instructions">' + esc(req.system) + '</pre></div>' +
+  // jsx-ai adds the Claude Code line itself for that login (never for an API key or Codex); the tab shows it as sent.
+  const added = (req.added || []).map(a => '<p class="mute">Opening line added by jsx-ai for the ' + esc(a.reason) + ': ' + esc(a.text) + '</p>').join("");
+  return '<div data-request-part="instructions" hidden>' + added + '<pre class="request-text" tabindex="0" aria-label="Instructions">' + esc(req.system) + '</pre></div>' +
     '<div data-request-part="tools" hidden><label class="sk trace-switch">JSON <input type="checkbox" role="switch" data-tools-json aria-label="Show each tool' + "'" + 's JSON definition"></label>' +
     // Owner 7 Dec: JSON swaps the readable list for the raw tool schemas, all of them at once (inside folded rows the
     // switch changed nothing visible).
