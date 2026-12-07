@@ -10,7 +10,7 @@ import { DEFAULT_FOLD_TOKENS, DEFAULT_KEEP_TURNS, estimateTokens, handleWorkspac
 test("defaults: fold past 20k tokens, keep 8 turns, no display name", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "ws-settings-"));
   try {
-    assert.deepEqual(readWorkspaceSettings(dir), { foldTokens: 20_000, keepTurns: 8, maxSteps: 100, foldPercent: 90 });
+    assert.deepEqual(readWorkspaceSettings(dir), { foldTokens: 20_000, keepTurns: 8, maxSteps: 100, foldPercent: 90, noProgressSteps: 15 });
     assert.equal(DEFAULT_FOLD_TOKENS, 20_000);
     assert.equal(DEFAULT_KEEP_TURNS, 8);
     assert.equal(estimateTokens("x".repeat(4001)), 1001);
