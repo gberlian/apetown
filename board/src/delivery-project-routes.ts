@@ -19,6 +19,7 @@ import { existsSync } from "node:fs";
 import { OUTCOME_PAGE } from "./delivery-projects.ts";
 import { starterOutcomePage, starterVersion } from "./outcome-starter.ts";
 import { readSummaryPage, saveSummaryPage } from "./summary-page.ts";
+import { projectStatus } from "./project-status.ts";
 
 const projectRepositoryHas = (root: string, ray: string, id: string, file: string) => {
   const repo = projectCodeRepository(root, ray, id);
@@ -39,7 +40,7 @@ export function projectListSignature(root: string, ray: string) {
   ]) + "#" + checksBeingWritten(ray);
 }
 
-export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary)(?:\/(.+))?)?$/;
+export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary|status)(?:\/(.+))?)?$/;
 
 export async function handleDeliveryProjects(req: Request, root: string, names: string[], trusted: boolean) {
   const [, ray, id, action, artifact] = DELIVERY_ROUTE.exec(new URL(req.url).pathname)!;
@@ -75,6 +76,9 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       }
       // The summary page's HTML source, for the owner's Edit (owner 7 Dec).
       if (id && action === "summary" && !artifact) return Response.json(await readSummaryPage(root, ray!, id, new URL(req.url).hostname), { headers: { "cache-control": "no-store" } });
+      // The project's live status, read by its summary page on load and by requirement checks (project-status.ts).
+      if (id && action === "status" && !artifact) return Response.json(await projectStatus(root, ray!, id, { wait: new URL(req.url).searchParams.has("wait") }),
+        { headers: { "cache-control": "no-store" } });
       if (id && action === "preview" && artifact) {
         let file: string;
         try { file = decodeURIComponent(artifact); } catch { throw new DeliveryError("Invalid preview path."); }

@@ -260,10 +260,12 @@ const webTypes: Record<string, string> = {
 const previewPolicy = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; font-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'";
 /** The project's outcome page (owner 6 Dec): .apetown/index.html in its repository, kept up to date by its agent; until
  * it exists the board serves a starter in its place (outcome-starter.ts). It may embed the live site and screenshots,
- * so it may frame and show web addresses. Scripts never run in it (owner 7 Dec), so the board frames it as its own
- * origin and a site that allows only the board as its parent still loads inside it. */
+ * so it may frame and show web addresses. The board frames it as its own origin, so a site that allows only the board
+ * as its parent still loads inside it. Its own inline scripts run (owner 7 Dec, later: it shows the project's live
+ * status, read on load from the board's status endpoint, project-status.ts); scripts from elsewhere never load, and it
+ * may connect only to the board. */
 export const OUTCOME_PAGE = ".apetown/index.html";
-export const OUTCOME_POLICY = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline' 'self'; img-src 'self' data: http: https:; " +
+export const OUTCOME_POLICY = "default-src 'none'; script-src 'unsafe-inline' 'self'; connect-src 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data: http: https:; " +
   "frame-src http: https:; font-src 'self'; media-src 'self' http: https:; base-uri 'none'; form-action 'none'";
 
 export function repositoryPreviews(repo: string, published: string[] = []) {

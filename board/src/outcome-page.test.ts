@@ -49,9 +49,10 @@ test("a project without its own summary page gets the board's starter: title, re
     assert.equal(row.previewKey, "repo:" + OUTCOME_PAGE);
     const page = (await handleDeliveryProjects(new Request("http://127.0.0.1/api/rays/" + ray + "/projects/" + project.id + "/preview/.apetown/index.html"), root, [ray], false))!;
     assert.equal(page.status, 200);
-    assert.match(page.headers.get("content-security-policy")!, /script-src 'none'/);
+    assert.match(page.headers.get("content-security-policy")!, /script-src 'unsafe-inline' 'self'; connect-src 'self'/);
     const html = await page.text();
     for (const text of ["<h1>Clock page</h1>", "Shows the time", "Digits are large", "No check yet"]) assert.ok(html.includes(text), text);
-    assert.ok(!/<script/i.test(html));
+    // Its one script reads the project's live status from the board on load.
+    assert.ok(html.includes('fetch("/api/rays/' + ray + '/projects/' + project.id + '/status"'));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

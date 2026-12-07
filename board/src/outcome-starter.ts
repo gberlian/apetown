@@ -4,8 +4,9 @@
  * files. It is generated on each request, so it always shows the current states, and nothing is written into the
  * repository (an untracked file there would stop the agent's work from being integrated).
  *
- * Summary pages run without scripts (OUTCOME_POLICY), so the board can show them as its own origin: a framed site that
- * only allows the board as its parent (frame-ancestors), such as apetown.space, then loads inside them. */
+ * The board shows summary pages as its own origin (OUTCOME_POLICY): a framed site that only allows the board as its
+ * parent (frame-ancestors), such as apetown.space, then loads inside them. The starter's status line is filled on load
+ * from the project's status endpoint (project-status.ts), the same way a project's own page can do it. */
 import { createHash } from "node:crypto";
 import { boardTasks, taskColumn, type BoardTask } from "./board-tasks.ts";
 import { taskWord } from "./card-lane.ts";
@@ -52,6 +53,7 @@ export function starterVersion(root: string, ray: string, id: string, host = "")
 export function starterOutcomePage(root: string, ray: string, id: string, host = "") {
   const m = starterModel(root, ray, id, host);
   const base = "/api/rays/" + encodeURIComponent(ray) + "/projects/" + encodeURIComponent(id) + "/preview/";
+  const statusUrl = "/api/rays/" + encodeURIComponent(ray) + "/projects/" + encodeURIComponent(id) + "/status";
   const cls = (s: string) => s === "Passing" ? "pass" : s === "Failing" ? "fail" : "wait";
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -70,9 +72,27 @@ li small { color:var(--mute); font-variant-numeric:tabular-nums; }
 .pass { color:var(--pass); } .fail { color:var(--fail); } .wait { color:var(--mute); }
 .live { width:100%; height:min(62vh,560px); border:1px solid var(--rule); border-radius:6px; background:#fff; }
 a { color:inherit; text-underline-offset:3px; }
+dl#status { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:3px 14px; margin:14px 0 0; }
+dl#status:empty { display:none; } dl#status dt { color:var(--mute); } dl#status dd { margin:0; min-width:0; overflow-wrap:anywhere; }
 </style></head><body>
 <h1>${esc(m.title)}</h1>
 ${m.result ? `<p>${esc(m.result)}</p>` : ""}${m.purpose ? `<p class="mute">${esc(m.purpose)}</p>` : ""}
+<dl id="status"></dl>
+<script>
+// Live status, read on every load from the board (GET ${esc(statusUrl)}).
+fetch(${JSON.stringify(statusUrl)}, { cache: "no-store" }).then(r => r.json()).then(s => {
+  const rows = [], n = x => x.toLocaleString("en-GB");
+  const day = iso => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  if (s.package?.version) rows.push(["Version", (s.package.name ? s.package.name + " " : "") + s.package.version +
+    (s.package.published ? " · npm " + (s.package.published.version || (s.package.published.checkedAt ? "not published" : "checking")) : "")]);
+  if (s.commit) rows.push(["Latest commit", (s.commit.subject.length > 110 ? s.commit.subject.slice(0, 109) + "…" : s.commit.subject) + " · " + day(s.commit.at)]);
+  if (s.documents) rows.push(["Documents", n(s.documents.count) + " · " + n(s.documents.words) + " words"]);
+  for (const x of s.services) rows.push([new URL(x.url).host, x.status === null ? (x.checkedAt ? "down" : "checking") : x.status + (x.ok ? " up" : "")]);
+  if (s.requirements.total) rows.push(["Checks", s.requirements.passing + " passing · " + s.requirements.failing + " failing · " + s.requirements.inbox + " not checked"]);
+  const dl = document.getElementById("status");
+  for (const [k, v] of rows) { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); }
+}).catch(() => {});
+</script>
 ${m.cards.length ? `<h2>Requirements</h2><ul>${m.cards.map(card =>
     `<li><span>${esc(card.text)}</span><span class="${cls(card.state)}">${esc(card.state)}${card.at ? ` <small>${esc(when(card.at))}</small>` : ""}</span></li>`).join("")}</ul>` : ""}
 ${m.live ? `<h2><a href="${esc(m.live)}" target="_blank" rel="noopener noreferrer">${esc(new URL(m.live).host)}</a></h2>
