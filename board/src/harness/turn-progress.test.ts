@@ -71,6 +71,21 @@ test("the no-progress guard fires once, after N steps with no change in the chec
   assert.equal(new NoProgressGuard(0, () => "a").observe(5), null, "0 switches it off");
 });
 
+test("a successful board edit counts as progress; a failed one or a read does not", () => {
+  const guard = new NoProgressGuard(3, () => "a");
+  assert.equal(guard.observe(0), null);
+  assert.equal(guard.observe(1), null);
+  assert.equal(guard.observe(2), null);
+  guard.toolEnded("check_save", false);
+  assert.equal(guard.observe(3), null, "check_save reset the count");
+  guard.toolEnded("board_requirement_add", true);
+  guard.toolEnded("board_status", false);
+  assert.equal(guard.observe(4), null);
+  assert.equal(guard.observe(5), null);
+  assert.equal(guard.observe(6), noProgressLine(3));
+  assert.match(noProgressLine(3), /^\[Board\] 3 steps without a change to your checkout or the board\. Make your next response the reply/);
+});
+
 test("the checkout fingerprint changes on every edit, also of an already changed file", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "fp-"));
   execFileSync("git", ["init", "-q", dir]);

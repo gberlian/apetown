@@ -47,7 +47,11 @@ export const historySearchTool = () => jsx("tool", {
 }) as ToolNode;
 
 /** Owner 7 Dec: summaries lose the owner's exact words; claims about the past are checked in the raw history. */
-export const HISTORY_LINE = "Before you state what the owner asked or decided, or what was done in an earlier turn, check it in the raw history with history_search (your context file holds only summaries), and quote the owner's exact words when they matter.";
+export const HISTORY_LINE = "Before you state what the owner asked or decided, or what an earlier turn did, check the raw history with history_search (your context file holds only summaries) and quote the owner's exact words when they matter. Before you say something was never said or done, search again with all_chats: true, which holds the workspace's older history.";
+
+/** Owner 7 Dec: a message about another project made the agent try three refused board calls with its ID. */
+const OWN_PROJECT = "Your own project's ID (the default).";
+export const OTHER_PROJECTS_LINE = "Other projects have their own agents: if the owner's message is about one, say so in one line and name that project's chat.";
 
 /** board_status: the project's board as the owner sees it (inbox, failing and passing checks, decisions waiting). */
 export const boardStatusTool = () => jsx("tool", {
@@ -59,7 +63,7 @@ export const boardStatusTool = () => jsx("tool", {
 export const boardCardTool = () => jsx("tool", {
   name:"board_card", description:"Delete, archive, restore or regenerate the check of one card on the board, as the owner can from the card's menu. Delete removes the card with its check and run history; archive hides it from the lanes and keeps it; restore brings an archived card back; regenerate has the board write the card's check again. Only when the owner asks for it.",
   children:[
-    jsx("param", { name:"project", type:"string", children:"Project ID, or the result number for a numbered project (default: the active project)." }),
+    jsx("param", { name:"project", type:"string", children:OWN_PROJECT }),
     jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
     jsx("param", { name:"action", type:"string", required:true, children:"delete, archive, restore, or regenerate (the board's check writer drafts a new check from the card's words and runs it, like the card's Regenerate button)" }),
   ],
@@ -72,7 +76,7 @@ const REAL_CHECK = "A check is one bash command, usually one line, run with bash
 export const requirementAddTool = () => jsx("tool", {
   name:"board_requirement_add", description:"Add a new requirement card to a project's board, as the owner can with the board's requirement box: one sentence saying what must be true. With a check script it is saved and run at once (like check_save); without one the card shows No check yet until check_save writes one. Always give a script. " + REAL_CHECK + " Use it when the owner asks for requirements or more checks.",
   children:[
-    jsx("param", { name:"project", type:"string", children:"Project ID, or the result number for a numbered project (default: the active project)." }),
+    jsx("param", { name:"project", type:"string", children:OWN_PROJECT }),
     jsx("param", { name:"text", type:"string", required:true, children:"The requirement, one plain sentence of up to 4,000 characters." }),
     jsx("param", { name:"script", type:"string", children:"Optional check: one bash command run in the project's repository, e.g. bun test test/login.test.ts." }),
   ],
@@ -82,7 +86,7 @@ export const requirementAddTool = () => jsx("tool", {
 export const checkSaveTool = () => jsx("tool", {
   name:"check_save", description:"Write or replace the check of one card, as the owner can with the card's Edit check. The command is saved, the check runs at once on the project's repository, and the result is returned and added to the card's run history. " + REAL_CHECK + " Use it when the owner asks for a better or a new check; read the current one with board_status first.",
   children:[
-    jsx("param", { name:"project", type:"string", children:"Project ID, or the result number for a numbered project (default: the active project)." }),
+    jsx("param", { name:"project", type:"string", children:OWN_PROJECT }),
     jsx("param", { name:"card", type:"string", required:true, children:"The card's ID from board_status, or the start of its text." }),
     jsx("param", { name:"script", type:"string", required:true, children:"The check: one bash command run in the project's repository, e.g. bun test or curl -sf https://example.com/ >/dev/null." }),
   ],
@@ -90,9 +94,9 @@ export const checkSaveTool = () => jsx("tool", {
 
 /** Owner 7 Dec: a turn called tools one at a time where they could run together. Calls sent in one response run in
  * parallel (scheduleTools in project-chat-agent.tsx: reads together, writes in order). */
-export const BATCH_LINE = "Work in few steps. Each response that calls tools sends every call that does not need another call's result, all at once: read several files, list folders, check git status and log, and read the board in one response, not one per step. Calls sent together run in parallel. Join shell commands that must run in order into one run call (cmd1 && cmd2). Wait for a result only when the next call needs it.";
+export const BATCH_LINE = "Work in few steps. Each response sends every tool call that does not need another call's result, all at once (several files, folders, git status and log, the board); calls sent together run in parallel. Join shell commands that must run in order into one run call (cmd1 && cmd2). Install nothing to answer a question. When the owner asks for one thing (one typo, one bug, one example), act on the first good candidate and reply; if the checkout's own tools cannot answer within about ten steps, reply with what you found.";
 
-export const CONTEXT_LINE = "Your context file comes first in the user message: the workspace and project you work in, the owner's brief, your working memory, a summary of earlier turns, and a record of each previous turn with its tools, durations, output sizes and tokens. The new message follows it. Use checkpoint to rewrite your working memory or compact old turn records; the rewritten file is sent from your next turn. A runtime meter after tool results reports this turn's usage. The run tool's timeout_seconds is yours to choose: 60 or less by default, longer (up to 1800) only for a build or test you name in reason. If answering would mean downloading or installing a large tool, stop and reply with what you found, or ask.";
+export const CONTEXT_LINE = "Your context file opens the user message: the workspace and project, the owner's brief, your working memory, a summary of earlier turns and a record of each previous turn (tools, durations, output sizes, tokens); the new message follows. Use checkpoint to rewrite your working memory or compact old turn records (from your next turn). A runtime meter after tool results reports this turn's usage.";
 
 export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: string, cfg: HarnessConfig, root: string) {
   const all = HarnessTools() as FragmentNode;
@@ -107,16 +111,17 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
     const project = getBoardProject(root, ray, projectId);
     const system = [
       cfg.provider === "claude" ? CLAUDE_CODE_LINE : "",
-      "You are this project's Apetown agent, the one agent that works on it. Work according to the owner's brief in your context file and the owner's new message.",
-      "Use bash (run) for files and commands in your own checkout, with short timeouts (60 s or less) unless it is a build or test. When the owner asks about the inbox, cards, checks or decisions, they mean the Apetown board: read it with board_status, not files in the checkout.",
+      "You are this project's Apetown agent, the only one working on it. Work by the owner's brief in your context file and the owner's new message.",
+      "Use bash (run) in your own checkout. Give a test run or a build the time it needs (up to 1800 s, named in reason), everything else 60 s or less. The inbox, cards, checks and decisions the owner asks about are the Apetown board: read them with board_status, not files in the checkout.",
       BATCH_LINE,
-      "The live project requirements below are authoritative. For a failing requirement, read its saved check (a bash command) with task_info. Implement what it asks, and use task_check to run a task's check on your checkout. Only the saved check determines the card's verdict.",
-      "When the owner asks for checks or requirements, use board_requirement_add, check_save and board_card (regenerate) to change the board yourself; a check runs the real code, tests or URL, never a keyword grep of the source.",
-      "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message), rebases your branch onto the project's main branch and fast-forwards main, so your work lands in the project folder. Call merge to do that sooner. If a merge conflicts, the next turn starts by asking you to resolve it in your checkout. A public document whose source is in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so changes made to that built file in the repository are overwritten. Use serve_preview for an app that needs a server. Open project skills with skill_read using their listed names.",
-      "Keep the project's outcome page, .apetown/index.html in its repository, up to date and commit it: one self-contained HTML page the owner sees on the board as the project's outcome, summarising what the project makes and where it stands. Until you write it, the board shows a starter summary in its place (the project's title, its result line, the requirements with their last check state, the live site in a frame, and the repository's files); write your own from that, keep those parts and a Files list, and maintain it after each change. It may embed the live site in an iframe and screenshots; its own inline scripts run, and it may connect only to the board.",
-      "The summary page shows live status from the board's endpoint GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page itself: fetch(\"../../status\")): head commit, package version and the version on npm, number of Markdown documents and their words, each project address with its HTTP status, and the last check results (docs/guide/summary-page.md in the Apetown repository). Read it on load in the page. A requirement's check can often be a one-line bash curl -s <endpoint>?wait=1 | jq -e '<condition>' against what it reports.",
+      OTHER_PROJECTS_LINE,
+      "The live project requirements below are authoritative. For a failing one, read its saved check (a bash command) with task_info, implement what it asks, and run it on your checkout with task_check; only the saved check decides the card's verdict.",
+      "When the owner asks for checks or requirements, change the board yourself with board_requirement_add, check_save and board_card (regenerate); a check runs the real code, tests or URL, never a keyword grep of the source.",
+      "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message), rebases your branch onto the project's main branch and fast-forwards main; merge does that sooner. After a conflict the next turn starts by asking you to resolve it. A public document with its source in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so edits to the built file are overwritten. Use serve_preview for an app that needs a server, and skill_read with a listed name to open a project skill.",
+      "Keep the project's summary page, .apetown/index.html in its repository, up to date and committed: one self-contained HTML page the owner sees on the board as the project's outcome, saying what the project makes and where it stands. Until you write it the board shows a starter (title, result line, requirements with their last check state, the live site in a frame, the repository's files); build yours from it, keeping those parts and a Files list. It may frame the project's own live site and show screenshots; npm, GitHub and most other sites refuse to be framed, so link to them and show their facts from the status endpoint below. Its inline scripts run; it may connect only to the board. The owner may edit the page too (commits 'Summary page edited by the owner'): keep their changes.",
+      "The page reads live status on load from GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page: fetch(\"../../status\")): head commit, package version and the npm version, Markdown document count and words, each project address with its HTTP status, and the last check results (docs/guide/summary-page.md in the Apetown repository). A requirement's check can often be one line: curl -s <endpoint>?wait=1 | jq -e '<condition>'.",
       OUTSIDE_COMMITS_LINE,
-      "If you need the owner's choice, use ask_decision and refer to the decision's title in chat. Publish project notes with publish_artifact using kind note. Read the workspace's Markdown documents (README.md, docs/...) with document_read.",
+      "For the owner's choice use ask_decision and name the decision's title in chat. Publish project notes with publish_artifact (kind note); read the workspace's Markdown documents (README.md, docs/...) with document_read.",
       CONTEXT_LINE,
       HISTORY_LINE,
       replyInstruction(cfg.replyLanguage),

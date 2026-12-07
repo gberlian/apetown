@@ -237,7 +237,7 @@ if (import.meta.main) {
       record({ kind: "start", id: "fold-" + step, step, at: new Date().toISOString(), name: "context_fold", title: note, input: { tokens: estimate } });
       record({ kind: "end", id: "fold-" + step, at: new Date().toISOString(), durationMs: 0, output: note, size: note.length, failed: false });
     };
-    // Owner 7 Dec: after N steps without a file change in the checkout, the next model call carries one line asking
+    // Owner 7 Dec: after N steps without a file change in the checkout or a board edit, the next model call carries one line asking
     // for a reply (once per turn; Settings > Board). It stays on that tool result for the rest of the turn.
     const guard = new NoProgressGuard(settings.noProgressSteps, () => checkoutFingerprint(checkout));
     let nudgeIndex = -1, nudgeLine = "";
@@ -245,7 +245,7 @@ if (import.meta.main) {
       const line = guard.observe(step);
       if (!line || !messages.length) return;
       nudgeIndex = messages.length - 1; nudgeLine = line;
-      const title = "No file changed in " + guard.fired!.steps + " steps: asked the agent to reply";
+      const title = "No change to the checkout or the board in " + guard.fired!.steps + " steps: asked the agent to reply";
       console.error("Project chat " + ray + "/" + id + ": " + title + " (step " + (step + 1) + ")");
       (trace as ChatTrace & { nudge?: { step: number; steps: number; at: string } }).nudge = { ...guard.fired!, at: new Date().toISOString() };
       record({ kind: "start", id: "nudge-" + step, step, at: new Date().toISOString(), name: "no_progress", title, input: { steps: guard.fired!.steps } });
@@ -263,6 +263,7 @@ if (import.meta.main) {
       const output = String(result.content);
       record({ kind:"end", id:call.id, at:new Date().toISOString(), durationMs:performance.now()-start,
         output:output.slice(0, 8000), size:output.length, failed:!!result.isError });
+      guard.toolEnded(call.name, !!result.isError);
       return result;
     };
     const runScheduled = scheduleTools(runTool);

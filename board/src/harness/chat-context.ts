@@ -26,12 +26,12 @@ export type StoredTurn = { id: string; at: string; text: string; answer?: string
 export const contextPath = (chatDir: string) => path.join(chatDir, "context.md");
 const legacyMemoryPath = (chatDir: string) => path.join(chatDir, "working-memory.json");
 
-/** The owner's brief for a chat: its title, card and, for a project's agent, its outcome page. */
+/** The owner's brief for a chat: its title and card. A project's agent gets its project's words (title, result,
+ * purpose) live in the system text, and the summary-page rule once there (owner 7 Dec: the two copies drifted). */
 export function chatBrief(chat: ProjectChat) {
   return [
     "Chat: " + chat.title,
     chat.card && `Project: ${chat.card.project}\nCard: ${chat.card.title}\nAcceptance criteria: ${chat.card.acceptance || "None specified"}`,
-    chat.projectId && "Outcome page: keep .apetown/index.html in the project's repository up to date and commit it. It is the project's summary page, shown on the board as its outcome: what the project makes and where it stands. It may embed the live site, screenshots and status. Use it for live status (package version, check results, site status). The owner may edit it too (its commits say 'Summary page edited by the owner'): keep their changes when you update it.",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -141,7 +141,13 @@ export function buildChatContext(input: { brief: string; memory?: string; old?: 
 /** Reads a chat's context file, writing it first from the chat's stored turns when it does not exist yet. */
 export function ensureChatContext(chatDir: string, seed: () => string) {
   const file = contextPath(chatDir);
-  if (existsSync(file)) return readFileSync(file, "utf8");
+  if (existsSync(file)) {
+    const stored = readFileSync(file, "utf8");
+    // Briefs written before 7 Dec carry their own copy of the summary-page rule; the system text holds it now.
+    const lean = stored.replace(/\n\nOutcome page: keep \.apetown\/index\.html[^\n]*/, "");
+    if (lean !== stored) writeContext(chatDir, lean);
+    return lean;
+  }
   const text = seed();
   writeContext(chatDir, text);
   rmSync(legacyMemoryPath(chatDir), { force: true });

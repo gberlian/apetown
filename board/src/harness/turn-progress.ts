@@ -4,7 +4,7 @@
  * 600 s timeout, and the chat showed nothing for 6 minutes. So:
  * - LiveOutput keeps the last few lines of every running command, written at most once a second to the turn's
  *   `<turn>.live.json`, which the chat view shows under the running tool with its ticking elapsed time.
- * - NoProgressGuard counts steps in which the checkout did not change. After `limit` of them it returns one short
+ * - NoProgressGuard counts steps in which neither the checkout nor the board (BOARD_EDIT_TOOLS) changed. After `limit` of them it returns one short
  *   line for the next model call, once per turn. */
 import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
@@ -94,12 +94,16 @@ export function checkoutFingerprint(dir: string): string {
 
 export { DEFAULT_NO_PROGRESS_STEPS } from "../workspace-settings.ts";
 export const noProgressLine = (steps: number) =>
-  `[Board] You have taken ${steps} steps without changing a file. Reply now with what you found, or say what you still need.`;
+  `[Board] ${steps} steps without a change to your checkout or the board. Make your next response the reply: what you found, what you changed, and what you would do next. Call another tool only if it finishes what the owner asked.`;
+
+/** Board edits change no file but are real work: a turn was nudged just before its asked-for check_save calls (7 Dec). */
+export const BOARD_EDIT_TOOLS = new Set(["check_save", "board_requirement_add", "board_card"]);
 
 /** Call observe() before every model call after the first; it returns the line to add, once per turn. */
 export class NoProgressGuard {
   private before: string | null = null;
   private still = 0;
+  private edited = false;
   fired: { step: number; steps: number } | null = null;
   private readonly limit: number;
   private readonly fingerprint: () => string;
@@ -111,10 +115,15 @@ export class NoProgressGuard {
     let now: string;
     try { now = this.fingerprint(); } catch { return null; }
     if (this.before === null || step === 0) { this.before = now; return null; }
-    if (now !== this.before) { this.before = now; this.still = 0; return null; }
+    if (now !== this.before || this.edited) { this.before = now; this.still = 0; this.edited = false; return null; }
     this.still++;
     if (this.fired || this.still < this.limit) return null;
     this.fired = { step, steps: this.still };
     return noProgressLine(this.still);
+  }
+
+  /** Call when a tool call ends: a successful board edit counts as progress, like a file change. */
+  toolEnded(name: string, failed: boolean) {
+    if (!failed && BOARD_EDIT_TOOLS.has(name)) this.edited = true;
   }
 }

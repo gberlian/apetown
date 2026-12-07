@@ -361,7 +361,7 @@ export function deliveryContext(root: string, ray: string, id: string) {
   ];
   return [
     `## Workspace board\nWorkspace: ${ray}\nVision: ${vision}\nPurpose: ${purpose}\nProjects:\n${board.join("\n")}`,
-    `## Your project\n${project.title}\n\nExpectations:\n${project.expectations.map((text, i) => `${i + 1}. ${text}`).join("\n")}`,
+    `## Your project\n${project.title}${project.purpose ? "\n\nPurpose, in the owner's words: " + project.purpose : ""}\n\nExpectations:\n${project.expectations.map((text, i) => `${i + 1}. ${text}`).join("\n")}`,
     "## Project preview and artifacts\n" + (deliveries.length ? deliveries.join("\n") : "No preview or published artifacts."),
   ].join("\n\n");
 }
