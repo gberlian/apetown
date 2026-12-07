@@ -2,7 +2,8 @@ import path from "node:path";
 import { withWorkspaceSource } from "./doc-build.ts";
 import { parseRepositoryChoice, provisionRepository } from "./project-repository.ts";
 import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, projectBrief, projectRepository, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, projectPreviewUrl, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
-import { ChatError, checkoutPath, enableDeliveryAgent, getProjectChat, listProjectChats, queueProjectChat, recordProbe } from "./harness/project-chats.ts";
+import { ChatError, checkoutPath, enableDeliveryAgent, getProjectChat, listProjectChats, queueProjectChat, recordProbe, updateProjectChatModel } from "./harness/project-chats.ts";
+import { projectModelOptions } from "./harness-routes.ts";
 import { archiveSkill, deleteSkill, deliverySkills, installProjectSkill, projectSkillRows, readDeliverySkill, readInstalledSkill, setProjectSkill } from "./harness/skills.ts";
 import { ask, DecisionError } from "./decisions.ts";
 import { repoCommits, repoRowAsync } from "./repos-tab.ts";
@@ -138,8 +139,13 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       }
       const project = getBoardProject(root, ray!, id);
       if (recordProbe(root, ray!, body.text)) return Response.json({ id:"probe", probe:true }, { status:202 });
+      // Owner 7 Dec: the model picked before the first message applies to that first turn and stays the chat's own.
+      const model = typeof body.model === "string" && body.model !== "default" ? body.model : "";
+      const cfg = model ? readConfig(root, ray!) : null;
+      if (model && (!cfg || !(await projectModelOptions(cfg.provider, cfg.model, root, ray!)).some(option => option.id === model))) throw new DeliveryError("Unknown model.");
       const chat = await enableDeliveryAgent(root, ray!, project);
-      queueProjectChat(root, ray!, chat.id, body);
+      if (model) updateProjectChatModel(root, ray!, chat.id, model);
+      queueProjectChat(root, ray!, chat.id, { id:body.id, text:body.text });
       return Response.json({ id:chat.id }, { status:202 });
     } else if (!artifact && (action === "skills" || action === "decisions")) {
       getBoardProject(root, ray!, id);

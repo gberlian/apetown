@@ -64,7 +64,10 @@ let parallelChats = [], activeChat = "", activeChatData = null, chatSignature = 
 let cardForNewChat = null, chatPickerSignature = "", parallelRequest = 0;
 let focusedAgentTurn = "";
 let scopedChatProject = "";
-let workspaceModels;
+let workspaceModels, inheritedModel = "";
+const chatModelValue = model => model && model !== "default" ? model : inheritedModel;
+const modelPlaceholder = () => new Option("Model…", "");
+const pendingModelKey = () => "apetown-model:" + RAY + ":" + selectedProject;
 const thisChatUrl = id => chatListUrl + "/" + encodeURIComponent(id);
 if (TASK_BOARD) {
   workspaceLayout.classList.remove("delivery-layout");
@@ -135,6 +138,7 @@ function syncProjectChat() {
     chatText.value = composerState().text;
     chatText.placeholder = "Message";
     chatText.setAttribute("aria-label", chatText.placeholder);
+    if (!selected) showPendingModel();
   }
   if ((selected?.id || "") !== activeChat) selectWorkspaceChat(selected?.id || "");
   else { paintComposer(); renderAgentTabs(); }
@@ -157,10 +161,10 @@ async function populateChatModels(select, model, isCurrent = () => true) {
   // Owner 7 Dec: every model of the connected providers, grouped by provider; the one the chat uses is ticked.
   const models = [...(catalog.models || [])];
   if (model && model !== "default" && !models.some(m => m.id === model)) models.push({ id:model, name:model, provider:/^claude/i.test(model) ? "claude" : "codex" });
-  const inherited = catalog.saved !== "default" ? catalog.saved : catalog.defaultModel;
-  const title = models.find(m => m.id === inherited)?.name || inherited || "";
-  const own = model && model !== "default";
-  const label = m => (own && m.id === model ? "✓ " : "") + (m.name || m.id);
+  // Owner 7 Dec: no "Workspace default" entry; the workspace's model is selected until the chat picks its own.
+  inheritedModel = catalog.saved && catalog.saved !== "default" ? catalog.saved : catalog.defaultModel || "";
+  if (inheritedModel && !models.some(m => m.id === inheritedModel)) models.push({ id:inheritedModel, name:inheritedModel, provider:/^claude/i.test(inheritedModel) ? "claude" : "codex" });
+  const label = m => m.name || m.id;
   const groups = [["claude", "Claude"], ["codex", "Codex"]].map(([key, name]) => {
     const items = models.filter(m => (m.provider || (/^claude/i.test(m.id) ? "claude" : "codex")) === key);
     if (!items.length) return null;
@@ -169,11 +173,16 @@ async function populateChatModels(select, model, isCurrent = () => true) {
     group.append(...items.map(m => new Option(label(m), m.id)));
     return group;
   }).filter(Boolean);
-  select.replaceChildren(new Option((own ? "" : "✓ ") + "Workspace default" + (title ? " · " + title : ""), "default"), ...groups);
-  select.value = model || "default";
+  select.replaceChildren(...groups);
+  select.value = chatModelValue(model);
 }
 async function changeChatModel() {
   const id = activeChat, data = activeChatData, state = composerState(id), model = parallelModel.value;
+  if (!id && !TASK_BOARD) {
+    state.model = model;
+    try { sessionStorage.setItem(pendingModelKey(), model); } catch {}
+    return;
+  }
   if (!id || !data || state.modelSaving) return;
   state.modelSaving = true;
   state.error = false;
@@ -192,7 +201,7 @@ async function changeChatModel() {
   } finally {
     state.modelSaving = false;
     if (activeChat === id) {
-      parallelModel.value = activeChatData?.model || "default";
+      parallelModel.value = chatModelValue(activeChatData?.model);
       parallelModel.disabled = false;
       paintComposer();
     }
@@ -206,8 +215,10 @@ function composerState(id = activeChat || (!TASK_BOARD && selectedProject ? "pro
 }
 function paintComposer() {
   const state = composerState();
-  chatStatus.textContent = state.status || (activeChatData?.busy ? "Working…" : "");
+  chatStatus.textContent = state.status || (TASK_BOARD && activeChatData?.busy ? "Working…" : "");
   chatStatus.classList.toggle("err", state.error);
+  // Owner 7 Dec: one composer for a new chat and an existing one; the model select is always there.
+  parallelModelLabel.hidden = TASK_BOARD && !activeChat;
   if (!TASK_BOARD) {
     const ready = !!activeChat || !!selectedProject && !!deliveryData?.connected;
     compose.hidden = !P?.editEnabled || !ready;
@@ -246,6 +257,14 @@ async function loadParallelChats() {
     if (panelCard?.c && panelCard.id) drawCardChats();
   } catch {}
 }
+// Before a project's first message: the model it will use (the workspace's, or the one picked for it).
+function showPendingModel() {
+  const state = composerState(), project = selectedProject;
+  try { state.model ??= sessionStorage.getItem(pendingModelKey()) || undefined; } catch {}
+  parallelModel.disabled = true;
+  void populateChatModels(parallelModel, state.model, () => !activeChat && selectedProject === project)
+    .then(() => { if (!activeChat && selectedProject === project) parallelModel.disabled = false; }).catch(() => {});
+}
 function selectWorkspaceChat(id) {
   if (id && id === activeChat && activeChatData) return;
   composerState().text = chatText.value;
@@ -257,10 +276,11 @@ function selectWorkspaceChat(id) {
   parallelRequest++;
   chatPicker.value = id;
   const isParallel = !!id;
-  parallelLog.hidden = parallelMeta.hidden = parallelModelLabel.hidden = contextButton.hidden = !isParallel;
+  parallelLog.hidden = parallelMeta.hidden = contextButton.hidden = !isParallel;
   parallelModel.disabled = true;
   parallelModel.removeAttribute("data-chat");
-  parallelModel.replaceChildren(new Option("Workspace default", "default"));
+  parallelModel.replaceChildren(modelPlaceholder());
+  if (!isParallel && !TASK_BOARD) showPendingModel();
   document.querySelector(".chat").classList.toggle("parallel-active", isParallel || !TASK_BOARD);
   chatText.value = composerState().text;
   chatText.placeholder = TASK_BOARD && !isParallel ? "Message the planner" : "Message";
@@ -308,17 +328,17 @@ async function loadParallelChat() {
       parallelModel.dataset.chat = id;
       void populateChatModels(parallelModel, data.model, () => activeChat === id).then(() => {
         if (activeChat === id) {
-          parallelModel.value = activeChatData?.model || "default";
+          parallelModel.value = chatModelValue(activeChatData?.model);
           parallelModel.disabled = !!state.modelSaving;
         }
       }).catch(() => {
         if (activeChat === id) {
           parallelModel.removeAttribute("data-chat");
-          parallelModel.replaceChildren(new Option(data.model || "Workspace default", data.model || "default"));
+          parallelModel.replaceChildren(data.model && data.model !== "default" ? new Option(data.model, data.model) : modelPlaceholder());
         }
       });
     } else if (!state.modelSaving && !parallelModel.disabled) {
-      parallelModel.value = data.model || "default";
+      parallelModel.value = chatModelValue(data.model);
     }
     paintComposer();
     drawAgentState(data);
@@ -335,18 +355,11 @@ async function loadParallelChat() {
     }
   }
 }
-// The project agent's state belongs to the project, so it sits in the chat header, never on task cards (owner 7 Dec):
-// idle, working on turn N, or stopped with the reason; then the last finished turn's time, duration and cost.
+// The bar right above the message box (owner 7 Dec) says only what the chat does not: the working copy being prepared,
+// and Stop while a turn runs. The running turn already reads "Working…" with its time, and each finished turn shows its
+// duration, cost and stop reason, so none of that is repeated here.
 const agentStateEl = () => document.getElementById("sidebar-agent-state");
 const kTokens = n => n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
-function agentClock(iso) {
-  const d = new Date(iso);
-  if (isNaN(d)) return "";
-  const time = d.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
-  if (d.toDateString() === new Date().toDateString()) return time;
-  const day = d.toLocaleDateString([], { day:"numeric", month:"short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year:"numeric" }) });
-  return d.getFullYear() === new Date().getFullYear() ? day + " " + time : day;
-}
 // Owner 7 Dec: while a working copy is made, the bar above the message box reads "Preparing working copy · 70%".
 const preparingLine = p => "Preparing working copy" + (p && p.percent ? " · " + p.percent + "%" : "");
 async function whilePreparing(project, work) {
@@ -364,18 +377,7 @@ async function whilePreparing(project, work) {
   try { return await work(); } finally { done = true; }
 }
 function agentStateHtml(data) {
-  const turns = data?.turns || [];
-  const last = turns.at(-1), finished = [...turns].reverse().find(turn => turn.answer !== undefined || turn.error);
-  const reason = text => String(text).split(String.fromCharCode(10))[0].slice(0, 90);
-  const state = data.preparing ? '<span class="working">' + esc(preparingLine(data.preparing)) + '</span>'
-    : data.busy && last?.stopping ? '<span class="working">Stopping turn ' + esc(data.turnCount || turns.length) + '</span>'
-    : data.busy ? '<span class="working">Working on turn ' + esc(data.turnCount || turns.length) + '</span>'
-    : last?.stopped ? '<span class="stopped" title="' + esc(last.error) + '">Stopped by the ' + esc(last.stopped.by) + '</span>'
-    : last?.error ?'<span class="stopped" title="' + esc(last.error) + '">Stopped: ' + esc(reason(last.error)) + '</span>'
-    : "Idle";
-  const facts = finished ? [agentClock(finished.endedAt || finished.at), Number.isFinite(finished.ms) ? checkDuration(finished.ms) : "",
-    [].concat(finished.usd ?? []).length ? "$" + [].concat(finished.usd).map(v => v.toFixed(v < .01 ? 4 : 2)).join("–") : ""].filter(Boolean) : [];
-  return state + (facts.length ? ' · last turn ' + esc(facts.join(" · ")) : "");
+  return data.preparing ? '<span class="working">' + esc(preparingLine(data.preparing)) + '</span>' : "";
 }
 function drawAgentState(data) {
   const el = agentStateEl();
@@ -538,8 +540,14 @@ parallelLog.onclick = e => {
 async function contextChatId() {
   if (activeChat || TASK_BOARD || !selectedProject) return activeChat;
   // A project without its agent chat yet: create it (no message is sent) so its context file exists.
-  const project = selectedProject;
-  await whilePreparing(project, () => projectAction(deliveryUrl + "/" + project + "/enable", {}));
+  const project = selectedProject, state = composerState(), picked = state.model && state.model !== inheritedModel ? state.model : "";
+  const enabled = await whilePreparing(project, () => projectAction(deliveryUrl + "/" + project + "/enable", {}));
+  // The model picked before the chat existed becomes the chat's own before it is shown.
+  if (enabled?.id && picked) {
+    await withPageToken(thisChatUrl(enabled.id) + "/model", JSON.stringify({ model:picked }), AbortSignal.timeout(15000)).catch(() => {});
+    state.model = undefined;
+    try { sessionStorage.removeItem("apetown-model:" + RAY + ":" + project); } catch {}
+  }
   await loadParallelChats();
   return activeChat || parallelChats.find(chat => chat.projectId === selectedProject)?.id;
 }
@@ -586,12 +594,14 @@ function toolParamsHtml(schema) {
 function requestPartsHtml(req) {
   return '<div data-request-part="instructions" hidden><pre class="request-text" tabindex="0" aria-label="Instructions">' + esc(req.system) + '</pre></div>' +
     '<div data-request-part="tools" hidden><label class="sk trace-switch">JSON <input type="checkbox" role="switch" data-tools-json aria-label="Show each tool' + "'" + 's JSON definition"></label>' +
-    '<div class="ctx-rows tool-defs">' + req.tools.map(tool =>
+    // Owner 7 Dec: JSON swaps the readable list for the raw tool schemas, all of them at once (inside folded rows the
+    // switch changed nothing visible).
+    '<div class="ctx-rows tool-defs" data-tool-view="read">' + req.tools.map(tool =>
       '<details><summary><code>' + esc(tool.name) + '</code><span class="tool-line">' + esc(tool.description.split(String.fromCharCode(10))[0]) + '</span><span class="n">' + esc(kTokens1(tool.tokens)) + '</span></summary>' +
-      '<div data-tool-view="read"><p>' + esc(tool.description) + '</p>' + toolParamsHtml(tool.schema) + '</div>' +
-      '<pre data-tool-view="json" hidden>' + esc(JSON.stringify({ name:tool.name, description:tool.description, input_schema:tool.schema }, null, 2)) + '</pre></details>').join("") +
-      '<p class="tool-total"><span>' + req.tools.length + (req.tools.length === 1 ? " tool" : " tools") + '</span><span class="n">' + esc(kTokens1(req.tokens.tools)) + '</span></p>' +
-    '</div></div>';
+      '<div><p>' + esc(tool.description) + '</p>' + toolParamsHtml(tool.schema) + '</div></details>').join("") +
+      '<p class="tool-total"><span>' + req.tools.length + (req.tools.length === 1 ? " tool" : " tools") + '</span><span class="n">' + esc(kTokens1(req.tokens.tools)) + '</span></p></div>' +
+    '<pre class="request-text" data-tool-view="json" tabindex="0" aria-label="Tool definitions as JSON" hidden>' +
+      esc(JSON.stringify(req.tools.map(tool => ({ name:tool.name, description:tool.description, input_schema:tool.schema })), null, 2)) + '</pre></div>';
 }
 function wireRequestTabs() {
   const tabs = pbody.querySelectorAll("[data-request-tab]");
@@ -687,10 +697,10 @@ function showNewChat(card) {
   newChatForm.reset();
   newChatForm.elements.title.value = card?.title.slice(0, 160) || "";
   const model = newChatForm.elements.model;
-  model.replaceChildren(new Option("Workspace default", "default"));
+  model.replaceChildren(modelPlaceholder());
   newChatForm.querySelector("output").textContent = "";
   newChatDialog.showModal();
-  void populateChatModels(model, "default").catch(() => {
+  void populateChatModels(model, "").catch(() => {
     if (newChatDialog.open) newChatForm.querySelector("output").textContent = "Could not load other models.";
   });
 }
@@ -706,7 +716,7 @@ newChatForm.onsubmit = async e => {
   newChatForm.querySelector("[data-cancel]").disabled = true;
   formOutput.textContent = "";
   try {
-    const body = { title: newChatForm.elements.title.value.trim(), model: newChatForm.elements.model.value, result: cardForNewChat?.result, index: cardForNewChat?.index };
+    const body = { title: newChatForm.elements.title.value.trim(), model: newChatForm.elements.model.value || "default", result: cardForNewChat?.result, index: cardForNewChat?.index };
     const response = await withPageToken(chatListUrl, JSON.stringify(body), AbortSignal.timeout(45000));
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Could not start the chat.");
@@ -736,10 +746,13 @@ async function sendParallelMessage(id, text, state) {
   void loadParallelChats();
 }
 async function sendFirstProjectMessage(project, text, state) {
-  const message = state.retry?.text === text ? state.retry : { id:crypto.randomUUID(), text };
+  const picked = state.model && state.model !== inheritedModel ? state.model : "";
+  const message = state.retry?.text === text ? state.retry : { id:crypto.randomUUID(), text, ...(picked ? { model:picked } : {}) };
   state.retry = message;
   const sent = await whilePreparing(project, () => projectAction(deliveryUrl + "/" + project + "/chat", message));
   state.retry = null;
+  state.model = undefined;
+  try { sessionStorage.removeItem("apetown-model:" + RAY + ":" + project); } catch {}
   state.status = sent?.probe ? "Sent · probe recorded" : "";
   if (selectedProject === project && !activeChat && chatText.value === text) chatText.value = "";
   await loadParallelChats();
