@@ -116,7 +116,7 @@ test('unconfigured projects, empty inboxes and too-new replies produce no output
   assert.ok(fs.existsSync(path.join(f.inbox, 'new-job.DIFF.md')), 'scan still ran');
 });
 
-test('pending replies are oldest first, filtered, capped at five, with counts and DIFF links', t => {
+test('pending replies are oldest first, filtered, capped at five, with counts and DIFF links', { timeout: 60000 }, t => {
   const f = fixture(t);
   for (let i = 1; i <= 6; i++) f.addReply(`job-${i}`, `change ${i}\n`, i * 60);
   f.addReply('recent', 'new\n', 5);
@@ -191,7 +191,7 @@ test('broken config and scanner failures print exactly one nonblocking diagnosti
   assert.equal(error.stderr, '');
 });
 
-test('scanner timeout is enforced before the nine-second hook deadline', t => {
+test('scanner timeout is enforced before the nine-second hook deadline', { timeout: 60000 }, t => {
   const f = fixture(t);
   const fake = path.join(f.folder, 'fake-tools');
   fs.mkdirSync(fake);

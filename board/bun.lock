@@ -1,10 +1,11 @@
 {
   "lockfileVersion": 1,
+  "configVersion": 0,
   "workspaces": {
     "": {
       "name": "apetown-board",
       "dependencies": {
-        "jsx-ai": "^0.22.0",
+        "jsx-ai": "^0.23.1",
         "markdown-it": "^15.0.3",
         "puppeteer-core": "^26.0.0",
       },
@@ -35,7 +36,7 @@
 
     "get-east-asian-width": ["get-east-asian-width@1.7.0", "", {}, "sha512-XjH1AECxf0giL2V1aU8vKyRR2ppRUb5c0EvT7zuJTokQ74bNo52zOtghqdWIqrhUD79fo3x0WfKZdOqxF6LG1Q=="],
 
-    "jsx-ai": ["jsx-ai@0.22.0", "", { "peerDependencies": { "@browserbasehq/stagehand": ">=4 <5", "@openai/codex": ">=0.145.0 <1" }, "optionalPeers": ["@browserbasehq/stagehand", "@openai/codex"] }, "sha512-P9yQ67AhN1zMUPAPD3J+bB0y95iZc4fOICTRWlPqXpqX3NJ9NZj0pFoih7V1nkZaGmD061iUOra9h3Bg672Tfw=="],
+    "jsx-ai": ["jsx-ai@0.23.1", "", { "peerDependencies": { "@browserbasehq/stagehand": ">=4 <5", "@openai/codex": ">=0.145.0 <1" }, "optionalPeers": ["@browserbasehq/stagehand", "@openai/codex"] }, "sha512-Y8E7XlvHDJDqMPqPaCXVkYg06lBJ0cK4hzwd48u9P+QkZF6hk3H3pNM3jKsn1K6ZkAL7S7ExzUUdu9YMv8qgjQ=="],
 
     "linkify-it": ["linkify-it@6.1.0", "", { "dependencies": { "uc.micro": "^3.0.0" } }, "sha512-wJ/TwpSDTLepCrQoYWYIExIKg5Zchex2Nn5yk2mFnB+6PtdkHtyLx742md9csRjjOnGkKIS/RrbY7l8D6gT9Vw=="],
 

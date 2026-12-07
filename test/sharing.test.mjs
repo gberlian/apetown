@@ -59,7 +59,7 @@ test('board: stats, notes, long transcript export and Dismiss',async t=>{
 test('optional prompt-proxy usage stays hidden without records and scopes costs to the project',async t=>{
   let DatabaseSync;try{({DatabaseSync}=await import('node:sqlite'));}catch{t.skip('node:sqlite needs Node 22.13+');return;}
   async function sessionUsage(s,ray){const code=`import {sessionUsage} from ${JSON.stringify(new URL('session-usage.ts',src).href)};console.log(JSON.stringify(await sessionUsage(JSON.parse(process.argv[1]),process.argv[2])));`;const r=spawnSync(process.execPath,[...flags,'--input-type=module','-e',code,JSON.stringify(s),ray],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);}
-  const home=mkdtempSync(path.join(tmpdir(),'usage test '));t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const home=mkdtempSync(path.join(tmpdir(),'usage test '));t.after(()=>{try{rmSync(home,{recursive:true,force:true,maxRetries:5,retryDelay:100});}catch{}});
   const root=path.join(home,'rays'),usageProxyDb=path.join(home,'usage.sqlite');assert.equal(await sessionUsage({root},'demo'),null);
   const db=new DatabaseSync(usageProxyDb);db.exec('create table requests (started_at integer, project_path text, model text, input_uncached integer, cache_read integer, cache_write integer, output_tokens integer, cost_usd real)');
   const q=db.prepare('insert into requests values (?,?,?,?,?,?,?,?)');q.run(Date.now(),path.join(root,'demo'),'example',10,20,30,40,.5);q.run(Date.now(),path.join(root,'demo-other'),'example',100,200,300,400,9);db.close();

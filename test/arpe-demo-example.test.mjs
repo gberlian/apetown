@@ -61,7 +61,7 @@ test('arpe-demo example: board decision API links a card and saves one owner ans
   assert.equal((await (await fetch(base+'/api/board/project/arpe-demo')).json()).results[0].cards[4].decisionItem.state,'answered');
 });
 
-test('arpe-demo example: actual browser Check passes five of five and captures both widths',t=>{
+test('arpe-demo example: actual browser Check passes five of five and captures both widths',{timeout:60000},t=>{
   const dir=temp(t);const site=path.join(dir,'site');cpSync(path.join(example,'site'),site,{recursive:true});
   const output=passed(run(path.join(site,'test','e2e.mjs')));assert.equal((output.match(/^PASS /gm)||[]).length,5);assert.match(output,/all checks passed \(5\/5\)/);
   for(const width of [1280,390]){const png=readFileSync(path.join(site,'test','shots',`${width}.png`));assert.equal(png.readUInt32BE(16),width);}
