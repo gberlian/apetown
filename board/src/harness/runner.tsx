@@ -16,10 +16,9 @@ import { Confined, executeTool, HarnessTools } from "./tools.tsx";
 
 import { handoffText } from "./tasks.ts";
 import { collectProjectEvents, snapshotCards } from "./events.ts";
-import { startExecutor } from "./executor-loop.ts";
 import { capturePayload, traceFile, type RuntimeCapture } from "./turn-trace.ts";
 import { atomicWrite } from "./board-tools.ts";
-export { pausedFile, wakeText } from "./events.ts";
+export { pausedFile } from "./events.ts";
 
 const running = new Set<string>();
 export const isRunning = (ray: string) => running.has(ray);
@@ -294,28 +293,5 @@ export function collectEvents(raysRoot: string, ray: string, now = Date.now()): 
   collectProjectEvents(raysRoot, ray, now, running.has(ray));
 }
 
-/** A task or card changed: collect it now and start a turn if none runs (one that runs picks it up when it ends). */
-export function wakeNow(raysRoot: string, ray: string): void {
-  try { collectEvents(raysRoot, ray); if (!running.has(ray) && pending(raysRoot, ray).length) void runTurn(raysRoot, ray); }
-  catch (e) { process.stdout.write(`harness ${ray}: ${String(e).slice(0, 200)}\n`); }
-}
-
-/** Every 10 s: for each project with .board/harness.json, collect events, run a turn when its inbox has items and start
- * the built-in role executor on its next planned task. */
-export function startHarnessLoop(raysRoot: string): void {
-  const tick = () => {
-    let names: string[] = [];
-    try { names = readdirSync(raysRoot).filter((n) => /^[\w-]+$/.test(n) && existsSync(path.join(raysRoot, n, ".board", "harness.json")) && !existsSync(path.join(raysRoot, n, ".board", "hidden"))) /* owner 2 Dec: a switched-off project does no work */; } catch {}
-    for (const ray of names) {
-      try { if (readConfig(raysRoot, ray)?.workflow === "delivery" || hasDeliveryProjects(raysRoot, ray)) continue;
-        collectEvents(raysRoot, ray); if (!running.has(ray)) recoverInflight(raysRoot, ray); if (!running.has(ray) && pending(raysRoot, ray).length) void runTurn(raysRoot, ray);
-        startExecutor(raysRoot, ray, () => wakeNow(raysRoot, ray)); }
-      catch (e) { process.stdout.write(`harness ${ray}: ${String(e).slice(0, 200)}\n`); }
-    }
-  };
-  const timed = () => { const t0 = Date.now(); tick(); const ms = Date.now() - t0; if (ms > 500) process.stdout.write(`slow timer harness tick ${ms} ms
-`); };
-  (setInterval(timed, 10_000) as any).unref?.(); timed();
-}
 export const turnsFile = (raysRoot: string, ray: string) => path.join(harnessDir(raysRoot, ray), "turns.jsonl");
 export const turnsMtime = (raysRoot: string, ray: string) => { try { return statSync(turnsFile(raysRoot, ray)).mtimeMs; } catch { return 0; } };

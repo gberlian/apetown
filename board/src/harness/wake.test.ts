@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { drain, enqueue, pending, recoverInflight, settle } from "./inbox.ts";
-import { collectEvents, wakeText } from "./runner.tsx";
+import { collectProjectEvents } from "./events.ts";
 import { createTask, updateTask } from "./tasks.ts";
 
 function project(goals: string) {
@@ -17,15 +17,10 @@ function project(goals: string) {
 }
 const GOALS = ["## 1. R", "- **Plan:**", "  - [~] Build it (session, 1h)", "  - [ ] Ask the owner (owner, 10m)",
   "  - [ ] Ship (session, 20m)", "    decision: d-1", "  - [ ] Write docs (session, 30m)", "  - [x] Done one (session, 5m)", ""].join("\n");
+// The collector itself (runner.tsx wraps it with its running flag); importing it directly keeps this test runnable
+// under Node, which cannot load .tsx.
+const collectEvents = (root: string, ray: string, now?: number) => collectProjectEvents(root, ray, now);
 const plan = { title: "Do work", role: "coder", card: "Build", message: "m", files: [], validate: "process.exit(0)" };
-
-test("the wake tick states the running task count and, under two, orders plan_task for open cards", () => {
-  const root = project(GOALS);
-  const t = wakeText(root, "alpha", {});
-  assert.match(t, /You have 0 worker tasks running\. Plan tasks with plan_task now for the top open cards until two are running \(2 open cards/);
-  assert.doesNotMatch(wakeText(root, "alpha", { a: "running", b: "validating" }), /plan_task/);
-  assert.match(wakeText(root, "alpha", { a: "running", b: "applied" }), /You have 1 worker task running\. Plan tasks/);
-});
 
 test("no wake on a timer; a task that finishes or fails wakes the project at once", () => {
   const root = project(GOALS), seen = path.join(root, "alpha", ".board", "harness", "seen.json"), t0 = Date.parse("2026-12-01T10:00:00Z");

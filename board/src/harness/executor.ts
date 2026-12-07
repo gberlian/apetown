@@ -1,6 +1,6 @@
 /** The built-in role executor (owner, 1 Dec: "a planned task only has a validation script, name and description ... the
  * role executor takes it into Running ... pushes a result which passes validation or fails"). It runs in its own
- * process (executor-cli.ts), one task per project at a time, and works IN PLACE: the agent edits the project folder and
+ * process, one task per project at a time, and works IN PLACE: the agent edits the project folder and
  * its repos directly, so a task that passes validation is already applied (status done, then applied, at once); the
  * harness only reviews, commits and plans the next cards. Disk contract (shared with external workers):
  *   .board/tasks/<id>/ task.json, input.md, validate.ts, claim, progress.jsonl, output/<n>/reply.md, validation/<n>.log

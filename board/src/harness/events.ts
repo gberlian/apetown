@@ -159,11 +159,6 @@ function describeWake(tasks: Record<string, string>, cards: ReturnType<typeof co
   return t;
 }
 
-export function wakeText(raysRoot: string, ray: string, tasks: Record<string, string>): string {
-  const goals = readGoals(raysRoot, ray);
-  return describeWake(tasks, goals === null ? null : countCards(goals));
-}
-
 function answers(raysRoot: string, ray: string): string[] {
   const out: string[] = [];
   for (const sub of ["pending", "answered"]) { const d = path.join(raysRoot, ray, "decisions", sub);

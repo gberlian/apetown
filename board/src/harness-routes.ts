@@ -130,8 +130,3 @@ export async function handleHarnessRoutes(req: Request, root: string, names: str
   return json({ ok: true, mode: "harness", message: busy ? `Queued · joins the next turn (${pending(root, ray).length} waiting)` : "Sent · the harness is working on it" }, 202);
 }
 
-/** Every 10 s, run a turn for each harness project with something in its inbox (Bun only: the harness is JSX). */
-export function startHarness(root: string): void {
-  if (!(globalThis as any).Bun) return;
-  void import("./harness/runner.tsx").then(h => h.startHarnessLoop(root)).catch(e => console.error("harness loop failed:", e));
-}

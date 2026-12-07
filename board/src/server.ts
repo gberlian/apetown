@@ -21,7 +21,7 @@ import { renderDiffPage, renderRangeDiff, serveBlob } from './diff-page.ts';
 import { clearFolderMemo, listProjects, projectNames } from './projects.ts';
 import { projectsPage, projectPage } from './projects-page.ts';
 import { renderDoc, serveDocAsset, safeUnder } from './docs-page.ts';
-import { handleHarnessRoutes, startHarness, isHarnessProject } from './harness-routes.ts';
+import { handleHarnessRoutes, isHarnessProject } from './harness-routes.ts';
 import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts';
 import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
 import { startBoardValidator } from './board-validator.ts';
@@ -54,7 +54,6 @@ if((s as {scheduledChecks?:boolean}).scheduledChecks!==false){const scan=setInte
 // APETOWN_AGENTS=off: a second board over the same workspace root (a trial next to the live one) shows everything
 // but runs no agent turns, validators or services, so the two never answer the same message twice.
 if(process.env.APETOWN_AGENTS!=='off'){
-startHarness(s.root);
 // Project services (.board/services.json) run as the board's children on the project's port and are kept alive.
 startServiceManager(s.root,config.features);
 startBoardValidator(s.root);
