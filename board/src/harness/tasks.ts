@@ -82,7 +82,7 @@ export function spawnAsync(
 ): Promise<{ status: number | null; stdout: string; stderr: string; error?: Error; lingering?: boolean; pid?: number }> {
   return new Promise(resolve => {
     const group = process.platform !== "win32";
-    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, shell: opts.shell, windowsHide: true, detached: group });
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, shell: opts.shell, windowsHide: true, detached: group, stdio: ["ignore", "pipe", "pipe"] });
     const stdout: Buffer[] = [], stderr: Buffer[] = [];
     const max = opts.max ?? 32 * 1024 * 1024;
     let received = 0;
