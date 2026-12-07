@@ -1,3 +1,4 @@
+import { highlightBashHtml } from "./bash-highlight.ts";
 export const DELIVERY_BOARD_CSS = `
 .delivery-layout .main-pane .rpm { padding:0 !important; }
 .delivery-layout, #delivery-dialog { --board-control-size:max(16px,calc(16px * var(--font-scale))); font-size:var(--board-control-size); }
@@ -177,11 +178,12 @@ aside.panel .pcard.task-detail h2 .inline-value { font:inherit; color:inherit; h
 .check-editor-hl { position:absolute; inset:0; margin:0; padding:8px; border:1px solid transparent; border-radius:6px; background:var(--ink); color:var(--text);
   font:13px/1.45 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace; white-space:pre; overflow:hidden; pointer-events:none; }
 :is(pre.check-log.hl,.check-editor-hl) :is(.hljs-keyword,.hljs-built_in) { color:var(--syntax-keyword); }
-:is(pre.check-log.hl,.check-editor-hl) :is(.hljs-string,.hljs-attr) { color:var(--syntax-string); }
-:is(pre.check-log.hl,.check-editor-hl) :is(.hljs-number,.hljs-literal) { color:var(--syntax-number); }
-:is(pre.check-log.hl,.check-editor-hl) :is(.hljs-variable,.hljs-template-variable,.hljs-subst) { color:var(--syntax-type); }
-:is(pre.check-log.hl,.check-editor-hl) :is(.hljs-title,.hljs-meta) { color:var(--syntax-title); }
-:is(pre.check-log.hl,.check-editor-hl) .hljs-comment { color:var(--mute); font-style:italic; }
+:is(pre.check-log.hl,.check-editor-hl) .hljs-string { color:var(--syntax-string); }
+:is(pre.check-log.hl,.check-editor-hl) .hljs-number { color:var(--syntax-number); }
+:is(pre.check-log.hl,.check-editor-hl) .hljs-variable { color:var(--syntax-type); }
+:is(pre.check-log.hl,.check-editor-hl) .hljs-attr { color:var(--syntax-title); }
+:is(pre.check-log.hl,.check-editor-hl) :is(.hljs-operator,.hljs-comment) { color:var(--mute); }
+:is(pre.check-log.hl,.check-editor-hl) .hljs-comment { font-style:italic; }
 .task-heading .task-detail-actions { margin:0; display:flex; gap:6px; }
 .task-detail-actions a { text-underline-offset:3px; }
 .task-detail h3 { margin:16px 0 6px; font-size:15px; }
@@ -619,20 +621,12 @@ function projectTasksHtml(project) {
       esc(project.id) + '" aria-pressed="' + showArchived.has(project.id) + '">Archived · ' + archivedCards.length + '</button>' +
       (showArchived.has(project.id) ? '<div class="task-items">' + archivedCards.join("") + '</div>' : "") + '</div>' : "") + '</div>';
 }
-/** A check is a bash command (owner 7 Dec): shown and edited with bash highlighting, by the highlight.js the board
- * already serves for its diffs. Without that bundle the text stays plain. */
-let bashHighlighter;
-function bashHtml(text) {
-  bashHighlighter ||= import("/board/vendor/libs.js").then(lib => lib.hljs || null, () => null);
-  return bashHighlighter.then(hljs => {
-    if (!hljs) return null;
-    try { return hljs.highlight(text, { language: "bash", ignoreIllegals: true }).value; } catch { return null; }
-  });
-}
+/** A check is a bash command (owner 7 Dec): shown and edited with bash highlighting (bash-highlight.ts). */
+${highlightBashHtml.toString()}
 function highlightBash(pre) {
   if (!pre) return;
-  const text = pre.textContent;
-  void bashHtml(text).then(html => { if (html != null && pre.isConnected && pre.textContent === text) { pre.innerHTML = html; pre.classList.add("hl"); } });
+  pre.innerHTML = highlightBashHtml(pre.textContent);
+  pre.classList.add("hl");
 }
 /** The Edit check box: a textarea over a highlighted copy of its text, kept in step as the owner types and scrolls. */
 function bashEditor(textarea) {
@@ -642,12 +636,7 @@ function bashEditor(textarea) {
   shadow.setAttribute("aria-hidden", "true");
   textarea.replaceWith(wrap);
   wrap.append(shadow, textarea);
-  let seq = 0;
-  const paint = () => {
-    const text = textarea.value, mine = ++seq;
-    shadow.textContent = text + String.fromCharCode(10);
-    void bashHtml(text).then(html => { if (html != null && mine === seq) shadow.innerHTML = html + String.fromCharCode(10); });
-  };
+  const paint = () => { shadow.innerHTML = highlightBashHtml(textarea.value) + String.fromCharCode(10); };
   const follow = () => { shadow.scrollTop = textarea.scrollTop; shadow.scrollLeft = textarea.scrollLeft; };
   textarea.addEventListener("input", () => { paint(); follow(); });
   textarea.addEventListener("scroll", follow);
