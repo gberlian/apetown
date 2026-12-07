@@ -1,7 +1,6 @@
 {
   "name": "apetown",
   "version": "0.1.1",
-  "private": true,
   "description": "Apetown local project board",
   "bin": {
     "apetown": "bin/apetown.mjs",
