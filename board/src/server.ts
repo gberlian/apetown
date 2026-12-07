@@ -25,7 +25,6 @@ import { handleHarnessRoutes, isHarnessProject } from './harness-routes.ts';
 import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts';
 import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
 import { startBoardValidator } from './board-validator.ts';
-import { startAgentWatches } from './agent-watch.ts';
 import { resumeInterruptedTurns, runningTurns } from './harness/project-chats.ts';
 import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
@@ -57,7 +56,6 @@ if(process.env.APETOWN_AGENTS!=='off'){
 // Project services (.board/services.json) run as the board's children on the project's port and are kept alive.
 startServiceManager(s.root,config.features);
 startBoardValidator(s.root);
-startAgentWatches(s.root);
 // Owner 7 Dec: turns a restart cut off continue by themselves once the board is back.
 setTimeout(() => { for (const ray of projectNames(s.root)) { try { const resumed = resumeInterruptedTurns(s.root, ray); if (resumed.length) console.log('Resumed after a board restart: ' + ray + ' ' + resumed.join(', ')); } catch (error) { console.error('Resuming turns in ' + ray + ':', error); } } }, 4000).unref?.();
 // Owner 6 Dec: every project's checks run after each agent turn; a failure starts the next turn.

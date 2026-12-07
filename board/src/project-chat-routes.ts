@@ -1,13 +1,11 @@
 import { validName } from "./projects.ts";
-import { randomUUID } from "node:crypto";
 import { answerByRevision } from "./conditional.ts";
-import { ChatError, createProjectChat, listProjectChats, pauseWatcher, preparingProjects, projectChatContext, projectChatRevision, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
+import { ChatError, createProjectChat, listProjectChats, preparingProjects, projectChatContext, projectChatRevision, projectChatTurnDetails, projectChatView, queueProjectChat, resetDeliveryChat, saveChatContext, stopAllTurns, stopProjectChatTurn, updateProjectChatModel } from "./harness/project-chats.ts";
 import { projectModelOptions } from "./harness-routes.ts";
 import { readConfig } from "./harness/provider.ts";
 import { DeliveryError, hasDeliveryProjects } from "./delivery-projects.ts";
-import { agentChoices, collectAgentEvents, validateAgentWatch } from "./agent-watch.ts";
 
-export const PROJECT_CHAT_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chats(?:\/([a-z0-9-]+)(?:\/(context|model|turns|reset|pause|stop)(?:\/([a-z0-9-]+))?)?)?$/;
+export const PROJECT_CHAT_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/chats(?:\/([a-z0-9-]+)(?:\/(context|model|turns|reset|stop)(?:\/([a-z0-9-]+))?)?)?$/;
 
 export async function handleProjectChats(req: Request, root: string, names: string[], trusted: boolean) {
   const [, ray, id, section, turnId] = PROJECT_CHAT_ROUTE.exec(new URL(req.url).pathname)!;
@@ -18,8 +16,7 @@ export async function handleProjectChats(req: Request, root: string, names: stri
   try {
     if (req.method === "GET") {
       if (!id) {
-        const choices = new URL(req.url).searchParams.has("choices") ? agentChoices(root, ray) : undefined;
-        return Response.json({ enabled: !!cfg, chats: listProjectChats(root, ray), choices, preparing: preparingProjects(root, ray) });
+        return Response.json({ enabled: !!cfg, chats: listProjectChats(root, ray), preparing: preparingProjects(root, ray) });
       }
       // Polled every 2 s by an open project page: an unchanged chat is a 304, built from file stamps only.
       if (!section) return await answerByRevision(req, "chat:" + ray + ":" + id, projectChatRevision(root, ray, id), () => projectChatView(root, ray, id));
@@ -42,7 +39,6 @@ export async function handleProjectChats(req: Request, root: string, names: stri
     if (id && !section) {
       return Response.json(queueProjectChat(root, ray, id, { id: input.id, text: input.text }), { status: 202 });
     }
-    if (id && section === "pause" && !turnId && typeof input.paused === "boolean") return Response.json(pauseWatcher(root, ray, id, input.paused));
     if (section && (section !== "model" || !id || turnId)) throw new ChatError("Not found.", 404);
     if (!cfg) throw new ChatError("Connect an AI account for this workspace first.", 409);
     const model = input.model ?? "default";
@@ -50,15 +46,6 @@ export async function handleProjectChats(req: Request, root: string, names: stri
       throw new ChatError("Unknown model.", 400);
     }
     if (id) return Response.json(updateProjectChatModel(root, ray, id, model));
-    if (input.watch) {
-      const watch = validateAgentWatch(root, ray, input.watch);
-      const initial = typeof input.initial === "string" ? input.initial.trim() : "";
-      if (initial.length > 16000) throw new ChatError("The opening message is too long.");
-      const chat = await createProjectChat(root, ray, { title: input.title, model, watch });
-      collectAgentEvents(root, ray, chat);
-      if (initial) queueProjectChat(root, ray, chat.id, { id: randomUUID(), text: initial });
-      return Response.json(chat, { status: 201 });
-    }
     if (cfg.workflow === "delivery" || hasDeliveryProjects(root, ray)) throw new ChatError("Create a project and enable its agent from the board.", 409);
     return Response.json(await createProjectChat(root, ray, { ...input, model }), { status: 201 });
   } catch (error) {

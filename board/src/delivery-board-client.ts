@@ -75,7 +75,7 @@ export const DELIVERY_BOARD_CSS = `
 .project-details .repo-fact { display:grid; grid-template-columns:96px minmax(0,1fr); gap:8px; align-items:baseline; }
 .project-details .repo-fact span { color:var(--mute); }
 .project-details .repo-fact code { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.delivery-layout .chat.has-project-details :is(.agent-status,.agent-menu-trigger) { display:none !important; }
+.delivery-layout .chat.has-project-details .agent-menu-trigger { display:none !important; }
 .delivery-layout .chat.has-project-details > :is(.agent-tabs,#no-project-agent,#parallel-meta,#parallel-log,#chat-compose) { display:none !important; }
 .project-detail-actions { display:flex; justify-content:flex-end; margin-bottom:10px; }
 .project-document-row { display:grid; gap:5px; width:100%; text-align:start; border:0; border-bottom:1px solid var(--rule); border-radius:0; padding:10px 6px; white-space:normal; }
@@ -232,12 +232,10 @@ dialog#delivery-dialog { width:min(480px, calc(100vw - 32px)); padding:0; }
 .agent-tabs button:hover { background:var(--hover); color:var(--text); }
 .agent-tabs button[aria-pressed=true] { border-color:var(--rule); background:var(--card); color:var(--text); font-weight:600; }
 .agent-tab-indicator { color:var(--done); margin-right:5px; }
-.agent-tab-paused { color:var(--mute); }
 .agent-event { border:1px solid var(--rule); border-radius:6px; background:var(--ink); padding:8px 10px; color:var(--soft); }
 .agent-event small { display:block; color:var(--mute); }
 .agent-event button { display:block; padding:2px 0; border:0; background:none; color:var(--text); font:inherit; text-align:left; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
 .agent-event p { margin:4px 0 0; overflow-wrap:anywhere; }
-.agent-watch-summary { flex:1 0 100%; color:var(--mute); overflow-wrap:anywhere; }
 .agent-turn-activity { display:flex; align-items:center; gap:10px; color:var(--mute); margin:4px 0 7px; }
 .agent-turn-activity button { border:0; background:transparent; color:var(--soft); font:inherit; padding:2px 0; cursor:pointer; }
 .agent-turn-activity button:hover { color:var(--text); text-decoration:underline; background:transparent; }
@@ -255,7 +253,6 @@ details.earlier > summary:hover { color:var(--text); }
 .delivery-layout #parallel-log .msg { font-size:max(16px,calc(16px * var(--font-scale))); line-height:1.5; }
 .delivery-layout .chat-compose textarea { font-size:max(16px,calc(16px * var(--font-scale))); }
 .delivery-layout .chat-title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.delivery-layout .agent-status { color:var(--busy); font-size:.9em; white-space:nowrap; }
 .delivery-layout #parallel-meta:empty { display:none; }
 
 .delivery-layout #new-chat { margin-left:auto; border:1px solid var(--rule); border-radius:6px; padding:5px 9px; background:var(--card); color:var(--text); }
@@ -265,15 +262,6 @@ details.earlier > summary:hover { color:var(--text); }
 .agent-identity label > span small { font-size:inherit; }
 #new-chat-dialog .agent-identity input { min-height:38px; }
 #new-chat-dialog textarea { resize:vertical; }
-.watch-switcher { display:flex; gap:6px; border-bottom:1px solid var(--rule); }
-.watch-switcher button { background:none; border:0; border-bottom:2px solid transparent; border-radius:0; padding:7px 9px; }
-.watch-switcher button[aria-pressed=true] { color:var(--text); border-color:var(--done); }
-.watch-source-tabs { display:flex; flex-wrap:wrap; gap:5px; margin:8px 0 5px; }
-.watch-source-tabs button { border-radius:5px; padding:4px 8px; }
-.watch-source-tabs button[aria-pressed=true] { background:var(--hover); border-color:var(--mute); color:var(--text); }
-.watch-source-labels { max-height:210px; overflow:auto; }
-.watch-source-labels label { padding:6px 8px; margin:0; border-radius:4px; color:var(--soft); }
-.watch-source-labels label:hover { background:var(--hover); color:var(--text); }
 .agent-dialog-actions { display:flex; justify-content:flex-end; gap:8px; align-items:center; }
 .agent-dialog-actions button[type=submit] { background:var(--done); color:var(--ink); border:0; border-radius:5px; padding:6px 10px; font-weight:600; }
 @media (max-width:900px) {
@@ -602,21 +590,6 @@ function openBoardServices() {
       if (service) openService(scope.ray, service.name, service);
     };
   }).catch(error => { if (panelCard === session) list.textContent = error.message; });
-}
-async function attachBoardAgent(project, button, output) {
-  if (!project) return;
-  button.disabled = true;
-  const label = button.textContent;
-  try {
-    await projectAction(deliveryUrl + "/" + project.id + "/enable", { attach:true });
-    await Promise.all([loadDeliveryBoard(), loadParallelChats()]);
-  } catch (error) {
-    if (output) output.textContent = error.message;
-    else button.textContent = error.message;
-  } finally {
-    button.disabled = false;
-    if (output) button.textContent = label;
-  }
 }
 function projectTasksHtml(project) {
   const tasks = project.tasks || [];
@@ -1107,15 +1080,6 @@ function inspectBoardTask(task, reopen = false) {
       if (panelCard === session) pbody.querySelector("output").textContent = error.message;
     } finally { session.checking = false; }
   };
-}
-function openWatchedTask(project, id) {
-  const task = deliveryData?.projects.find(item => item.id === project)?.tasks.find(item => item.id === id);
-  if (!task) return;
-  selectBoardProject(project);
-  if (VIEW !== "project") showView("project", true);
-  setMobilePane("board");
-  renderDeliveryBoard();
-  inspectBoardTask(task);
 }
 rpm.addEventListener("click", e => {
   if (TASK_BOARD) return;

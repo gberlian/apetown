@@ -11,7 +11,6 @@ import { applyEdit } from "./projects-api.ts";
 import { parseRpm } from "./rpm.ts";
 import { addBoardTask } from "./board-tasks.ts";
 import { prepareBoardTask } from "./board-validator.ts";
-import { collectAgentEvents } from "./agent-watch.ts";
 import { boardStatus } from "./harness/board-status.ts";
 
 test("manual projects keep their expectations and delivered snapshots when the project chat resets", async () => {
@@ -58,7 +57,10 @@ test("manual projects keep their expectations and delivered snapshots when the p
     expect(context.context).toContain("\n\n# Brief\n\nChat: Club guide");
     expect(context.system).toContain(deliveryContext(root, ray, id));
     expect(context.raw.system).toBe(context.system);
-    expect(context.raw.tools.find(tool => tool.name === "task_info")?.parameters.required).toContain("project");
+    // One agent per project: its task tools need no project, and nothing switches it to another project.
+    expect(context.raw.tools.find(tool => tool.name === "task_info")?.parameters.required).toEqual(["description", "task"]);
+    expect(context.toolList.map(tool => tool.name)).toEqual(expect.arrayContaining(["task_info", "task_check", "document_read"]));
+    expect(context.toolList.map(tool => tool.name)).not.toContain("project_checkout");
     expect(context.system).toContain("Link check");
     expect(context.toolList.map(tool => tool.name)).toContain("publish_artifact");
     expect(context.toolList.map(tool => tool.name)).not.toContain("plan_task");
@@ -86,8 +88,6 @@ test("manual projects keep their expectations and delivered snapshots when the p
     expect(status).toStartWith("Workspace: demo · Project: A better club guide (ID " + id + ")");
     expect(status).toContain("## Failing\n- " + task.id + ": Include the club opening time — FAIL: opening time is missing");
     expect(status).toContain("## Decisions waiting for the owner\nNone.");
-    // A failing check is no watch event: the board runs the checks after each turn and starts the next one itself.
-    expect(collectAgentEvents(root, ray, chat).pending).toHaveLength(0);
 
     writeFileSync(path.join(deliveryProjectFolder(root, ray, id), "preview.json"), JSON.stringify({ port:47758, microphone:true }));
     expect(readDeliveryPreviews(path.join(root, ray))).toEqual([]);

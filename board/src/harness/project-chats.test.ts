@@ -96,7 +96,7 @@ test("a numbered project's agent works in the project's own repository and follo
     writeFileSync(path.join(checkout, "draft.md"), "unsaved");
     writeFileSync(path.join(workspace, ".board", "project-repos.json"), JSON.stringify({ "5": site }));
 
-    expect(await prepareProjectCheckout(root, "museum", chat, "5")).toBe(checkout);
+    expect(await prepareProjectCheckout(root, "museum", chat)).toBe(checkout);
     expect(checkoutOfRepository(checkout, site)).toBe(true);
     expect(existsSync(path.join(checkout, "site.html"))).toBe(true);
     expect(git(checkout, "branch", "--show-current")).toBe(chat.branch);
@@ -110,13 +110,13 @@ test("a numbered project's agent works in the project's own repository and follo
 
     // The project's repository changes: the next turn's checkout comes from the new one, no restart.
     writeFileSync(path.join(workspace, ".board", "project-repos.json"), JSON.stringify({ "5": other }));
-    await prepareProjectCheckout(root, "museum", chat, "5");
+    await prepareProjectCheckout(root, "museum", chat);
     expect(checkoutOfRepository(checkout, other)).toBe(true);
     expect(preparingProjects(root, "museum")).toEqual({});
     expect(existsSync(path.join(checkout, "other.html"))).toBe(true);
     // Unchanged repository: the same checkout is kept.
     writeFileSync(path.join(checkout, "work.md"), "mine");
-    await prepareProjectCheckout(root, "museum", chat, "5");
+    await prepareProjectCheckout(root, "museum", chat);
     expect(readFileSync(path.join(checkout, "work.md"), "utf8")).toBe("mine");
   } finally {
     rmSync(root, { recursive: true, force: true });

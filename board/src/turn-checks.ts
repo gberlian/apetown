@@ -14,7 +14,7 @@ import { cardCheckId, parseCheckDeclaration, type CheckService, type CheckSpec }
 import { projectCodeRepository } from "./delivery-projects.ts";
 import { readRayGoals } from "./goals.ts";
 import { atomicWrite } from "./harness/tasks.ts";
-import { CHAT_ID, getProjectChat, listProjectChats, prepareProjectCheckout, projectAgentCheckout, projectChatActiveProject, projectChatWatch } from "./harness/project-chats.ts";
+import { CHAT_ID, checkoutPath, getProjectChat, listProjectChats, prepareProjectCheckout } from "./harness/project-chats.ts";
 import { projectNames } from "./projects.ts";
 import { parseRpm } from "./rpm.ts";
 
@@ -122,7 +122,7 @@ export function recordOutcomes(prev: TurnCheckState, turnId: string, outcomes: C
 export function lastTurnChecks(root: string, ray: string, project: string): Pick<TurnCheckState, "at" | "results"> | undefined {
   let best: TurnCheckState | undefined;
   for (const chat of listProjectChats(root, ray)) {
-    if (chat.projectId !== project && !chat.watchedProjects.includes(project)) continue;
+    if (chat.projectId !== project) continue;
     const state = readTurnCheckState(root, ray, chat.id);
     if (state?.at && state.results?.length && (!best || state.at > best.at!)) best = state;
   }
@@ -133,10 +133,10 @@ export function startTurnChecks(root: string, checks: CheckService, intervalMs =
   if (!process.versions.bun) return;
   const seen = new Map<string, number>(), running = new Set<string>();
   const handle = async (ray: string, id: string, turn: Turn, prev: TurnCheckState) => {
-    const chat = getProjectChat(root, ray, id), project = projectChatActiveProject(chat);
-    if (!project || chat.paused) { writeState(root, ray, id, { ...prev, checked: turn.id }); return; }
+    const chat = getProjectChat(root, ray, id), project = chat.projectId;
+    if (!project) { writeState(root, ray, id, { ...prev, checked: turn.id }); return; }
     // The checks run in the agent's own checkout of the project's repository (made or re-made here when it changed).
-    const checkout = await prepareProjectCheckout(root, ray, chat, project).catch(() => projectAgentCheckout(root, ray, chat, project));
+    const checkout = await prepareProjectCheckout(root, ray, chat).catch(() => checkoutPath(root, ray, chat.id));
     const requirements = projectRequirements(root, ray, project, checks, { id, checkout });
     writeState(root, ray, id, recordOutcomes(prev, turn.id, await runRequirements(requirements)));
   };
@@ -166,7 +166,7 @@ export function startTurnChecks(root: string, checks: CheckService, intervalMs =
         }
         let chat;
         try { chat = getProjectChat(root, ray, id); } catch { seen.set(key, mtime); continue; }
-        if (!projectChatWatch(chat)) { seen.set(key, mtime); continue; }
+        if (!chat.projectId) { seen.set(key, mtime); continue; }
         running.add(key);
         void handle(ray, id, turn, state)
           .catch(error => console.error("Turn checks:", ray, id, error))

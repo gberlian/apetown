@@ -49,10 +49,10 @@ test("a chat turn sends one message and folds its record into the context file; 
   const { root, dir } = workspace();
   try {
     writeFileSync(path.join(dir, ".board", "harness", "turns.jsonl"), oldRows(3));
-    const chat = await createProjectChat(root, "museum", { title: "Welcome sign", watch: { role: "Sign writer", system: "Short sentences.", projects: [], documents: [], skills: [], board: false, react: false } });
+    const chat = await createProjectChat(root, "museum", { title: "Welcome sign" });
     const folder = projectChatFolder(root, "museum", chat.id);
     const first = readChatContext(root, "museum", chat.id);
-    expect(parseContextFile(first).brief).toBe("Chat: Welcome sign\n\nRole: Sign writer\n\nInstructions from the owner:\nShort sentences.");
+    expect(parseContextFile(first).brief).toBe("Chat: Welcome sign");
     expect(parseContextFile(first).turns).toHaveLength(3);
 
     const turnId = crypto.randomUUID();

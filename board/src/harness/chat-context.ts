@@ -21,20 +21,17 @@ export const CONTEXT_MAX_CHARS = 400_000;
  * (Settings > Board, workspace-settings.ts: fold limit in tokens, default 20k, and turns kept in full, default 8). */
 export const KEEP_TURNS = DEFAULT_KEEP_TURNS;
 
-export type StoredTurn = { id: string; at: string; text: string; answer?: string; error?: string; endedAt?: string; model?: string; source?: "task" | "document" | "decision" };
+export type StoredTurn = { id: string; at: string; text: string; answer?: string; error?: string; endedAt?: string; model?: string; source?: "restart" | "event" };
 
 export const contextPath = (chatDir: string) => path.join(chatDir, "context.md");
 const legacyMemoryPath = (chatDir: string) => path.join(chatDir, "working-memory.json");
 
-/** The owner's brief for a chat: its title, card, role and standing instructions. */
+/** The owner's brief for a chat: its title, card and, for a project's agent, its outcome page. */
 export function chatBrief(chat: ProjectChat) {
-  const watch = chat.watch;
   return [
     "Chat: " + chat.title,
     chat.card && `Project: ${chat.card.project}\nCard: ${chat.card.title}\nAcceptance criteria: ${chat.card.acceptance || "None specified"}`,
-    watch?.role && "Role: " + watch.role,
-    watch?.system?.trim() && "Instructions from the owner:\n" + watch.system.trim(),
-    (chat.projectId || watch?.projects.length) && "Outcome page: keep .apetown/index.html in the project's repository up to date and commit it. It is the project's summary page, shown on the board as its outcome: what the project makes and where it stands. It may embed the live site, screenshots and status. Use it for live status (package version, check results, site status). The owner may edit it too (its commits say 'Summary page edited by the owner'): keep their changes when you update it.",
+    chat.projectId && "Outcome page: keep .apetown/index.html in the project's repository up to date and commit it. It is the project's summary page, shown on the board as its outcome: what the project makes and where it stands. It may embed the live site, screenshots and status. Use it for live status (package version, check results, site status). The owner may edit it too (its commits say 'Summary page edited by the owner'): keep their changes when you update it.",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -52,7 +49,7 @@ export function autoCompact(text: string, { foldTokens = DEFAULT_FOLD_TOKENS, ke
 }
 
 const sourceLabel = (source?: StoredTurn["source"]) =>
-  source === "task" ? "Board task event" : source === "document" ? "Document event" : source === "decision" ? "Decision event" : "Owner";
+  source === "restart" ? "Board restart" : source === "event" ? "Board event" : "Owner";
 
 /** The heading of the new message in the request. */
 export const messageHeading = (source?: StoredTurn["source"]) => source ? "New board event" : "New message from the owner";

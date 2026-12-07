@@ -21,9 +21,6 @@ const mobilePanes = document.getElementById("mobile-panes");
 const newChatButton = document.getElementById("new-chat");
 const newChatDialog = document.getElementById("new-chat-dialog");
 const newChatForm = newChatDialog.querySelector("form");
-const watchSetup = document.getElementById("watch-setup");
-const watchSources = document.getElementById("watch-sources");
-const watchRole = document.getElementById("watch-role");
 const parallelLog = document.getElementById("parallel-log");
 const parallelMeta = document.getElementById("parallel-meta");
 const parallelModel = document.getElementById("parallel-model");
@@ -61,8 +58,6 @@ const sidebarProjectHeading = document.getElementById("project-sidebar-heading")
 const projectConnect = document.getElementById("project-connect");
 const agentMenu = document.getElementById("agent-menu");
 const agentMenuTrigger = document.getElementById("agent-menu-trigger");
-const agentMenuActions = document.getElementById("agent-menu-actions");
-const agentStatus = document.getElementById("agent-status");
 const composerStates = new Map();
 const parallelTools = new Map();
 let parallelChats = [], activeChat = "", activeChatData = null, chatSignature = "";
@@ -70,14 +65,13 @@ let cardForNewChat = null, chatPickerSignature = "", parallelRequest = 0;
 let focusedAgentTurn = "";
 let scopedChatProject = "";
 let workspaceModels;
-let watchChoiceRequest = 0, watchPool = "projects";
 const thisChatUrl = id => chatListUrl + "/" + encodeURIComponent(id);
 if (TASK_BOARD) {
   workspaceLayout.classList.remove("delivery-layout");
   document.getElementById("workspace-services").hidden = true;
 }
 else {
-  sidebarProjectHeading.append(agentStatus, agentMenuTrigger, agentMenu);
+  sidebarProjectHeading.append(agentMenuTrigger, agentMenu);
   // Owner 7 Dec: the agent's state and Context (with its size) sit in a small bar right above the message box, and
   // stay when another tab is open.
   const agentBar = document.createElement("div");
@@ -116,14 +110,14 @@ function renderAgentTabs() {
   const scoped = projectChatOptionsForBoard();
   agentTabs.hidden = scoped.length < 2 || scoped.some(chat => chat.projectId === selectedProject);
   agentTabs.innerHTML = scoped.map(chat => '<button type="button" data-agent-chat="' + esc(chat.id) + '" aria-pressed="' + (chat.id === activeChat) +
-    '" title="' + esc(chat.title + (chat.busy ? " · Working" : chat.paused ? " · Watching paused" : "")) + '">' +
-    (chat.busy ? '<span class="agent-tab-indicator" aria-label="Working">●</span>' : chat.paused ? '<span class="agent-tab-indicator agent-tab-paused" aria-label="Watching paused">Ⅱ</span>' : "") +
+    '" title="' + esc(chat.title + (chat.busy ? " · Working" : "")) + '">' +
+    (chat.busy ? '<span class="agent-tab-indicator" aria-label="Working">●</span>' : "") +
     esc(chat.title) + '</button>').join("");
   agentTabs.scrollLeft = scroll;
   [...agentTabs.children].find(button => button.dataset.agentChat === focused)?.focus({ preventScroll:true });
 }
 function projectChatOptionsForBoard() {
-  return parallelChats.filter(chat => selectedProject && (chat.projectId === selectedProject || chat.watchedProjects?.includes(selectedProject)));
+  return parallelChats.filter(chat => selectedProject && chat.projectId === selectedProject);
 }
 function syncProjectChat() {
   if (TASK_BOARD) return;
@@ -216,20 +210,17 @@ function paintComposer() {
   chatStatus.classList.toggle("err", state.error);
   if (!TASK_BOARD) {
     const ready = !!activeChat || !!selectedProject && !!deliveryData?.connected;
-    compose.hidden = !P?.editEnabled || !ready || !!(activeChatData?.paused && !activeChatData.watch);
+    compose.hidden = !P?.editEnabled || !ready;
     noProjectAgent.hidden = ready;
     // Owner 6 Dec: the message box stays at the bottom of an empty chat, and Context is there before the first message.
     parallelLog.hidden = !activeChat && !ready;
     contextButton.hidden = !activeChat && !ready;
     agentMenuTrigger.hidden = !activeChatData;
-    const status = activeChatData?.paused ? "Paused" : "";
-    agentStatus.textContent = status;
-    agentStatus.hidden = !status;
   }
-  resetProjectChat.hidden = !(activeChatData?.projectId || activeChatData?.watch) || !P?.editEnabled;
+  resetProjectChat.hidden = !activeChatData?.projectId || !P?.editEnabled;
   resetProjectChat.disabled = !!(activeChatData?.busy || state.sending || state.resetting);
   sendBtn.disabled = state.sending || state.resetting || (!TASK_BOARD && !activeChat && !(selectedProject && deliveryData?.connected)) ||
-    (!!activeChat && (state.modelSaving || !activeChatData || activeChatData.busy || activeChatData.paused && !activeChatData.watch));
+    (!!activeChat && (state.modelSaving || !activeChatData || activeChatData.busy));
 }
 async function loadParallelChats() {
   try {
@@ -238,7 +229,7 @@ async function loadParallelChats() {
     const data = response.data;
     const activeCards = chats => JSON.stringify(chats.filter(chat => chat.running && chat.card).map(chat => chat.id).sort());
     const before = activeCards(parallelChats);
-    parallelChats = (data.chats || []).filter(chat => TASK_BOARD ? !chat.projectId && !chat.watching : !!chat.projectId || chat.watching);
+    parallelChats = (data.chats || []).filter(chat => TASK_BOARD ? !chat.projectId : !!chat.projectId);
     if (!TASK_BOARD) parallelChats.sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
     chatPicker.hidden = !TASK_BOARD || !(data.enabled || parallelChats.length);
     newChatButton.hidden = !TASK_BOARD || !data.enabled || P?.editEnabled === false || !!P?.deliveryWorkflow;
@@ -247,7 +238,7 @@ async function loadParallelChats() {
     if (signature === chatPickerSignature) return;
     chatPickerSignature = signature;
     const options = [...(TASK_BOARD ? [new Option("Planner", "")] : []),
-      ...parallelChats.map(chat => new Option(chat.title + (chat.busy ? " · Working" : chat.paused ? " · Paused" : ""), chat.id))];
+      ...parallelChats.map(chat => new Option(chat.title + (chat.busy ? " · Working" : ""), chat.id))];
     chatPicker.replaceChildren(...options);
     chatPicker.value = activeChat;
     renderAgentTabs();
@@ -261,7 +252,7 @@ function selectWorkspaceChat(id) {
   activeChat = id;
   activeChatData = null;
   drawAgentState(null);
-  if (!TASK_BOARD) { agentMenu.hidePopover(); agentMenuActions.replaceChildren(); }
+  if (!TASK_BOARD) agentMenu.hidePopover();
   chatSignature = "";
   parallelRequest++;
   chatPicker.value = id;
@@ -331,7 +322,7 @@ async function loadParallelChat() {
     }
     paintComposer();
     drawAgentState(data);
-    const signature = JSON.stringify([data, data.watch?.projects.map(id => deliveryData?.projects.find(project => project.id === id)?.title)]);
+    const signature = JSON.stringify(data);
     if (signature !== chatSignature) {
       chatSignature = signature;
       drawParallelChat(data);
@@ -379,7 +370,6 @@ function agentStateHtml(data) {
   const state = data.preparing ? '<span class="working">' + esc(preparingLine(data.preparing)) + '</span>'
     : data.busy && last?.stopping ? '<span class="working">Stopping turn ' + esc(data.turnCount || turns.length) + '</span>'
     : data.busy ? '<span class="working">Working on turn ' + esc(data.turnCount || turns.length) + '</span>'
-    : data.paused ? '<span class="stopped">Stopped: paused</span>'
     : last?.stopped ? '<span class="stopped" title="' + esc(last.error) + '">Stopped by the ' + esc(last.stopped.by) + '</span>'
     : last?.error ?'<span class="stopped" title="' + esc(last.error) + '">Stopped: ' + esc(reason(last.error)) + '</span>'
     : "Idle";
@@ -406,21 +396,9 @@ function drawParallelChat(data) {
   parallelTools.clear();
   const card = linkedParallelCard(data.card);
   const brief = data.card ? (card ? '<button type="button" data-open-chat-card>' + esc(data.card.title) + '</button>' : '<span>' + esc(data.card.title) + '</span>') : "";
-  const watch = data.watch;
-  const watched = watch?.react && (watch.projects.length || watch.documents.length);
-  const names = watch?.projects.map(id => deliveryData?.projects.find(p => p.id === id)?.title).filter(Boolean) || [];
-  const scope = watched ? [names.length === watch.projects.length ? names.join(", ") : watch.projects.length + " projects",
-    watch.documents.length ? watch.documents.length + (watch.documents.length === 1 ? " document" : " documents") : ""].filter(Boolean).join(" · ") : "";
   // Owner 7 Dec: no Review changes link; the agent merges its own work and the Repo tab lists the commits.
-  const automatic = watched ? '<button type="button" data-watch-pause>' + (data.paused ? "Resume automatic work" : "Pause automatic work") + '</button>' :
-    data.projectId && deliveryData?.connected ? '<button type="button" data-enable-project-agent>Enable automatic work</button>' : "";
-  if (!TASK_BOARD) {
-    const actions = P?.editEnabled ? automatic : "";
-    if (agentMenuActions.innerHTML !== actions) agentMenuActions.innerHTML = actions;
-  }
-  const metadata = brief + (watch?.role && watch.role.toLowerCase() !== data.title.toLowerCase() ? '<strong>' + esc(watch.role) + '</strong>' : "") +
-    (scope && (!data.projectId || watch.documents.length) ? '<div class="agent-watch-summary">Watching ' + esc(scope) + '</div>' : "") +
-    (data.projectId || watch ? "" : '<div class="checkout-location" tabindex="0" aria-label="Checkout path" data-scroll-key="checkout:' + esc(data.id) + '">Checkout <code>' + esc(data.checkout) + '</code></div>');
+  const metadata = brief +
+    (data.projectId ? "" : '<div class="checkout-location" tabindex="0" aria-label="Checkout path" data-scroll-key="checkout:' + esc(data.id) + '">Checkout <code>' + esc(data.checkout) + '</code></div>');
   replaceScrollContent(parallelMeta, metadata);
   parallelMeta.hidden = !metadata;
   parallelMeta.querySelector("[data-open-chat-card]")?.addEventListener("click", () => openCard(data.card.result, card.index));
@@ -440,7 +418,7 @@ function drawParallelChat(data) {
         steps.set(index, list);
       }
       tools = toolActivity({ activityId:"chat:" + turn.id, steps:[...steps].sort((a,b)=>a[0]-b[0]).map(([index,tools]) => ({
-        index, tools, label:data.provider === "codex" ? (data.watch ? "After Codex turn " : "Codex turn ") + (index+1) : "",
+        index, tools, label:data.provider === "codex" ? (data.projectId ? "After Codex turn " : "Codex turn ") + (index+1) : "",
       })) }, parallelTools);
     }
     const at = turn.endedAt || turn.at;
@@ -515,24 +493,7 @@ parallelLog.addEventListener("click", async event => {
 function agentEventHtml(turn) {
   // Owner 7 Dec: a turn cut off by a board restart is continued by itself when the board is back.
   if (turn.source === "restart") return '<div class="agent-event"><small>Resumed after a board restart</small></div>';
-  if (turn.source === "task") {
-    const lines = turn.text.split(String.fromCharCode(10));
-    const project = lines[1]?.startsWith("Project ID ") ? lines[1].slice(11) : "";
-    const task = lines[2]?.startsWith("Task ID ") ? lines[2].slice(8) : "";
-    if (project && task) {
-      const excerpt = lines.find(line => line.startsWith("Validation output: "))?.slice(19);
-      const label = deliveryData?.projects.find(p => p.id === project)?.title;
-      return '<div class="agent-event"><small>' + esc(label ? label + " · Task failed validation" : "Task failed validation") + '</small>' +
-        '<button type="button" data-watched-project="' + esc(project) + '" data-watched-task="' + esc(task) + '">' +
-        esc(lines[3] || "Open task") + '</button>' + (excerpt ? '<p>' + esc(excerpt.replace(/^(PASS|FAIL):\\s*/i, "")) + '</p>' : "") + '</div>';
-    }
-  }
-  if (turn.source === "decision") {
-    const id = /Read decision ([a-z0-9_-]+) with/i.exec(turn.text)?.[1];
-    const title = P?.decisionInbox?.find(item => item.id === id)?.decision?.title || "Open decision";
-    if (id) return '<div class="agent-event"><small>Decision answered</small><button type="button" data-agent-decision="' + esc(id) + '">' + esc(title) + '</button></div>';
-  }
-  return '<div class="agent-event"><small>' + (turn.source === "document" ? "Document changed" : "Board event") + '</small>' +
+  return '<div class="agent-event"><small>Board event</small>' +
     '<p>' + esc(turn.text.split(String.fromCharCode(10))[0]) + '</p></div>';
 }
 
@@ -552,10 +513,6 @@ async function openChatInspection(title, url, draw) {
   }
 }
 parallelLog.onclick = e => {
-  const task = e.target.closest("[data-watched-task]");
-  if (task) { openWatchedTask(task.dataset.watchedProject, task.dataset.watchedTask); return; }
-  const decision = e.target.closest("[data-agent-decision]");
-  if (decision) { void openDecision(RAY, decision.dataset.agentDecision); return; }
   const button = e.target.closest("button[data-chat-turn]");
   if (!button) return;
   const id = activeChat, turn = button.dataset.chatTurn;
@@ -570,7 +527,7 @@ async function contextChatId() {
   if (activeChat || TASK_BOARD || !selectedProject) return activeChat;
   // A project without its agent chat yet: create it (no message is sent) so its context file exists.
   const project = selectedProject;
-  await whilePreparing(project, () => projectAction(deliveryUrl + "/" + project + "/enable", { attach:true }));
+  await whilePreparing(project, () => projectAction(deliveryUrl + "/" + project + "/enable", {}));
   await loadParallelChats();
   return activeChat || parallelChats.find(chat => chat.projectId === selectedProject)?.id;
 }
@@ -683,7 +640,7 @@ contextButton.onclick = async () => {
 };
 resetProjectChat.onclick = async () => {
   const id = activeChat, state = composerState(id);
-  if (!id || !(activeChatData?.projectId || activeChatData?.watch) || resetProjectChat.disabled) return;
+  if (!id || !activeChatData?.projectId || resetProjectChat.disabled) return;
   if (!TASK_BOARD) agentMenu.hidePopover();
   if (!confirm("Reset this conversation? The project expectations and delivered artifacts stay.")) return;
   state.resetting = true;
@@ -713,70 +670,17 @@ function drawCardChats() {
     return button;
   }));
 }
-function showWatchPage(page) {
-  for (const button of watchSetup.querySelectorAll("button[data-watch-page]")) button.setAttribute("aria-pressed", String(button.dataset.watchPage === page));
-  for (const item of watchSetup.querySelectorAll("[data-watch-section]")) item.hidden = item.dataset.watchSection !== page;
-}
-watchSetup.addEventListener("click", e => {
-  const page = e.target.closest("[data-watch-page]")?.dataset.watchPage;
-  if (page) showWatchPage(page);
-});
-function selectWatchPool(name) {
-  watchPool = name;
-  for (const button of watchSources.querySelectorAll("[data-watch-pool]")) {
-    const key = button.dataset.watchPool;
-    const count = watchSources.querySelectorAll('input[name="' + key + '"]:checked').length;
-    button.textContent = button.dataset.title + (count ? " · " + count : "");
-    button.setAttribute("aria-pressed", String(key === name));
-  }
-  for (const pool of watchSources.querySelectorAll("[data-watch-list]")) pool.hidden = pool.dataset.watchList !== name;
-}
-watchSources.addEventListener("click", e => {
-  const pool = e.target.closest("[data-watch-pool]")?.dataset.watchPool;
-  if (pool) selectWatchPool(pool);
-});
-watchSources.addEventListener("change", () => selectWatchPool(watchPool));
-function showNewChat(card, project = "") {
+function showNewChat(card) {
   cardForNewChat = card;
   newChatForm.reset();
   newChatForm.elements.title.value = card?.title.slice(0, 160) || "";
   const model = newChatForm.elements.model;
   model.replaceChildren(new Option("Workspace default", "default"));
   newChatForm.querySelector("output").textContent = "";
-  watchSetup.hidden = watchRole.hidden = TASK_BOARD;
-  showWatchPage("context");
-  watchSources.replaceChildren();
   newChatDialog.showModal();
-  if (!TASK_BOARD) void loadWatchChoices(project);
   void populateChatModels(model, "default").catch(() => {
     if (newChatDialog.open) newChatForm.querySelector("output").textContent = "Could not load other models.";
   });
-}
-async function loadWatchChoices(project) {
-  const request = ++watchChoiceRequest;
-  const button = newChatForm.elements.create;
-  button.disabled = true;
-  watchSources.textContent = "Loading context…";
-  try {
-    const response = await fetch(chatListUrl + "?choices=1", { cache:"no-store" });
-    if (!response.ok) throw Error("Could not load the workspace context choices.");
-    const { choices } = await response.json();
-    if (request !== watchChoiceRequest) return;
-    const groups = [["projects", "Projects"], ["documents", "Documents"], ["skills", "Skills"]];
-    watchSources.innerHTML = '<nav class="watch-source-tabs" aria-label="Context sources">' + groups.map(([name, title]) =>
-      '<button type="button" data-watch-pool="' + name + '" data-title="' + title + '">' + title + '</button>').join("") + '</nav>' +
-      groups.map(([name, title]) => '<div class="watch-source-labels" data-watch-list="' + name + '" aria-label="' + title + '">' +
-        (choices[name] || []).map(item =>
-          '<label><input type="checkbox" name="' + name + '" value="' + esc(item.id) + '"' +
-          (name === "projects" && item.id === project ? " checked" : "") + '> ' + esc(item.title) + '</label>').join("") +
-        (choices[name]?.length ? "" : '<p class="mute">No ' + title.toLowerCase() + ' available.</p>') + '</div>').join("");
-    selectWatchPool("projects");
-  } catch (error) {
-    if (request === watchChoiceRequest) {
-      watchSources.textContent = "";
-      newChatForm.querySelector("output").textContent = error.message;
-    }
-  } finally { if (request === watchChoiceRequest) button.disabled = false; }
 }
 newChatButton.onclick = () => showNewChat(null);
 newChatForm.querySelector("[data-cancel]").onclick = () => newChatDialog.close();
@@ -791,23 +695,13 @@ newChatForm.onsubmit = async e => {
   formOutput.textContent = "";
   try {
     const body = { title: newChatForm.elements.title.value.trim(), model: newChatForm.elements.model.value, result: cardForNewChat?.result, index: cardForNewChat?.index };
-    if (!TASK_BOARD) {
-      const form = new FormData(newChatForm);
-      body.initial = form.get("initial");
-      body.watch = { role: form.get("role"), system: form.get("system"), board: form.has("board"), react: form.has("react"),
-        projects: form.getAll("projects"), documents: form.getAll("documents"), skills: form.getAll("skills") };
-    }
     const response = await withPageToken(chatListUrl, JSON.stringify(body), AbortSignal.timeout(45000));
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Could not start the chat.");
     newChatDialog.close();
     if (cardForNewChat) closePanel();
     if (TASK_BOARD) chatPicker.add(new Option(data.title, data.id));
-    else {
-      parallelChats = [...parallelChats, { id:data.id, title:data.title, createdAt:data.createdAt, busy:!!body.initial, watching:true,
-        watchedProjects:body.watch.react ? body.watch.projects : [] }];
-      setMobilePane("agents");
-    }
+    else setMobilePane("agents");
     selectWorkspaceChat(data.id);
     chatText.focus();
     void loadParallelChats();
@@ -839,24 +733,6 @@ async function sendFirstProjectMessage(project, text, state) {
   await loadParallelChats();
   void loadDeliveryBoard();
 }
-function projectAgentAction(e) {
-  const enable = e.target.closest("[data-enable-project-agent]");
-  if (enable) {
-    const project = deliveryData?.projects.find(item => item.id === activeChatData?.projectId);
-    void attachBoardAgent(project, enable).then(() => loadParallelChat());
-    return;
-  }
-  const pause = e.target.closest("[data-watch-pause]");
-  if (pause && activeChatData?.watch) {
-    const id = activeChat;
-    pause.disabled = true;
-    void projectAction(thisChatUrl(id) + "/pause", { paused: !activeChatData.paused })
-      .then(() => { void loadDeliveryBoard(); return loadParallelChat(); })
-      .catch(error => { pause.disabled = false; pause.textContent = error.message; });
-    return;
-  }
-}
-parallelMeta.onclick = agentMenuActions.onclick = projectAgentAction;
 async function restoreWorkspaceChat() {
   await loadParallelChats();
   if (!TASK_BOARD) return;

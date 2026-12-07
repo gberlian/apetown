@@ -6,15 +6,15 @@ import path from "node:path";
 import { readFileSync } from "node:fs";
 import { extract, runAgent, type CanonicalToolCall } from "jsx-ai";
 import { readConfig } from "./provider.ts";
-import { checkoutPath, checkpointChatContext, getProjectChat, mergeChatProjects, prepareProjectCheckout, projectChatActiveProject, projectChatWatch, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
-import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, WATCH_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
+import { checkoutPath, checkpointChatContext, getProjectChat, mergeChatProjects, prepareProjectCheckout, runProjectChatTurn, type ChatEvent, type ChatTrace, type ProjectChat } from "./project-chats.ts";
+import { CHAT_BOARD_TOOLS, CHAT_TOOLS, DELIVERY_TOOLS, projectChatOptions, projectChatPrompt, projectChatRequest } from "./project-chat-prompt.ts";
 import { Confined, executeTool } from "./tool-execution.ts";
 import { capturePayload, modelUsage, type RuntimeCapture } from "./turn-trace.ts";
 import { deliveryProjectFolder, publishArtifact } from "../delivery-projects.ts";
 import { ensurePort } from "../project-port.ts";
 import { waitUp } from "./service-tools.ts";
 import { atomicWrite } from "./tasks.ts";
-import { readWatchedDocument } from "../agent-watch.ts";
+import { readWorkspaceDocument } from "../project-agent-context.ts";
 import { deliverySkills, projectSkillsOn, readDeliverySkill, readInstalledSkill } from "./skills.ts";
 import { applyBoardVerdict, boardTask, findBoardTask, runBoardValidation, saveBoardTask, withTaskCheck } from "../board-tasks.ts";
 import { askDecision, decisionAnswerRead } from "./board-tools.ts";
@@ -31,7 +31,7 @@ const RUNTIME_TOOLS: Record<string, string> = {
 // Calls sent in one step that may run side by side. Owner 7 Dec: bash (run) is the agent's main tool, so its commands from
 // one step run in parallel too (the prompt asks for independent calls only); board writes, checkpoint and task_check
 // still wait for everything before them.
-const READ_TOOLS = new Set(["run", "read_file", "list_dir", "web_fetch", "view_image", "skill_read", "task_info", "watched_document", "decision_answer_read", "board_status"]);
+const READ_TOOLS = new Set(["run", "read_file", "list_dir", "web_fetch", "view_image", "skill_read", "task_info", "document_read", "decision_answer_read", "board_status"]);
 
 export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number) => Promise<T>) {
   let write: Promise<unknown> = Promise.resolve();
@@ -49,38 +49,25 @@ export function scheduleTools<T>(execute: (call: CanonicalToolCall, step: number
   };
 }
 
-export function projectChatTools(root: string, ray: string, checkout: string, signal?: AbortSignal, projectId?: string, chat?: ProjectChat, activeProject?: string) {
-  let workingDirectory = checkout;
-  let files = new Confined(root, ray, undefined, [workingDirectory]);
-  async function switchProject(project: string) {
-    if (activeProject !== project) {
-      workingDirectory = await prepareProjectCheckout(root, ray, chat!, project);
-      files = new Confined(root, ray, undefined, [workingDirectory]);
-      activeProject = project;
-    }
-    return workingDirectory;
-  }
+export function projectChatTools(root: string, ray: string, checkout: string, signal?: AbortSignal, chat?: ProjectChat) {
+  // One agent per project (owner 7 Dec): a project's agent works only on its own project, in its own checkout.
+  const projectId = chat?.projectId;
+  const files = new Confined(root, ray, undefined, [checkout]);
   const board = new Confined(root, ray, undefined, [path.join(root, ray)]);
+  const otherProject = (named: unknown) => {
+    const project = named == null ? "" : String(named).trim();
+    return !!project && project !== projectId;
+  };
   return async (call: CanonicalToolCall, onOutput?: (chunk: string) => void) => {
-    const watch = chat && projectChatWatch(chat);
-    const allowed = watch ? WATCH_TOOLS : projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
+    const allowed = projectId ? DELIVERY_TOOLS : CHAT_TOOLS;
     if (!allowed.has(call.name)) return { content: "Tool unavailable in this chat.", isError: true };
-    if (call.name === "ask_decision" || call.name === "decision_answer_read") {
-      const active = projectId || activeProject;
-      if (!active) return { content: "Select a project checkout first.", isError: true };
-      const workspace = path.join(root, ray);
-      if (call.name === "ask_decision") return { content: askDecision(workspace, call.args as Parameters<typeof askDecision>[1], active) };
-      const id = String(call.args.id ?? "");
-      if (readDecision(workspace, id).project !== active) return { content: "This decision is outside the active project.", isError: true };
-      return { content: decisionAnswerRead(workspace, id) };
-    }
     if (call.name === "board_card" || call.name === "board_requirement_add" || call.name === "check_save") {
       // Owner 7 Dec: the owner asks in chat to delete, archive, restore or regenerate a card, add a requirement or write
-      // a check; the same functions as the board's buttons. A watcher only for its own projects.
+      // a check; the same functions as the board's buttons. A project's agent only on its own project.
       const named = call.args.project == null ? "" : String(call.args.project).trim();
-      const project = named || projectId || activeProject;
+      const project = named || projectId;
       if (!project) return { content: "Name the project (its ID or result number).", isError: true };
-      if (watch && project !== projectId && !watch.projects.includes(project)) return { content: "Choose a project this agent watches.", isError: true };
+      if (projectId && project !== projectId) return { content: "This agent works only on its own project.", isError: true };
       const script = typeof call.args.script === "string" ? call.args.script : "", explanation = typeof call.args.explanation === "string" ? call.args.explanation : "";
       try {
         if (call.name === "board_card") return { content: await boardCardAction(root, ray, project, String(call.args.card ?? ""), String(call.args.action ?? "") as CardAction) };
@@ -94,72 +81,59 @@ export function projectChatTools(root: string, ray: string, checkout: string, si
         return { content: head + ".\nRan it: " + state + (run?.ms == null ? "" : " in " + Math.round(run.ms / 1000) + " s") + "; " + (task.runs?.length ?? 0) + " runs in the card's history.\n" + (run?.output ?? task.error ?? ""), isError: !!task.error };
       } catch (error) { return { content: (error as Error).message, isError: true }; }
     }
+    if (!projectId || !chat) return executeTool(CHAT_BOARD_TOOLS.has(call.name) ? board : files, call, signal, onOutput);
+    if (call.name === "ask_decision" || call.name === "decision_answer_read") {
+      const workspace = path.join(root, ray);
+      if (call.name === "ask_decision") return { content: askDecision(workspace, call.args as Parameters<typeof askDecision>[1], projectId) };
+      const id = String(call.args.id ?? "");
+      if (readDecision(workspace, id).project !== projectId) return { content: "This decision is outside your project.", isError: true };
+      return { content: decisionAnswerRead(workspace, id) };
+    }
     if (call.name === "merge") {
       // Owner 7 Dec: the agent merges its own branch whenever it wants; the board also merges at the end of every turn.
-      const project = typeof call.args.project === "string" && call.args.project.trim() ? call.args.project.trim() : activeProject || projectId;
-      if (!chat || !project) return { content: "Select a project checkout first.", isError: true };
-      if (watch && project !== projectId && !watch.projects.includes(project)) return { content: "Choose a project this agent watches.", isError: true };
       const message = typeof call.args.message === "string" && call.args.message.trim() ? call.args.message : String(call.args.description ?? "Agent changes");
-      const [result] = await mergeChatProjects(root, ray, chat.id, message, project);
+      const [result] = await mergeChatProjects(root, ray, chat.id, message);
       if (!result) return { content: "This project has no separate checkout to merge; your edits are already in its folder." };
       return { content: result.line || "Nothing to merge: " + (result.main ?? "main") + " already has your work.", isError: result.status !== "merged" && result.status !== "nothing" };
     }
-    if (watch) {
-      const selected = typeof call.args.project === "string" && watch.projects.includes(call.args.project) ? call.args.project : "";
-      if (["project_checkout", "task_info", "task_check", "publish_artifact", "serve_preview"].includes(call.name) && !selected) {
-        return { content: "Choose a project this agent watches.", isError: true };
-      }
-      if (call.name === "project_checkout") return { content: await switchProject(selected) };
-      if (call.name === "board_status") {
-        const project = typeof call.args.project === "string" && call.args.project ? call.args.project : projectId || activeProject;
-        if (!project || !watch.projects.includes(project) && project !== projectId) return { content: "Choose a project this agent watches.", isError: true };
-        return { content: boardStatus(root, ray, project) };
-      }
-      if (call.name === "watched_document") {
-        const doc = String(call.args.path ?? "");
-        if (!watch.documents.includes(doc)) return { content: "This document is outside your selected context.", isError: true };
-        return { content: readWatchedDocument(root, ray, doc, Math.max(0, Number(call.args.offset) || 0)) };
-      }
-      if (call.name === "skill_read") {
-        const skill = String(call.args.name ?? "");
-        const project = projectId || activeProject;
-        if (project && watch.projects.includes(project) && deliverySkills(root, ray, project).some(item => item.name === skill)) {
-          return { content: readDeliverySkill(root, ray, project, skill) };
-        }
-        // Only skills switched on for the agent's project (Skills tab, owner 6 Dec); a watcher of several projects sees
-        // the skills switched on for any of them.
-        const projects = project ? [project] : watch.projects;
-        if (!projects.some(item => projectSkillsOn(root, ray, item, watch.skills).includes(skill))) {
-          return { content: "Skill " + skill + " is switched off for this project (Skills tab).", isError: true };
-        }
-        return { content: readInstalledSkill(skill, call.args.file ? String(call.args.file) : undefined) };
-      }
-      if (call.name === "task_info" || call.name === "task_check") {
-        const taskId = String(call.args.task ?? "");
-        if (call.name === "task_info") return { content: JSON.stringify(boardTask(root, ray, selected, taskId)) };
-        return withTaskCheck(root, ray, selected, taskId, async task => {
-          if (!task.script || !task.verdict) return { content: "The board is still preparing this validator.", isError: true };
-          const cwd = await switchProject(selected);
-          // Owner 7 Dec: task_check only runs the check and records it; the work reaches main through merge.
-          const verdict = await runBoardValidation(task.script, cwd, chat!.id);
-          saveBoardTask(root, ray, applyBoardVerdict(task, verdict));
-          return { content: JSON.stringify(verdict), isError: verdict.exit !== 0 };
-        });
-      }
+    if (call.name === "board_status") {
+      if (otherProject(call.args.project)) return { content: "This agent works only on its own project.", isError: true };
+      return { content: boardStatus(root, ray, projectId) };
     }
-    const target = projectId || (watch ? String(call.args.project ?? "") : "");
-    if (target && (call.name === "publish_artifact" || call.name === "serve_preview")) {
+    if (call.name === "document_read") {
+      return { content: readWorkspaceDocument(root, ray, String(call.args.path ?? ""), Math.max(0, Number(call.args.offset) || 0)) };
+    }
+    if (call.name === "skill_read") {
+      const skill = String(call.args.name ?? "");
+      if (deliverySkills(root, ray, projectId).some(item => item.name === skill)) return { content: readDeliverySkill(root, ray, projectId, skill) };
+      // Only skills switched on for the agent's project (Skills tab, owner 6 Dec).
+      if (!projectSkillsOn(root, ray, projectId).includes(skill)) {
+        return { content: "Skill " + skill + " is switched off for this project (Skills tab).", isError: true };
+      }
+      return { content: readInstalledSkill(skill, call.args.file ? String(call.args.file) : undefined) };
+    }
+    if (call.name === "task_info" || call.name === "task_check") {
+      const taskId = String(call.args.task ?? "");
+      if (call.name === "task_info") return { content: JSON.stringify(boardTask(root, ray, projectId, taskId)) };
+      return withTaskCheck(root, ray, projectId, taskId, async task => {
+        if (!task.script || !task.verdict) return { content: "The board is still preparing this validator.", isError: true };
+        // Owner 7 Dec: task_check only runs the check and records it; the work reaches main through merge.
+        const verdict = await runBoardValidation(task.script, checkout, chat.id);
+        saveBoardTask(root, ray, applyBoardVerdict(task, verdict));
+        return { content: JSON.stringify(verdict), isError: verdict.exit !== 0 };
+      });
+    }
+    if (call.name === "publish_artifact" || call.name === "serve_preview") {
       try {
-        const cwd = watch ? await switchProject(target) : workingDirectory;
         if (call.name === "publish_artifact") {
-          const artifact = publishArtifact(root, ray, target, cwd, call.args);
+          const artifact = publishArtifact(root, ray, projectId, checkout, call.args);
           return { content: `Delivered "${artifact.title}" for expectation ${artifact.expectation}.` };
         }
         const command = call.args.command;
         if (typeof command !== "string" || !command.trim()) return { content: "Provide a start command.", isError: true };
-        const dir = deliveryProjectFolder(root, ray, target);
-        const port = ensurePort(dir), name = "preview-" + target;
-        atomicWrite(path.join(dir, "preview.json"), JSON.stringify({ name, command, cwd, env: { PORT: String(port) } }));
+        const dir = deliveryProjectFolder(root, ray, projectId);
+        const port = ensurePort(dir), name = "preview-" + projectId;
+        atomicWrite(path.join(dir, "preview.json"), JSON.stringify({ name, command, cwd: checkout, env: { PORT: String(port) } }));
         return { content: await waitUp(path.join(root, ray), name) };
       } catch (error) {
         return { content: (error as Error).message, isError: true };
@@ -198,22 +172,22 @@ export const foldNote = (tokens: number) =>
 
 if (import.meta.main) {
   const [root, ray, id, turnId] = process.argv.slice(2) as [string, string, string, string];
-  await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, project, record, recordTrace, live, stop }) => {
+  await runProjectChatTurn(root, ray, id, turnId, async ({ context: opening, message, heading, history, model, record, recordTrace, live, stop }) => {
     const saved = readConfig(root, ray);
     if (!saved) throw Error("Connect an AI account for this workspace first.");
     // The chat's model may be of the other connected provider (owner 7 Dec): its turn uses that provider.
     const cfg = configForModel(saved, model || saved.model);
     const chat = getProjectChat(root, ray, id);
-    const watch = projectChatWatch(chat);
-    const selected = projectChatActiveProject(chat, project);
-    const checkout = selected ? await prepareProjectCheckout(root, ray, chat, selected) : checkoutPath(root, ray, id);
+    // A project's agent (one per project) runs its tools after each model response, in the board's own scheduler.
+    const projectAgent = !!chat.projectId;
+    const checkout = projectAgent ? await prepareProjectCheckout(root, ray, chat) : checkoutPath(root, ray, id);
     if (stop.aborted) throw stop.reason;
-    const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, selected);
+    const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root);
     const options = projectChatOptions(cfg, checkout);
     // 6 Dec: a 429 with a long retry-after held a turn 20 min at 0 tokens. Claude calls go streamed with a first-byte
     // limit and one retry; jsx-ai's own retries are off so the guard is the only policy.
     if (cfg.provider === "claude") { globalThis.fetch = guardedModelFetch(globalThis.fetch); (options as any).retries = 0; }
-    const insideCodexTurn = cfg.provider === "codex" && !watch;
+    const insideCodexTurn = cfg.provider === "codex" && !projectAgent;
     const trace: ChatTrace = { model: options.model || cfg.model, provider: cfg.provider, auth: cfg.auth, steps: [],
       toolExecution:insideCodexTurn ? "inside-codex-turn" : "after-runtime-response" };
     const started = Date.now();
@@ -223,7 +197,7 @@ if (import.meta.main) {
     // Steps per turn are the workspace's own setting (Settings > Board, default 100; owner 6 Dec).
     const settings = readWorkspaceSettings(path.join(root, ray)), maxSteps = settings.maxSteps;
     const foldAt = midTurnFoldTokens(settings, cfg.provider, options.model || cfg.model);
-    const execute = projectChatTools(root, ray, checkout, signal, chat.projectId, chat, selected);
+    const execute = projectChatTools(root, ray, checkout, signal, chat);
     // The opening message (context file + new message) stays fixed for the whole turn, so the provider can cache the
     // request prefix (owner 6 Dec): a checkpoint rewrites the file now and takes effect from the next turn. One
     // exception: when the next request would come near the model's context window, the board folds mid-turn as a last
@@ -319,7 +293,7 @@ if (import.meta.main) {
           // Keep the meter in the canonical tool result so an ordinary Codex step can continue its thread.
           const includeMeter = !meteredSteps.has(context.step);
           if (includeMeter) meteredSteps.add(context.step);
-          const result = await (watch ? runScheduled(call, context.step) : executeWithContext(call));
+          const result = await (projectAgent ? runScheduled(call, context.step) : executeWithContext(call));
           const output = cfg.provider === "codex" ? result : { content:result.content, isError:result.isError };
           if (includeMeter) {
             const usage = modelUsage({ model:trace.model, provider:trace.provider, usage:context.usage });
@@ -331,14 +305,14 @@ if (import.meta.main) {
         },
         onEvent: event => {
           const { step } = event.context;
-          if (event.type === "tool_start" && !watch) {
+          if (event.type === "tool_start" && !projectAgent) {
             const args = JSON.stringify(event.call.args ?? {});
             const description = event.call.args?.description;
             toolStarts.set(event.call.id, performance.now());
             record({ kind: "start", id: event.call.id, step, at: new Date().toISOString(), name: event.call.name,
               title: typeof description === "string" ? description.slice(0, 120) : undefined,
               input: args.length > 8000 ? args.slice(0, 8000) + "…" : event.call.args });
-          } else if (event.type === "tool_end" && !watch) {
+          } else if (event.type === "tool_end" && !projectAgent) {
             const { content, isError } = event.result;
             const start = toolStarts.get(event.call.id);
             toolStarts.delete(event.call.id);

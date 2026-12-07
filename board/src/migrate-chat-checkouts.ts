@@ -4,7 +4,7 @@
  *   bun src/migrate-chat-checkouts.ts <rays root> <workspace> [--apply] */
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { CHAT_ID, checkoutOfRepository, getProjectChat, prepareProjectCheckout, projectAgentCheckout, projectAgentRepository, projectChatActiveProject, samePath } from "./harness/project-chats.ts";
+import { CHAT_ID, checkoutOfRepository, checkoutPath, getProjectChat, prepareProjectCheckout, projectAgentRepository, samePath } from "./harness/project-chats.ts";
 
 export async function migrateChatCheckouts(root: string, ray: string, apply: boolean) {
   const chats = path.join(root, ray, ".board", "harness", "chats");
@@ -15,10 +15,10 @@ export async function migrateChatCheckouts(root: string, ray: string, apply: boo
   for (const id of ids) {
     let chat;
     try { chat = getProjectChat(root, ray, id); } catch { continue; }
-    const project = projectChatActiveProject(chat);
+    const project = chat.projectId;
     if (!project) continue;
     const repository = projectAgentRepository(root, ray, project);
-    const checkout = projectAgentCheckout(root, ray, chat, project);
+    const checkout = checkoutPath(root, ray, chat.id);
     if (!repository || !existsSync(checkout) || samePath(repository, checkout) || checkoutOfRepository(checkout, repository)) continue;
     if (apply) {
       mkdirSync(path.join(backup, id), { recursive: true });
@@ -26,7 +26,7 @@ export async function migrateChatCheckouts(root: string, ray: string, apply: boo
         const from = path.join(chats, id, file);
         if (existsSync(from)) copyFileSync(from, path.join(backup, id, file));
       }
-      await prepareProjectCheckout(root, ray, chat, project);
+      await prepareProjectCheckout(root, ray, chat);
     }
     out.push({ chat: id, project, repository, checkout, moved: apply && checkoutOfRepository(checkout, repository) });
   }

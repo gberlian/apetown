@@ -106,27 +106,26 @@ export function readDeliverySkill(root: string, ray: string, project: string, na
 /* Project skills (owner 6 Dec): a project's Skills tab lists every skill installed on this machine, switched off unless
  * switched on for that project. Adding a skill installs it in the machine's skills folder and switches it on only for
  * the project it was added in. Archive moves a skill's folder into `_archive` beside it (hidden everywhere, files kept);
- * Delete removes the folder. The switches live in `<workspace>/.board/project-skills.json` as {project: {name: on}}.
- * A project without switches yet starts from the skills its agent was given before (the seed, its chat's watch). */
+ * Delete removes the folder. The switches live in `<workspace>/.board/project-skills.json` as {project: {name: on}}. */
 const switchesFile = (root: string, ray: string) => path.join(root, ray, ".board", "project-skills.json");
 const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function readSwitches(root: string, ray: string): Record<string, Record<string, boolean>> {
   try { const v = JSON.parse(readFileSync(switchesFile(root, ray), "utf8")); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
   catch { return {}; }
 }
-export function projectSkillSwitches(root: string, ray: string, project: string, seed: readonly string[] = []): Record<string, boolean> {
+export function projectSkillSwitches(root: string, ray: string, project: string): Record<string, boolean> {
   const own = readSwitches(root, ray)[project];
-  return own && typeof own === "object" ? { ...own } : Object.fromEntries(seed.map(name => [name, true]));
+  return own && typeof own === "object" ? { ...own } : {};
 }
 /** Installed skills switched on for one project (local project skills are always on). */
-export function projectSkillsOn(root: string, ray: string, project: string, seed: readonly string[] = [], dir = skillsRoot()): string[] {
-  const on = projectSkillSwitches(root, ray, project, seed);
+export function projectSkillsOn(root: string, ray: string, project: string, dir = skillsRoot()): string[] {
+  const on = projectSkillSwitches(root, ray, project);
   return allSkills(dir).filter(skill => on[skill.name]).map(skill => skill.name);
 }
-export function setProjectSkill(root: string, ray: string, project: string, name: string, on: boolean, seed: readonly string[] = []) {
+export function setProjectSkill(root: string, ray: string, project: string, name: string, on: boolean) {
   if (!SKILL_NAME.test(name)) throw new DeliveryError("Choose a skill from the list.");
   const all = readSwitches(root, ray);
-  all[project] = { ...projectSkillSwitches(root, ray, project, seed), [name]: on };
+  all[project] = { ...projectSkillSwitches(root, ray, project), [name]: on };
   mkdirSync(path.dirname(switchesFile(root, ray)), { recursive: true });
   const temp = switchesFile(root, ray) + "." + process.pid + ".tmp";
   writeFileSync(temp, JSON.stringify(all, null, 2) + "\n");
@@ -134,8 +133,8 @@ export function setProjectSkill(root: string, ray: string, project: string, name
 }
 export type ProjectSkillRow = { name: string; description: string; on: boolean; local?: boolean };
 /** Every installed skill, alphabetical, with this project's switch; then the project's own local skills (always on). */
-export function projectSkillRows(root: string, ray: string, project: string, seed: readonly string[] = [], dir = skillsRoot()): ProjectSkillRow[] {
-  const on = projectSkillSwitches(root, ray, project, seed);
+export function projectSkillRows(root: string, ray: string, project: string, dir = skillsRoot()): ProjectSkillRow[] {
+  const on = projectSkillSwitches(root, ray, project);
   const local = deliverySkills(root, ray, project);
   const installed = allSkills(dir).filter(skill => !local.some(item => item.name === skill.name));
   return [
@@ -158,7 +157,7 @@ export function readInstalledSkill(name: string, file?: string, dir = skillsRoot
   return `${text.length > 60_000 ? text.slice(0, 60_000) + "\n…(cut)" : text}\n\n---\nSkill folder: ${skill.dir.split(path.sep).join("/")}\nOther files (open one with skill_read and file): ${others.length ? others.join(", ") : "none"}`;
 }
 /** Add skill: installed for the whole machine, switched on only for this project. */
-export function installProjectSkill(root: string, ray: string, project: string, input: Record<string, unknown>, seed: readonly string[] = [], dir = skillsRoot()) {
+export function installProjectSkill(root: string, ray: string, project: string, input: Record<string, unknown>, dir = skillsRoot()) {
   const name = typeof input.name === "string" ? input.name.trim() : "";
   const description = typeof input.description === "string" ? input.description.trim() : "";
   const text = typeof input.text === "string" ? input.text.trim() : "";
@@ -172,7 +171,7 @@ export function installProjectSkill(root: string, ray: string, project: string, 
   mkdirSync(path.join(dir, name), { recursive: true });
   writeFileSync(path.join(dir, name, "SKILL.md"), "---\nname: " + name + "\ndescription: " + description + "\n---\n\n" + text + "\n", { flag: "wx" });
   clearSkillCache();
-  setProjectSkill(root, ray, project, name, true, seed);
+  setProjectSkill(root, ray, project, name, true);
   return { name, description, on: true };
 }
 function skillFolder(root: string, ray: string, project: string, name: string, dir: string) {

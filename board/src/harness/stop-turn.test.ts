@@ -20,12 +20,11 @@ function workspace() {
   return { root, dir, turns: (id: string) => path.join(dir, ".board", "harness", "chats", id, "turns") };
 }
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
-const watch = { role: "", system: "", projects: [], documents: [], skills: [], board: false, react: false };
 
 test("Stop aborts a running turn, records it as stopped by the owner with what ran, and frees the chat", async () => {
   const { root, turns } = workspace();
   try {
-    const chat = await createProjectChat(root, "museum", { title: "Sign", watch });
+    const chat = await createProjectChat(root, "museum", { title: "Sign" });
     const turnId = crypto.randomUUID();
     writeFileSync(path.join(turns(chat.id), turnId + ".json"), JSON.stringify({ id: turnId, at: new Date().toISOString(), text: "Paint the sign\nin red", pid: process.pid }));
     let aborted = false;
@@ -69,7 +68,7 @@ test("a stopped turn still merges what it committed into the project's main bran
     const made = await createProjectChat(root, "museum", { title: "Site" });
     const chat = { ...made, projectId: "5" };
     writeFileSync(path.join(turns(made.id), "..", "chat.json"), JSON.stringify(chat));
-    const checkout = await prepareProjectCheckout(root, "museum", chat, "5");
+    const checkout = await prepareProjectCheckout(root, "museum", chat);
     const turnId = crypto.randomUUID();
     writeFileSync(path.join(turns(made.id), turnId + ".json"), JSON.stringify({ id: turnId, at: new Date().toISOString(), text: "Rework the page", pid: process.pid }));
     const running = runProjectChatTurn(root, "museum", made.id, turnId, async ({ record, stop }) => {
@@ -103,7 +102,7 @@ require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(c.pid)); set
     for (let i = 0; i < 100 && !existsSync(pidFile); i++) await Bun.sleep(50);
     const grandchild = Number(readFileSync(pidFile, "utf8"));
     expect(alive(grandchild)).toBe(true);
-    const chat = await createProjectChat(root, "museum", { title: "Stuck", watch });
+    const chat = await createProjectChat(root, "museum", { title: "Stuck" });
     const turnId = crypto.randomUUID();
     writeFileSync(path.join(turns(chat.id), turnId + ".json"), JSON.stringify({ id: turnId, at: new Date().toISOString(), text: "Loop forever", pid: stuck.pid }));
     writeFileSync(path.join(turns(chat.id), turnId + ".jsonl"), JSON.stringify({ kind: "start", id: "a", name: "run", title: "Watch the logs", input: {} }) + "\n");

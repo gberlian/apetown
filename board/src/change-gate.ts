@@ -1,4 +1,4 @@
-// 6 Dec: the inbox validator and the agent watches re-read every project's tasks, chats and decisions every 1.5 s.
+// 6 Dec: the inbox validator re-reads every project's tasks, chats and decisions every 1.5 s.
 // Their files are replaced by rename (atomicWrite, linkSync), and a rename changes the folder's modified time, so a
 // fingerprint of a few folder times tells when a project needs a fresh read. A full read still runs every
 // RESCAN_MS, for anything written in place.

@@ -199,7 +199,7 @@ export async function runBoardValidation(script: string, cwd: string, agent?: st
 }
 
 export function applyBoardVerdict(task: BoardTask, verdict: TaskVerdict): BoardTask {
-  // An unfinished checkout belonging to another watcher cannot revoke a verified commit.
+  // A failing run from another checkout (another agent, or the board's own run) cannot revoke a verified commit.
   if (task.verdict?.exit === 0 && verdict.agent !== task.verdict.agent && verdict.exit !== 0) return task;
   const runs = withRun(task, verdict);
   if (![0, 1].includes(verdict.exit)) {

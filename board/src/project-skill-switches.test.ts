@@ -20,14 +20,12 @@ function machine() {
 test("every installed skill is listed, off by default; switches are per project", () => {
   const { root, dir } = machine();
   try {
-    assert.deepEqual(projectSkillRows(root, "ws", "p1", [], dir).map(s => [s.name, s.on]), [["alpha", false], ["beta", false]]);
+    assert.deepEqual(projectSkillRows(root, "ws", "p1", dir).map(s => [s.name, s.on]), [["alpha", false], ["beta", false]]);
     setProjectSkill(root, "ws", "p1", "beta", true);
-    assert.deepEqual(projectSkillsOn(root, "ws", "p1", [], dir), ["beta"]);
-    assert.deepEqual(projectSkillsOn(root, "ws", "p2", [], dir), []);
-    // A project without switches yet starts from what its agent had before.
-    assert.deepEqual(projectSkillsOn(root, "ws", "p3", ["alpha"], dir), ["alpha"]);
-    setProjectSkill(root, "ws", "p3", "alpha", false, ["alpha"]);
-    assert.deepEqual(projectSkillsOn(root, "ws", "p3", ["alpha"], dir), []);
+    assert.deepEqual(projectSkillsOn(root, "ws", "p1", dir), ["beta"]);
+    assert.deepEqual(projectSkillsOn(root, "ws", "p2", dir), []);
+    // A project without switches yet has every skill off.
+    assert.deepEqual(projectSkillsOn(root, "ws", "p3", dir), []);
     assert.match(readInstalledSkill("beta", undefined, dir), /beta body/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -35,11 +33,11 @@ test("every installed skill is listed, off by default; switches are per project"
 test("Add installs in the machine's folder and switches on only for the adding project", () => {
   const { root, dir } = machine();
   try {
-    installProjectSkill(root, "ws", "p1", { name: "gamma", description: "Use gamma", text: "Do gamma." }, [], dir);
+    installProjectSkill(root, "ws", "p1", { name: "gamma", description: "Use gamma", text: "Do gamma." }, dir);
     assert.ok(existsSync(path.join(dir, "gamma", "SKILL.md")));
-    assert.deepEqual(projectSkillsOn(root, "ws", "p1", [], dir), ["gamma"]);
-    assert.equal(projectSkillRows(root, "ws", "p2", [], dir).find(s => s.name === "gamma")?.on, false);
-    assert.throws(() => installProjectSkill(root, "ws", "p2", { name: "gamma", description: "x", text: "y" }, [], dir), /already installed/);
+    assert.deepEqual(projectSkillsOn(root, "ws", "p1", dir), ["gamma"]);
+    assert.equal(projectSkillRows(root, "ws", "p2", dir).find(s => s.name === "gamma")?.on, false);
+    assert.throws(() => installProjectSkill(root, "ws", "p2", { name: "gamma", description: "x", text: "y" }, dir), /already installed/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -50,10 +48,10 @@ test("Archive hides a skill everywhere and keeps its files; Delete removes it", 
     archiveSkill(root, "ws", "p1", "alpha", dir);
     assert.ok(existsSync(path.join(dir, "_archive", "alpha", "SKILL.md")));
     assert.deepEqual(allSkills(dir).map(s => s.name), ["beta"]);
-    assert.deepEqual(projectSkillsOn(root, "ws", "p1", [], dir), []);
+    assert.deepEqual(projectSkillsOn(root, "ws", "p1", dir), []);
     deleteSkill(root, "ws", "p1", "beta", dir);
     assert.equal(existsSync(path.join(dir, "beta")), false);
-    assert.deepEqual(projectSkillRows(root, "ws", "p1", [], dir), []);
+    assert.deepEqual(projectSkillRows(root, "ws", "p1", dir), []);
     assert.throws(() => deleteSkill(root, "ws", "p1", "beta", dir), /not found/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

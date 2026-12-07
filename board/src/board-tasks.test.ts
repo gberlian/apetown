@@ -1,57 +1,44 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { addBoardTask, applyBoardVerdict, boardTask, taskColumn } from "./board-tasks.ts";
 import { prepareBoardTask } from "./board-validator.ts";
-import { collectAgentEvents, validateAgentWatch } from "./agent-watch.ts";
 import { createDeliveryProject, projectRepository } from "./delivery-projects.ts";
-import { createProjectChat, getProjectChat, prepareProjectCheckout } from "./harness/project-chats.ts";
+import { getProjectChat, prepareProjectCheckout } from "./harness/project-chats.ts";
 import { createNewProject } from "./new-project.ts";
 import { projectChatTools, scheduleTools } from "./harness/project-chat-agent.tsx";
 import { handleDeliveryProjects } from "./delivery-project-routes.ts";
 import { DecisionService } from "./decisions.ts";
 
-test("a failing validator records its requirement and is no watch event; a document change goes only to its watcher", async () => {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-watches-")));
+test("a failing validator records its requirement; a verified commit is not revoked by another checkout's failing run", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-verdicts-")));
   try {
-    const ray = "watch-test";
+    const ray = "verdict-test";
     await createNewProject(root, { name: ray, mission: "Build a verified file", provider: "codex" }, {
       testConnection: async () => ({ ok: true, model: "test", detail: "" }),
     });
-    const doc = path.join(root, ray, "docs", "brief.md");
-    writeFileSync(doc, "# Brief\n");
     const project = createDeliveryProject(root, ray, { id: randomUUID(), title: "Brief" });
-    const watch = validateAgentWatch(root, ray, { projects: [project.id], documents: [], skills: [], react: true, board: true });
-    const dev = await createProjectChat(root, ray, { title: "Developer", watch });
-    const review = await createProjectChat(root, ray, { title: "Reviewer", watch: { ...watch, documents: ["docs/brief.md"] } });
-    collectAgentEvents(root, ray, dev);
-    collectAgentEvents(root, ray, review);
+    const dev = { id: randomUUID() }, review = { id: randomUUID() };
     const task = addBoardTask(root, ray, project.id, { id: randomUUID(), text: "Create report.txt" });
     expect(taskColumn(task)).toBe("Inbox");
     const failing = await prepareBoardTask(root, ray, project.id, task.id, async () => ({
       reason: "Checks whether the requested report exists", script: 'if (await Bun.file("report.txt").exists()) { console.log("PASS: report exists"); } else { console.log("FAIL: report missing"); process.exit(1); }',
     }));
     expect(taskColumn(failing)).toBe("Failing");
-    // A failing check is no watch event: the board runs the checks after each turn and starts the next one itself.
-    expect(collectAgentEvents(root, ray, dev).pending).toHaveLength(0);
-    expect(collectAgentEvents(root, ray, review).pending).toHaveLength(0);
     expect(failing.requirementCommit).toMatch(/^[0-9a-f]{40}$/);
     expect(execFileSync("git", ["show", failing.requirementCommit + ":.apetown/requirements/" + task.id + ".md"], {
       cwd:projectRepository(root, ray, project.id), encoding:"utf8",
     })).toContain(task.text);
-    writeFileSync(doc, "# Brief with an update\n");
-    expect(collectAgentEvents(root, ray, dev).pending).toHaveLength(0);
-    expect(collectAgentEvents(root, ray, review).pending.map(item => item.source)).toEqual(["document"]);
     const pass = applyBoardVerdict(failing, { exit: 0, output: "PASS: report exists", at: new Date().toISOString(), agent: dev.id });
     expect(taskColumn(pass)).toBe("Passing");
     expect(applyBoardVerdict(pass, { exit: 1, output: "FAIL: report missing", at: pass.verdict!.at, agent: review.id })).toEqual(pass);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test("a revised Inbox task validates and delivers from its own repository", async () => {
+test("a project's agent checks, merges and reads documents only for its own project, and nothing starts a turn by itself", async () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-project-repos-")));
   try {
     const ray = "isolated";
@@ -67,11 +54,11 @@ test("a revised Inbox task validates and delivers from its own repository", asyn
     expect(created.status).toBe(201);
     const project = await created.json();
     const agent = getProjectChat(root, ray, project.id);
-    expect(agent.watch?.projects).toEqual([project.id]);
+    // One agent per project (owner 7 Dec): the chat is the project's own and carries no other projects or documents.
+    expect(agent.projectId).toBe(project.id);
+    expect(Object.keys(agent).sort()).toEqual(["base", "branch", "createdAt", "id", "projectId", "title"]);
     const sibling = createDeliveryProject(root, ray, { id: randomUUID(), title: "Site" });
     const repo = projectRepository(root, ray, project.id)!;
-    const watch = validateAgentWatch(root, ray, { projects: [project.id, sibling.id], documents: [], skills: [], react: true });
-    const chat = await createProjectChat(root, ray, { title: "Writer", watch });
     const task = addBoardTask(root, ray, project.id, { id: randomUUID(), text: "Make it better" });
     await prepareBoardTask(root, ray, project.id, task.id, async () => { throw Error("Describe the deliverable."); });
     const base = "http://localhost/api/rays/" + ray + "/projects/" + project.id;
@@ -83,23 +70,32 @@ test("a revised Inbox task validates and delivers from its own repository", asyn
     await prepareBoardTask(root, ray, project.id, task.id, async () => ({
       reason: "Checks the welcome heading", script: 'if ((await Bun.file("README.md").exists()) && (await Bun.file("README.md").text()).includes("# Welcome")) console.log("PASS: welcome heading"); else { console.log("FAIL: welcome heading missing"); process.exit(1); }',
     }));
-    expect(collectAgentEvents(root, ray, chat).pending).toHaveLength(0);
-    const checkout = await prepareProjectCheckout(root, ray, chat, project.id);
-    const run = projectChatTools(root, ray, checkout, undefined, undefined, chat, project.id);
+    const checkout = await prepareProjectCheckout(root, ray, agent);
+    const run = projectChatTools(root, ray, checkout, undefined, agent);
     writeFileSync(path.join(checkout, "README.md"), "# Welcome\n");
     const git = (args: string[]) => execFileSync("git", args, { cwd: checkout, encoding: "utf8" });
     git(["add", "README.md"]);
     git(["-c", "user.name=Writer", "-c", "user.email=writer@localhost", "commit", "-qm", "Write the guide"]);
-    const checked = await run({ name: "task_check", id: "check", args: { project: project.id, task: task.id } });
+    const checked = await run({ name: "task_check", id: "check", args: { task: task.id } });
     expect(checked.isError).toBe(false);
     expect(taskColumn(boardTask(root, ray, project.id, task.id))).toBe("Passing");
     // Owner 7 Dec: a passing check no longer delivers; the agent's merge (or the end of its turn) brings it into main.
     expect(existsSync(path.join(repo, "README.md"))).toBe(false);
-    const merged = await run({ name: "merge", id: "merge", args: { project: project.id, message: "Write the guide" } });
+    const merged = await run({ name: "merge", id: "merge", args: { message: "Write the guide" } });
     expect([merged.isError, String(merged.content)]).toEqual([false, expect.stringMatching(/^Merged 1 commit into main/)]);
     expect(existsSync(path.join(repo, "README.md"))).toBe(true);
     expect(existsSync(path.join(projectRepository(root, ray, sibling.id)!, "README.md"))).toBe(false);
     expect(readFileSync(workspaceReadme, "utf8")).toBe(initialReadme);
+    // The agent works only on its own project.
+    const other = await run({ name: "board_status", id: "other", args: { project: sibling.id } });
+    expect([other.isError, other.content]).toEqual([true, "This agent works only on its own project."]);
+    // document_read: the workspace's Markdown documents, never its hidden folders.
+    mkdirSync(path.join(root, ray, "docs"), { recursive: true });
+    writeFileSync(path.join(root, ray, "docs", "brief.md"), "# Brief\nWrite for new members.\n");
+    expect((await run({ name: "document_read", id: "doc", args: { path: "docs/brief.md" } })).content).toBe("# Brief\nWrite for new members.\n");
+    for (const hidden of [".board/harness/chats/" + agent.id + "/chat.json", ".board/x.md", "../outside.md"]) {
+      expect((await run({ name: "document_read", id: "hidden", args: { path: hidden } })).content).toBe("This document is unavailable.");
+    }
     // Owner 7 Dec: a title edits in place at any time; new words are a new requirement, so the old check and verdict go
     // and the run history stays.
     expect(boardTask(root, ray, project.id, task.id).runs?.at(-1)?.exit).toBe(0);
@@ -119,8 +115,9 @@ test("a revised Inbox task validates and delivers from its own repository", asyn
     const asked = decisions.list([ray]).find(item => item.decision?.project === project.id)!;
     expect(asked.decision?.title).toBe("Choose a guide format");
     decisions.answer(ray, asked.id, "yes", "");
-    const items = decisions.list([ray]);
-    expect(collectAgentEvents(root, ray, agent, items).pending.some(event => event.source === "decision" && event.project === project.id)).toBe(true);
+    // Owner 7 Dec: a turn starts only when the owner sends a message. Creating the project, a failing check and an
+    // answered decision start none.
+    expect(readdirSync(path.join(root, ray, ".board", "harness", "chats", agent.id, "turns"))).toEqual([]);
     const notes = await handleDeliveryProjects(new Request(base + "/artifacts", {
       method: "POST", body: JSON.stringify({ title: "Outline", text: "Start with preparation." }),
     }), root, [ray], true);

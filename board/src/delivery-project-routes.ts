@@ -2,7 +2,7 @@ import path from "node:path";
 import { withWorkspaceSource } from "./doc-build.ts";
 import { parseRepositoryChoice, provisionRepository } from "./project-repository.ts";
 import { boardProjects, createDeliveryProject, DELIVERY_ID, DeliveryError, projectBrief, projectRepository, getBoardProject, getDeliveryProject, listArtifacts, openArtifact, openRepositoryPreview, projectCodeRepository, projectPreviewSettings, projectPreviewUrl, publishArtifact, repositoryPreviews, selectProjectPreview, updateDeliveryProject } from "./delivery-projects.ts";
-import { ChatError, enableDeliveryAgent, getProjectChat, listProjectChats, pauseDeliveryAgent, projectAgentCheckout, queueProjectChat, recordProbe } from "./harness/project-chats.ts";
+import { ChatError, checkoutPath, enableDeliveryAgent, getProjectChat, listProjectChats, queueProjectChat, recordProbe } from "./harness/project-chats.ts";
 import { archiveSkill, deleteSkill, deliverySkills, installProjectSkill, projectSkillRows, readDeliverySkill, readInstalledSkill, setProjectSkill } from "./harness/skills.ts";
 import { ask, DecisionError } from "./decisions.ts";
 import { repoCommits, repoRowAsync } from "./repos-tab.ts";
@@ -24,14 +24,6 @@ const projectRepositoryHas = (root: string, ray: string, id: string, file: strin
   return !!repo && existsSync(path.join(repo, file));
 };
 
-/** The skills a project's agent had before per-project switches existed: its own chat's selection (else its watchers'). */
-export function skillSeed(root: string, ray: string, project: string): string[] {
-  const chats = listProjectChats(root, ray);
-  const primary = chats.find(chat => chat.projectId === project);
-  const selected = primary ? [primary] : chats.filter(chat => chat.watchedProjects.includes(project));
-  return [...new Set(selected.flatMap(chat => getProjectChat(root, ray, chat.id).watch?.skills ?? []))];
-}
-
 /** How long a kept project list may be served unchanged: what the folder stamps below miss shows within this time. */
 export const LIST_MAX_AGE_MS = 10_000;
 /** Stamps of what the project list is built from: the results, each project's folders, each agent chat's files and
@@ -42,11 +34,11 @@ export function projectListSignature(root: string, ray: string) {
     path.join(root, ray, "GOALS.md"), path.join(board, "tasks"),
     ...["harness.json", "settings.json", "port", "project-previews.json", "project-repos.json"].map(file => path.join(board, file)),
     store, ...children(store).flatMap(id => [path.join(store, id), ...children(path.join(store, id)).map(name => path.join(store, id, name))]),
-    chats, ...children(chats).flatMap(id => ["", "chat.json", "watch.json", "turn-checks.json", "turns"].map(name => path.join(chats, id, name))),
+    chats, ...children(chats).flatMap(id => ["", "chat.json", "turn-checks.json", "turns"].map(name => path.join(chats, id, name))),
   ]) + "#" + checksBeingWritten(ray);
 }
 
-export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|pause|artifacts|tasks|preview|code|skills|decisions|summary)(?:\/(.+))?)?$/;
+export const DELIVERY_ROUTE = /^\/api\/rays\/([a-z0-9-]+)\/projects(?:\/([a-z0-9-]+)\/(edit|chat|enable|artifacts|tasks|preview|code|skills|decisions|summary)(?:\/(.+))?)?$/;
 
 export async function handleDeliveryProjects(req: Request, root: string, names: string[], trusted: boolean) {
   const [, ray, id, action, artifact] = DELIVERY_ROUTE.exec(new URL(req.url).pathname)!;
@@ -74,7 +66,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       if (id && action === "skills") {
         getBoardProject(root, ray!, id);
         // Every installed skill with this project's switch (owner 6 Dec), then the project's own local skills.
-        if (!artifact) return Response.json({ skills: projectSkillRows(root, ray!, id, skillSeed(root, ray!, id)) });
+        if (!artifact) return Response.json({ skills: projectSkillRows(root, ray!, id) });
         const name = decodeURIComponent(artifact);
         return Response.json({ text: deliverySkills(root, ray!, id).some(item => item.name === name)
           ? readDeliverySkill(root, ray!, id, name)
@@ -95,8 +87,6 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
           ({ ...task, checking: isBoardTaskChecking(root, ray!, project.id, task.id) }))]));
         const queue = boardQueue(root, ray!, [...tasks.values()].flat().filter(task => !task.archived));
         return { connected: !!readConfig(root, ray!), projects: projects.map(project => {
-          const watchers = chats.filter(chat => chat.watchedProjects.includes(project.id))
-            .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
           const repository = projectCodeRepository(root, ray!, project.id);
           const artifacts = listArtifacts(root, ray!, project.id);
           const files = repository ? repositoryPreviews(repository, artifacts.flatMap(item => item.kind === "file" ? [item.source] : []))
@@ -111,7 +101,6 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
             previewPort:settings.port, previewMicrophone:settings.microphone, previewUrl,
             previewKey:selectProjectPreview(project, artifacts, previews, settings.port, previewUrl)?.key,
             lastChecks: lastTurnChecks(root, ray!, project.id),
-            watchers: watchers.map(({ id, title, paused, createdAt }) => ({ id, title, paused, createdAt })),
             tasks: tasks.get(project.id)!.map(task => ({ ...task, queue: queue.get(task.id) })),
             artifacts,
           };
@@ -127,7 +116,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       const existing = choice.kind === "new" ? undefined : projectRepository(root, ray!, body.id);
       const repository = existing ?? await provisionRepository(root, ray!, body.id, String(body.title ?? ""), choice);
       const project = createDeliveryProject(root, ray!, body, repository);
-      if (readConfig(root, ray!)) await enableDeliveryAgent(root, ray!, project, true).catch(error => {
+      if (readConfig(root, ray!)) await enableDeliveryAgent(root, ray!, project).catch(error => {
         console.error("Project agent:", error);
       });
       return Response.json(project, { status: 201 });
@@ -143,7 +132,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       }
       const project = getBoardProject(root, ray!, id);
       if (recordProbe(root, ray!, body.text)) return Response.json({ id:"probe", probe:true }, { status:202 });
-      const chat = await enableDeliveryAgent(root, ray!, project, true);
+      const chat = await enableDeliveryAgent(root, ray!, project);
       queueProjectChat(root, ray!, chat.id, body);
       return Response.json({ id:chat.id }, { status:202 });
     } else if (!artifact && (action === "skills" || action === "decisions")) {
@@ -151,11 +140,11 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       const body = await req.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
       if (action === "skills") {
-        const seed = skillSeed(root, ray!, id), name = typeof body.name === "string" ? body.name : "";
-        if (typeof body.on === "boolean") { setProjectSkill(root, ray!, id, name, body.on, seed); return Response.json({ name, on: body.on }); }
+        const name = typeof body.name === "string" ? body.name : "";
+        if (typeof body.on === "boolean") { setProjectSkill(root, ray!, id, name, body.on); return Response.json({ name, on: body.on }); }
         if (body.archive === true) return Response.json(archiveSkill(root, ray!, id, name));
         if (body.delete === true) return Response.json(deleteSkill(root, ray!, id, name));
-        return Response.json(installProjectSkill(root, ray!, id, body, seed), { status:201 });
+        return Response.json(installProjectSkill(root, ray!, id, body), { status:201 });
       }
       const { title, question, choices } = body;
       if (typeof title !== "string" || typeof question !== "string" || typeof choices !== "string") throw new DeliveryError("Enter a title, question, and choices.");
@@ -174,7 +163,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
           return Response.json({ ...boardTask(root, ray!, id, task.id), checking: !task.verdict }, { status: 202 });
         }
         if (readConfig(root, ray!)) {
-          void enableDeliveryAgent(root, ray!, getBoardProject(root, ray!, id), true).catch(error => console.error("Project agent:", error));
+          void enableDeliveryAgent(root, ray!, getBoardProject(root, ray!, id)).catch(error => console.error("Project agent:", error));
         }
         return Response.json(task, { status: 201 });
       }
@@ -206,7 +195,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         let next: BoardTask = { ...task, error: undefined };
         if (task.verdict && task.script) {
           const agent = task.verdict.agent;
-          const cwd = agent ? projectAgentCheckout(root, ray!, getProjectChat(root, ray!, agent), id)
+          const cwd = agent ? checkoutPath(root, ray!, getProjectChat(root, ray!, agent).id)
             : projectCodeRepository(root, ray!, id) || path.join(root, ray!);
           next = applyBoardVerdict(task, await runBoardValidation(task.script, cwd, agent));
         }
@@ -219,11 +208,10 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       return Response.json(publishArtifact(root, ray!, id, path.join(root, ray!), {
         kind: "note", expectation: 1, title: input.title, value: input.text,
       }), { status: 201 });
-    } else if (!artifact && (action === "enable" || action === "pause")) {
-      const project = getDeliveryProject(root, ray!, id);
-      const input = await req.json().catch(() => null);
-      const chat = action === "enable" ? await enableDeliveryAgent(root, ray!, project, input?.attach === true) : pauseDeliveryAgent(root, ray!, id);
-      return Response.json({ id: chat.id, title: chat.title, paused: !!chat.paused });
+    } else if (!artifact && action === "enable") {
+      // Makes sure the project has its agent chat; no message is sent.
+      const chat = await enableDeliveryAgent(root, ray!, getDeliveryProject(root, ray!, id));
+      return Response.json({ id: chat.id, title: chat.title });
     }
     return Response.json({ error: "Not found." }, { status: 404 });
   } catch (error) {

@@ -328,7 +328,7 @@ export class DecisionService {
         }
       }
     }
-    // Prune only after a full listing: a one-project list (the agent watches, every 1.5 s) dropped every other
+    // Prune only after a full listing: a one-project list dropped every other
     // project's parsed decisions, so the next full list parsed them all again.
     if (all) for (const f of this.files.keys()) if (!present.has(f)) this.files.delete(f);
     const sorted = items.sort((a, b) => {
