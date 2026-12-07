@@ -23,6 +23,9 @@ html, body { margin:0; background:var(--ink); color:var(--text); font:400 calc(1
 a { color:inherit; }
 button { font:inherit; color:var(--soft); background:transparent; border:1px solid var(--rule); border-radius:4px; padding:2px 9px; cursor:pointer; }
 button:hover { background:var(--row); color:var(--text); }
+/* Owner 8 Dec ("why Checking button still clickable"): one rule for every busy or unavailable button on the board: dimmed, no
+   hover, no pointer, no click. Code that marks a button busy sets its disabled attribute; this makes that visible. */
+button:disabled, button[aria-disabled="true"] { opacity:.5 !important; cursor:default !important; pointer-events:none !important; }
 nav.top { display:flex; gap:14px; align-items:center; padding:10px 18px; border-bottom:1px solid var(--rule); background:var(--row); }
 nav.top a { color:var(--soft); text-decoration:none; } nav.top a:hover { color:var(--text); }
 nav.top > a { display:inline-block; } nav.top > a::first-letter { text-transform:uppercase; } /* all, docs, stats sat lowercase beside Projects and Sessions */
