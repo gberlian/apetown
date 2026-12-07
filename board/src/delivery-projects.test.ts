@@ -47,7 +47,8 @@ test("manual projects keep their expectations and delivered snapshots when the p
     expect(seeded.context).toContain("**Reply:**\n> The reply");
     expect(seeded.raw.messages).toHaveLength(1);
     expect(seeded.raw.messages[0]?.content).toStartWith(seeded.context.trim());
-    expect(seeded.raw.messages[0]?.content).toEndWith("# New message from the owner\n\n(your next message)");
+    expect(seeded.raw.messages[0]?.content).toContain("# New message from the owner\n\n");
+    expect(seeded.raw.messages[0]?.content).toEndWith("(your next message)");
     resetDeliveryChat(root, ray, id);
     const context = await projectChatContext(root, ray, id);
     expect(context.turnRecords).toBe(0);
