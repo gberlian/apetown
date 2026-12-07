@@ -8,9 +8,9 @@ A full request, captured from a running board with the same code that sends ever
 
 The system text opens with one sentence of identity and one of purpose.
 
-> You are this project's Apetown agent, the one agent that works on it. Work according to the owner's brief in your context file and the owner's new message.
+> You are this project's Apetown agent, the only one working on it. Work by the owner's brief in your context file and the owner's new message.
 
-[project-chat-prompt.ts, line 110](../../../board/src/harness/project-chat-prompt.ts#L110)
+[project-chat-prompt.ts, line 114](../../../board/src/harness/project-chat-prompt.ts#L114)
 
 **In plain words:** there is no planner, no worker pool and no second agent in this project. Whatever the owner asks about this project, this agent does it, and only when asked.
 
@@ -18,7 +18,7 @@ The agent then learns where it stands. The system text names the project, its re
 
 > "Use this checkout for file and shell tools: " + checkout
 
-[project-chat-prompt.ts, line 125](../../../board/src/harness/project-chat-prompt.ts#L125)
+[project-chat-prompt.ts, line 130](../../../board/src/harness/project-chat-prompt.ts#L130)
 
 **In plain words:** the agent never edits the owner's folder directly. It edits its own copy, and the board moves the result into the owner's folder at the end of the turn.
 
@@ -44,9 +44,9 @@ The request has one user message. It starts with the chat's context file and end
 
 The context file is a Markdown document with four parts: a Brief, a Working memory, an Earlier section, and the records of recent turns. The system text explains it to the agent like this:
 
-> Your context file comes first in the user message: the workspace and project you work in, the owner's brief, your working memory, a summary of earlier turns, and a record of each previous turn with its tools, durations, output sizes and tokens. The new message follows it.
+> Your context file opens the user message: the workspace and project, the owner's brief, your working memory, a summary of earlier turns and a record of each previous turn (tools, durations, output sizes, tokens); the new message follows. Use checkpoint to rewrite your working memory or compact old turn records (from your next turn). A runtime meter after tool results reports this turn's usage.
 
-[project-chat-prompt.ts, line 95](../../../board/src/harness/project-chat-prompt.ts#L95)
+[project-chat-prompt.ts, line 99](../../../board/src/harness/project-chat-prompt.ts#L99)
 
 **In plain words:** the agent remembers past turns only through this file. A turn record holds the owner's message, each tool call in one line (what ran, whether it worked, how long it took, how much it printed) and the reply. Tool output itself is not kept in the file.
 
@@ -60,7 +60,7 @@ The owner can open and edit this file from the chat's Context button. The agent 
 
 Because the file holds only summaries, the agent is told not to trust it for exact words:
 
-> Before you state what the owner asked or decided, or what was done in an earlier turn, check it in the raw history with history_search (your context file holds only summaries), and quote the owner's exact words when they matter.
+> Before you state what the owner asked or decided, or what an earlier turn did, check the raw history with history_search (your context file holds only summaries) and quote the owner's exact words when they matter. Before you say something was never said or done, search again with all_chats: true, which holds the workspace's older history.
 
 [project-chat-prompt.ts, line 50](../../../board/src/harness/project-chat-prompt.ts#L50)
 
@@ -88,9 +88,9 @@ Other people and other tools also commit to the project's repository. Before the
 
 The list is headed "Commits by others since your last turn", one line per commit with its short hash, author, date, subject and the first few files. The system text says what to do with it:
 
-> When your message opens with commits by others, look at what they change (git show <hash> --stat, or the diff when it matters). If they change what the project does, add or update requirements with board_requirement_add or check_save so the board describes what the repository now does, and update the summary page .apetown/index.html if what it reports changed. Do it briefly and only for meaningful changes: no cards for typo fixes, formatting or version bumps. Then go on with the owner's message.
+> When your message opens with commits by others, run git show <hash> --stat on each (the diff when it matters). If they change what the project does, update the board with board_requirement_add or check_save, and the summary page if what it reports changed; no cards for typo fixes, formatting or version bumps. Open your reply with one short line naming what you did, e.g. "3 commits by others: added the requirement 'Login works', summary page updated" or "3 commits by others: nothing on the board needed to change". You are shown them only once, so do this even when the owner says to change no files (board cards are not files). Then go on with the owner's message.
 
-[outside-commits.ts, line 86](../../../board/src/harness/outside-commits.ts#L86)
+[outside-commits.ts, line 93](../../../board/src/harness/outside-commits.ts#L93)
 
 **In plain words:** when someone else changes what the project does, the board's requirements should follow, so the cards keep describing the code as it is.
 
@@ -100,7 +100,7 @@ The agent gets seventeen tools. Each one exists because the agent needed to do s
 
 **run** is the shell. It covers reading, searching, editing and testing files.
 
-> Run bash from the selected checkout or an allowed directory. Returns the exit code, the elapsed time and the output tail. Keep commands short (60 s or less); the owner watches each one run.
+> Run bash from the selected checkout or an allowed directory. Returns the exit code, the elapsed time and the output tail. The owner watches each command run.
 
 [tools.tsx, line 204](../../../board/src/harness/tools.tsx#L204)
 
@@ -116,9 +116,9 @@ Every tool except the board's own also takes a short description, which the chat
 
 **board_status** shows the project's board as the owner sees it: the inbox, failing and passing checks with their last output, and waiting decisions. It exists because an early agent, asked "what's in the inbox", read files in its checkout instead of the board and answered wrongly; the system text now says so outright.
 
-> When the owner asks about the inbox, cards, checks or decisions, they mean the Apetown board: read it with board_status, not files in the checkout.
+> The inbox, cards, checks and decisions the owner asks about are the Apetown board: read them with board_status, not files in the checkout.
 
-[project-chat-prompt.ts, line 111](../../../board/src/harness/project-chat-prompt.ts#L111)
+[project-chat-prompt.ts, line 115](../../../board/src/harness/project-chat-prompt.ts#L115)
 
 **task_info** and **task_check** read one requirement's saved check and run it against the agent's checkout, so the agent can see a failure the same way the board does before it changes code.
 
@@ -126,7 +126,7 @@ Every tool except the board's own also takes a short description, which the chat
 
 > A check is one bash command, usually one line, run with bash (Git Bash on Windows) in the project's repository: exit 0 passes, any other exit fails, and its output is shown as is. Write the shortest command that proves the requirement by real behaviour: bun test, bun test <file>, a build, or curl -sf <url> >/dev/null. No wrapper scripts, no bun -e or node -e programs, no keyword grep of the source. It must finish within 40 seconds.
 
-[project-chat-prompt.ts, line 69](../../../board/src/harness/project-chat-prompt.ts#L69)
+[project-chat-prompt.ts, line 73](../../../board/src/harness/project-chat-prompt.ts#L73)
 
 **In plain words:** a check proves behaviour by running the code, a test or a live address. Searching the source for a keyword proves nothing, and a twenty-line program hidden in a check is code nobody reviews.
 
@@ -154,15 +154,15 @@ Most of the system text is rules. Each one came from a turn that went wrong.
 
 ### Requirements and checks decide
 
-> The live project requirements below are authoritative. For a failing requirement, read its saved check (a bash command) with task_info. Implement what it asks, and use task_check to run a task's check on your checkout. Only the saved check determines the card's verdict.
+> The live project requirements below are authoritative. For a failing one, read its saved check (a bash command) with task_info, implement what it asks, and run it on your checkout with task_check; only the saved check decides the card's verdict.
 
-[project-chat-prompt.ts, line 113](../../../board/src/harness/project-chat-prompt.ts#L113)
+[project-chat-prompt.ts, line 118](../../../board/src/harness/project-chat-prompt.ts#L118)
 
 **In plain words:** "done" means the card's check passes. The agent's own judgement that something works does not turn a card green.
 
-> When the owner asks for checks or requirements, use board_requirement_add, check_save and board_card (regenerate) to change the board yourself; a check runs the real code, tests or URL, never a keyword grep of the source.
+> When the owner asks for checks or requirements, change the board yourself with board_requirement_add, check_save and board_card (regenerate); a check runs the real code, tests or URL, never a keyword grep of the source.
 
-[project-chat-prompt.ts, line 114](../../../board/src/harness/project-chat-prompt.ts#L114)
+[project-chat-prompt.ts, line 119](../../../board/src/harness/project-chat-prompt.ts#L119)
 
 **In plain words:** when the owner asks for checks, the agent writes them itself.
 
@@ -170,25 +170,25 @@ Most of the system text is rules. Each one came from a turn that went wrong.
 
 Every model call re-reads the whole request, so a turn that makes forty calls costs forty times the context. The agent is told to batch:
 
-> Work in few steps. Each response that calls tools sends every call that does not need another call's result, all at once: read several files, list folders, check git status and log, and read the board in one response, not one per step. Calls sent together run in parallel.
+> Work in few steps. Each response sends every tool call that does not need another call's result, all at once (several files, folders, git status and log, the board); calls sent together run in parallel. Join shell commands that must run in order into one run call (cmd1 && cmd2). Install nothing to answer a question. When the owner asks for one thing (one typo, one bug, one example), act on the first good candidate and reply; if the checkout's own tools cannot answer within about ten steps, reply with what you found.
 
-[project-chat-prompt.ts, line 93](../../../board/src/harness/project-chat-prompt.ts#L93)
+[project-chat-prompt.ts, line 97](../../../board/src/harness/project-chat-prompt.ts#L97)
 
 **In plain words:** look at five files in one step, not in five.
 
 The agent also picks its own command timeout, with a ceiling it must justify:
 
-> The run tool's timeout_seconds is yours to choose: 60 or less by default, longer (up to 1800) only for a build or test you name in reason. If answering would mean downloading or installing a large tool, stop and reply with what you found, or ask.
+> Use bash (run) in your own checkout. Give a test run or a build the time it needs (up to 1800 s, named in reason), everything else 60 s or less.
 
-[project-chat-prompt.ts, line 95](../../../board/src/harness/project-chat-prompt.ts#L95)
+[project-chat-prompt.ts, line 115](../../../board/src/harness/project-chat-prompt.ts#L115)
 
-**In plain words:** a long timeout is allowed for a build or a test suite, never for fetching a tool to answer a small question. This sentence exists because of the turn described under the first proposal below.
+**In plain words:** a test run or a build gets the time it needs; everything else stops at a minute. The rule comes first because tests are the command agents most often cut short. Fetching a tool to answer a question is ruled out by the batching rule above, because of the turn described under the first proposal below.
 
 During the turn, the first tool result of each step carries a meter:
 
 > `[Runtime meter] Step ${context.step + 1} of ${maxSteps} · prompt ${previousPromptBytes} bytes · cumulative ${usage.input?.total ?? 0} input (${usage.input?.cached ?? 0} cached) / ${usage.output ?? 0} output tokens · API estimate ${cost} · elapsed ${Math.floor((Date.now() - started) / 1000)} s of ${TURN_MS / 60_000} min.`
 
-[project-chat-agent.tsx, line 306](../../../board/src/harness/project-chat-agent.tsx#L306)
+[project-chat-agent.tsx, line 307](../../../board/src/harness/project-chat-agent.tsx#L307)
 
 **In plain words:** the agent always knows how many steps, tokens, dollars and minutes it has used out of the turn's budget (by default 100 steps and 45 minutes).
 
@@ -196,17 +196,17 @@ During the turn, the first tool result of each step carries a meter:
 
 If the agent keeps working without changing anything, the board interrupts once:
 
-> `[Board] You have taken ${steps} steps without changing a file. Reply now with what you found, or say what you still need.`
+> `[Board] ${steps} steps without a change to your checkout or the board. Make your next response the reply: what you found, what you changed, and what you would do next. Call another tool only if it finishes what the owner asked.`
 
-[turn-progress.ts, line 97](../../../board/src/harness/turn-progress.ts#L97)
+[turn-progress.ts, line 96](../../../board/src/harness/turn-progress.ts#L96)
 
-**In plain words:** after fifteen steps (a workspace setting) in which no file in the checkout changed, the next model call carries this line, once per turn. It is a nudge, not a stop.
+**In plain words:** after fifteen steps (a workspace setting) in which no file in the checkout changed and no board edit (check_save, board_requirement_add, board_card) succeeded, the next model call carries this line, once per turn. The line asks for the reply in the next response; it still does not stop the turn.
 
 ### Merging
 
-> At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message), rebases your branch onto the project's main branch and fast-forwards main, so your work lands in the project folder. Call merge to do that sooner. If a merge conflicts, the next turn starts by asking you to resolve it in your checkout.
+> At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message), rebases your branch onto the project's main branch and fast-forwards main; merge does that sooner. After a conflict the next turn starts by asking you to resolve it. A public document with its source in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so edits to the built file are overwritten. Use serve_preview for an app that needs a server, and skill_read with a listed name to open a project skill.
 
-[project-chat-prompt.ts, line 115](../../../board/src/harness/project-chat-prompt.ts#L115)
+[project-chat-prompt.ts, line 120](../../../board/src/harness/project-chat-prompt.ts#L120)
 
 **In plain words:** the agent does not need to commit or push. Its reply's first line becomes the commit message, so that line should say what changed.
 
@@ -214,13 +214,13 @@ If the agent keeps working without changing anything, the board interrupts once:
 
 Each project has one HTML page in its repository that the board shows as the project's outcome.
 
-> Keep the project's outcome page, .apetown/index.html in its repository, up to date and commit it: one self-contained HTML page the owner sees on the board as the project's outcome, summarising what the project makes and where it stands.
+> Keep the project's summary page, .apetown/index.html in its repository, up to date and committed: one self-contained HTML page the owner sees on the board as the project's outcome, saying what the project makes and where it stands. Until you write it the board shows a starter (title, result line, requirements with their last check state, the live site in a frame, the repository's files); build yours from it, keeping those parts and a Files list. It may frame the project's own live site and show screenshots; npm, GitHub and most other sites refuse to be framed, so link to them and show their facts from the status endpoint below. Its inline scripts run; it may connect only to the board. The owner may edit the page too (commits 'Summary page edited by the owner'): keep their changes.
 
-[project-chat-prompt.ts, line 116](../../../board/src/harness/project-chat-prompt.ts#L116)
+[project-chat-prompt.ts, line 121](../../../board/src/harness/project-chat-prompt.ts#L121)
 
-> The summary page shows live status from the board's endpoint GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page itself: fetch(\"../../status\")): head commit, package version and the version on npm, number of Markdown documents and their words, each project address with its HTTP status, and the last check results
+> The page reads live status on load from GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page: fetch(\"../../status\")): head commit, package version and the npm version, Markdown document count and words, each project address with its HTTP status, and the last check results (docs/guide/summary-page.md in the Apetown repository). A requirement's check can often be one line: curl -s <endpoint>?wait=1 | jq -e '<condition>'.
 
-[project-chat-prompt.ts, line 117](../../../board/src/harness/project-chat-prompt.ts#L117)
+[project-chat-prompt.ts, line 122](../../../board/src/harness/project-chat-prompt.ts#L122)
 
 **In plain words:** the page reads live numbers from the board when it opens, so it never shows a stale version or a stale test count. The same endpoint is a good target for a one-line check.
 
@@ -252,19 +252,17 @@ Fourth, it runs every requirement's check against the merged code.
 
 ## What to improve in the prompt
 
-Each proposal below starts from a turn that went wrong in a real workspace. The turns can be found with `history_search` in that workspace; here they are described in plain words.
+Each proposal below started from a turn that went wrong in a real workspace. The turns can be found with `history_search` in that workspace; here they are described in plain words. All eight are now applied. While applying them every line of the system text was tightened, so the request got shorter, not longer: the fixed system text went from 5,322 to 5,219 characters (6,563 to 6,538 for a sample project with its board context), the tool descriptions from 14,258 to 13,886, and the Brief from 468 to 20.
 
 ### 1. Stop an open-ended search at the first good answer
 
 The owner asked the jsx-ai agent to find one spelling typo in the documentation and fix it. The turn ran 47 steps over twelve minutes, one shell command per step. It wrote a fresh spell-checking script almost every step, installed Python packages twice along the way, and at step 42 installed a grammar checker that downloads a 259 MB Java server under a 600-second timeout. It never fixed a typo; the owner stopped it. The rule against installing large tools came from this turn, but the agent had already installed smaller tools before the large one, and nothing told it that "one typo" means it may stop at the first.
 
-Current text ([project-chat-prompt.ts, line 95](../../../board/src/harness/project-chat-prompt.ts#L95)):
+**Applied.** The rule against installing large tools became a limit on the search itself, in the batching rule; the run tool's reason no longer repeats it.
 
-> If answering would mean downloading or installing a large tool, stop and reply with what you found, or ask.
+Now ([project-chat-prompt.ts, line 97](../../../board/src/harness/project-chat-prompt.ts#L97)):
 
-Proposed text:
-
-> Install nothing to answer a question. When the owner asks for one thing (one typo, one bug, one example), act on the first good candidate you find and reply. If the tools already in the checkout cannot answer within about ten steps, reply with what you found.
+> Install nothing to answer a question. When the owner asks for one thing (one typo, one bug, one example), act on the first good candidate and reply; if the checkout's own tools cannot answer within about ten steps, reply with what you found.
 
 Why: the limit should be on the search, not only on the size of what gets downloaded.
 
@@ -272,27 +270,23 @@ Why: the limit should be on the search, not only on the size of what gets downlo
 
 In the proxy-relay chat the owner asked for more complete requirements. After 15 steps of reading code, the board sent its no-progress line. The agent ran three more commands, wrote test scripts into a temporary folder outside its checkout, hit a 70-second timeout, and the turn ended on a connection error with nothing saved. In the chatgpt-bridge chat the same line fired just before the agent made the three `check_save` calls the owner had asked for: board edits change no file, so the guard counted real work as no progress.
 
-Current text ([turn-progress.ts, line 97](../../../board/src/harness/turn-progress.ts#L97)):
+**Applied.** The line now asks for the reply in the next response, and a successful check_save, board_requirement_add or board_card resets the count like a file change (code and test in the same change).
 
-> [Board] You have taken ${steps} steps without changing a file. Reply now with what you found, or say what you still need.
+Now ([turn-progress.ts, line 96](../../../board/src/harness/turn-progress.ts#L96)):
 
-Proposed text:
+> `[Board] ${steps} steps without a change to your checkout or the board. Make your next response the reply: what you found, what you changed, and what you would do next. Call another tool only if it finishes what the owner asked.`
 
-> [Board] ${steps} steps without a change to your checkout or the board. Make your next response the reply: what you found, what you changed, and what you would do next. Call another tool only if it finishes what the owner asked.
-
-Why: "reply now" was read as advice. The proposal also needs a small code change in the same file: a successful `check_save`, `board_requirement_add` or `board_card` should reset the count, like a file change does.
+Why: "reply now" was read as advice, and board edits are real work that changes no file.
 
 ### 3. Commits by others are shown only once, so never drop them silently
 
 The owner told the jsx-ai agent: "Run the whole jsx-ai test suite once and reply in one line with how many tests pass. Change no files." That message opened with ten commits by others and a note of 46 more, among them a new public function in the library. The agent ran the tests and replied in one line; it never looked at the commits and never mentioned them. The board then moved its pointer past those commits, so the next turn did not see them either. This time an existing card already covered the new function, but the agent could not have known that without looking.
 
-Current text ([outside-commits.ts, line 86](../../../board/src/harness/outside-commits.ts#L86)):
+**Applied.** Partly done before (git show and the opening line); added that a 'change no files' message does not skip it, because the commits are shown only once.
 
-> Do it briefly and only for meaningful changes: no cards for typo fixes, formatting or version bumps. Then go on with the owner's message.
+Now ([outside-commits.ts, line 93](../../../board/src/harness/outside-commits.ts#L93)):
 
-Proposed text:
-
-> Do it briefly and only for meaningful changes: no cards for typo fixes, formatting or version bumps. Board cards are not files, so "change no files" does not skip this. If the owner's message rules out any other work, end your reply with one line naming the meaningful commits you did not act on: you are shown them only once.
+> You are shown them only once, so do this even when the owner says to change no files (board cards are not files). Then go on with the owner's message.
 
 Why: an owner's narrow request and this standing rule collided, and the rule lost without a trace.
 
@@ -300,13 +294,11 @@ Why: an owner's narrow request and this standing rule collided, and the rule los
 
 Asked "what exactly did I say earlier about where checks live", the jsx-ai agent searched only its own chat and replied that the raw history did not hold such a message. On the next turn it searched every chat, found the owner's words in the workspace's older history, and had to apologise. The tool can search everywhere (`all_chats`), but the rule never says when to.
 
-Current text ([project-chat-prompt.ts, line 50](../../../board/src/harness/project-chat-prompt.ts#L50)):
+**Applied.** Added the all_chats sentence to the history rule.
 
-> Before you state what the owner asked or decided, or what was done in an earlier turn, check it in the raw history with history_search (your context file holds only summaries), and quote the owner's exact words when they matter.
+Now ([project-chat-prompt.ts, line 50](../../../board/src/harness/project-chat-prompt.ts#L50)):
 
-Proposed text:
-
-> Before you state what the owner asked or decided, or what was done in an earlier turn, check it in the raw history with history_search (your context file holds only summaries), and quote the owner's exact words when they matter. Before you say something was never said or done, search again with all_chats: true; the older history of the workspace is there.
+> Before you say something was never said or done, search again with all_chats: true, which holds the workspace's older history.
 
 Why: "not found" is a claim too, and it is the one most likely to be wrong.
 
@@ -314,13 +306,11 @@ Why: "not found" is a claim too, and it is the one most likely to be wrong.
 
 The owner sent a message about jsx-ai to the proxy-relay chat by mistake. The agent tried three board tools with jsx-ai's project ID; each was refused with "Choose a project this agent watches". It then answered well, but only after those calls. The tool descriptions invite the attempt: their `project` parameter reads as if any project of the workspace were allowed.
 
-Current text ([project-chat-prompt.ts, line 62](../../../board/src/harness/project-chat-prompt.ts#L62), the same in board_card, board_requirement_add and check_save):
+**Applied.** The three board tools' project parameter now reads "Your own project's ID (the default)."; the rule about other projects is said once, in the system text, not three times in the tools.
 
-> Project ID, or the result number for a numbered project (default: the active project).
+Now ([project-chat-prompt.ts, line 54](../../../board/src/harness/project-chat-prompt.ts#L54)):
 
-Proposed text:
-
-> Your own project's ID (the default). Other projects have their own agents: if the owner's message is about another project, say so in one line and name that project's chat.
+> Other projects have their own agents: if the owner's message is about one, say so in one line and name that project's chat.
 
 Why: one sentence saves a turn of refused calls, and an agent that only touches its own project is the design.
 
@@ -328,13 +318,11 @@ Why: one sentence saves a turn of refused calls, and an agent that only touches 
 
 Asked to include the npm package and the GitHub page on the summary page, the jsx-ai agent built the frames, found that both sites refuse to load inside a frame, and replaced them with links and a CDN workaround. The prompt had told it the page "may embed the live site in an iframe", which it read as any site.
 
-Current text ([project-chat-prompt.ts, line 116](../../../board/src/harness/project-chat-prompt.ts#L116)):
+**Applied.** The summary-page rule names the project's own site as the one to frame, and sends npm and GitHub to links and the status endpoint.
 
-> It may embed the live site in an iframe and screenshots; its own inline scripts run, and it may connect only to the board.
+Now ([project-chat-prompt.ts, line 121](../../../board/src/harness/project-chat-prompt.ts#L121)):
 
-Proposed text:
-
-> It may embed the project's own live site in an iframe, and screenshots; npm, GitHub and most other sites refuse to be framed, so link to them and show their facts (the npm version, the head commit) from the board's status endpoint. Its own inline scripts run, and it may connect only to the board.
+> It may frame the project's own live site and show screenshots; npm, GitHub and most other sites refuse to be framed, so link to them and show their facts from the status endpoint below. Its inline scripts run; it may connect only to the board. The owner may edit the page too (commits 'Summary page edited by the owner'): keep their changes.
 
 Why: the status endpoint already reports the npm version and head commit, which is what the owner wanted to see.
 
@@ -342,30 +330,22 @@ Why: the status endpoint already reports the npm version and head commit, which 
 
 The summary page is explained twice in every request: in the system text and again in the context file's Brief. The two copies already differ: only the Brief says the owner may edit the page and that the agent must keep those edits. Meanwhile the Brief holds nothing else but the chat's name, so the agent's "brief" carries no words of the owner's about the project.
 
-Current text ([chat-context.ts, line 34](../../../board/src/harness/chat-context.ts#L34)):
+**Applied.** The outcome paragraph left the Brief (and is stripped from existing context files when they are read); the owner-edit sentence joined the system text's summary-page rule, quoted under proposal 6. The project's purpose, in the owner's words, now appears in the system text's project section, which is read fresh every turn, rather than in the Brief, which is written once and would go stale.
 
-> Outcome page: keep .apetown/index.html in the project's repository up to date and commit it. It is the project's summary page, shown on the board as its outcome: what the project makes and where it stands. It may embed the live site, screenshots and status. Use it for live status (package version, check results, site status). The owner may edit it too (its commits say 'Summary page edited by the owner'): keep their changes when you update it.
+Now ([delivery-projects.ts, line 364](../../../board/src/delivery-projects.ts#L364)):
 
-Proposed text: remove the outcome-page paragraph from the Brief, and add its last sentence to the system text's summary-page rule:
+> "Purpose, in the owner's words: " + project.purpose
 
-> The owner may edit the page too (its commits say "Summary page edited by the owner"): keep their changes when you update it.
-
-Then let the Brief hold the owner's own words about the project: its objective and purpose as written on the board.
-
-Why: a rule stated twice drifts, and the Brief is the only place the owner can steer the agent in their own words.
+Why: a rule stated twice drifts, and the agent should carry the owner's own words about the project.
 
 ### 8. Give tests the time they need, and say the timeout rule once
 
 "60 seconds or less" appears four times in every request: twice in the system text, once in the run tool's description and once in its `timeout_seconds` parameter. The exception for builds and tests is always the second half of the sentence. In practice agents keep 60 seconds for tests too. In the chatgpt-bridge turn the agent ran three test files with a 60-second limit, and the command was stopped at 60 seconds without a result. In the proxy-relay turn a test script was stopped at 70 seconds. Both turns spent their next steps working around a test run that only needed more time.
 
-Current text ([project-chat-prompt.ts, line 111](../../../board/src/harness/project-chat-prompt.ts#L111), repeated in line 95):
+**Applied.** The timeout rule is said once in the system text, test runs first, and in full once in the timeout_seconds parameter; the context paragraph and the run tool's description no longer repeat it.
 
-> Use bash (run) for files and commands in your own checkout, with short timeouts (60 s or less) unless it is a build or test.
+Now ([project-chat-prompt.ts, line 115](../../../board/src/harness/project-chat-prompt.ts#L115)):
 
-Proposed text, in the system text only:
-
-> Use bash (run) for files and commands in your own checkout. Give a test run or a build the time it needs (up to 1800 s, naming it in reason); give everything else 60 s or less.
-
-and remove the timeout sentence from the context paragraph (line 95), keeping the full rule in the `timeout_seconds` parameter, where the agent reads it at the moment it chooses.
+> Use bash (run) in your own checkout. Give a test run or a build the time it needs (up to 1800 s, named in reason), everything else 60 s or less.
 
 Why: putting the exception first tells the agent what to do with the command it most often gets wrong, and saying it once makes every request shorter.
