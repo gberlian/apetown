@@ -1,0 +1,37 @@
+import { afterEach, expect, test } from "bun:test";
+import { callLLM, type FragmentNode } from "jsx-ai";
+import { Fragment } from "jsx-ai/jsx-runtime";
+import { nextRequest } from "./request-preview.ts";
+import { projectChatOptions, projectChatRequest, checkpointTool, boardStatusTool } from "./project-chat-prompt.ts";
+import { CLAUDE_CODE_LINE, type HarnessConfig } from "./provider.ts";
+
+const realFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = realFetch; });
+
+const tools = () => Fragment({ children: [boardStatusTool(), checkpointTool()] }) as unknown as FragmentNode;
+const system = CLAUDE_CODE_LINE + "\n\nYou are an independent Apetown agent.";
+const cfg: HarnessConfig = { provider: "claude", auth: "oauth", model: "claude-sonnet-5-5" };
+
+test("the Context window's instructions and tools are the ones a turn sends", async () => {
+  const before = { cache: process.env.JSX_AI_PROMPT_CACHE, auth: process.env.JSX_AI_ANTHROPIC_AUTH };
+  const preview = nextRequest(system, tools(), "# Context\n\nBrief.", cfg, "C:/tmp/checkout");
+  // The server's own environment is left as it was.
+  expect(process.env.JSX_AI_PROMPT_CACHE).toBe(before.cache);
+  expect(process.env.JSX_AI_ANTHROPIC_AUTH).toBe(before.auth);
+
+  let sent: any = null;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    sent = JSON.parse(String(init.body));
+    return new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200 });
+  }) as typeof fetch;
+  await callLLM(projectChatRequest(system, tools(), "# Context\n\nBrief.", "hello"), { ...projectChatOptions(cfg, "C:/tmp/checkout"), retries: 0 } as any);
+
+  expect(preview.system).toBe(sent.system.map((block: any) => block.text).join("\n\n"));
+  expect(preview.system.startsWith(CLAUDE_CODE_LINE)).toBe(true);
+  expect(preview.tools.map(tool => tool.name)).toEqual(["board_status", "checkpoint"]);
+  expect(preview.tools.map(tool => tool.schema)).toEqual(sent.tools.map((tool: any) => tool.input_schema));
+  expect(preview.tools.every(tool => tool.tokens > 0)).toBe(true);
+  const { context, instructions, tools: toolTokens, total } = preview.tokens;
+  expect(toolTokens).toBe(preview.tools.reduce((sum, tool) => sum + tool.tokens, 0));
+  expect(total).toBe(context + instructions + toolTokens);
+});

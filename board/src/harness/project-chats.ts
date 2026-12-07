@@ -517,8 +517,9 @@ export async function projectChatView(root: string, ray: string, id: string) {
   const head = headFromFiles(checkout) ?? await git(checkout, ["rev-parse", "--verify", "HEAD"]).catch(() => null);
   return {
     ...chat, watch:projectChatWatch(chat), provider:readConfig(root, ray)?.provider, checkout, head, busy:busy(turns.at(-1)), turnCount:turns.length,
-    // The context file's size in estimated tokens, shown on the Context button (owner 7 Dec).
-    contextTokens:(() => { try { return Math.ceil(statSync(contextPath(dir)).size / 4); } catch { return undefined; } })(),
+    // The whole next request in estimated tokens (context file, instructions, tools), shown on the Context button
+    // (owner 7 Dec); requestTokens has the split.
+    ...await viewRequestTokens(root, ray, id, chat, dir),
     // A working copy being made for this chat's project, shown as "Preparing working copy · 70%" (owner 7 Dec).
     preparing:(() => { const all = preparingProjects(root, ray); return all[projectChatActiveProject(chat) ?? ""] ?? all[id]; })(),
     // Owner 6 Dec: each message shows how long it took and its API price estimate.
@@ -531,6 +532,32 @@ export async function projectChatView(root: string, ray: string, id: string) {
         ms: trace?.ms ?? (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined), usd: usd ?? undefined };
     }),
   };
+}
+
+/** The next request's token split for the chat view, cached until the context file, the chat or the workspace's
+ * provider changes, and for at most a minute (the instructions quote the live board). */
+const tokenCache = new Map<string, { key: string; at: number; tokens: import("./request-preview.ts").RequestTokens }>();
+async function viewRequestTokens(root: string, ray: string, id: string, chat: ProjectChat, dir: string) {
+  const fallback = () => { try { return { contextTokens: Math.ceil(statSync(contextPath(dir)).size / 4) }; } catch { return {}; } };
+  const key = [stampOf(contextPath(dir)), stampOf(path.join(dir, "chat.json")), stampOf(path.join(root, ray, ".board", "harness.json"))].join("|");
+  const cached = tokenCache.get(ray + "/" + id);
+  if (cached && cached.key === key && Date.now() - cached.at < 60_000) return { contextTokens: cached.tokens.total, requestTokens: cached.tokens };
+  try {
+    const { tokens } = await nextChatRequest(root, ray, chat);
+    tokenCache.set(ray + "/" + id, { key, at: Date.now(), tokens });
+    return { contextTokens: tokens.total, requestTokens: tokens };
+  } catch { return fallback(); }
+}
+
+/** The request the chat's next turn sends: the same prompt and options a turn builds (request-preview.ts). */
+async function nextChatRequest(root: string, ray: string, chat: ProjectChat) {
+  const cfg = chatConfig(root, ray, chat);
+  const { projectChatPrompt } = await import("./project-chat-prompt.ts");
+  const { nextRequest } = await import("./request-preview.ts");
+  const project = projectChatActiveProject(chat);
+  const checkout = project ? projectAgentCheckout(root, ray, chat, project) : checkoutPath(root, ray, chat.id);
+  const { system, tools } = projectChatPrompt(ray, chat, checkout, cfg, root, project);
+  return nextRequest(system, tools, readChatContext(root, ray, chat.id), cfg, checkout);
 }
 
 const renderFresh = (chat: ProjectChat) => buildChatContext({ brief: chatBrief(chat), own: [] });
@@ -553,7 +580,10 @@ export async function projectChatContext(root: string, ray: string, id: string) 
     if (json) { lastRequest = { at: turn.at, json }; break; }
   }
   const next = { model:cfg.model, ...extract(projectChatRequest(system, tools, context, "(your next message)")) };
-  return { model:cfg.model, system, toolList, context, chars:context.length, turnRecords:parseContextFile(context).turns.length,
+  // Owner 7 Dec: Instructions and Tools tabs show the system text and tool definitions exactly as the request sends them.
+  const { nextRequest } = await import("./request-preview.ts");
+  const request = nextRequest(system, tools, context, cfg, checkout);
+  return { model:cfg.model, system, toolList, context, request, chars:context.length, turnRecords:parseContextFile(context).turns.length,
     raw:next, lastRequest, busy:busy(turns.at(-1)) };
 }
 

@@ -596,6 +596,45 @@ function contextMd(text) {
   flush(); flushQuote();
   return out.join("");
 }
+// Owner 7 Dec: the Context window also shows the system instructions and the tools exactly as the next request sends
+// them (the server builds them with the turn's own request builder), each tool with its parameters and token count.
+function kTokens1(n) { return n >= 1000 && n < 10000 ? (n / 1000).toFixed(1).replace(/.0$/, "") + "k" : kTokens(n); }
+function schemaType(schema) {
+  if (!schema || typeof schema !== "object") return "";
+  if (Array.isArray(schema.enum)) return schema.enum.map(v => JSON.stringify(v)).join(" | ");
+  const type = [].concat(schema.type || (schema.properties ? "object" : "")).join(" | ");
+  return type === "array" && schema.items ? "array of " + schemaType(schema.items) : type;
+}
+function toolParamsHtml(schema) {
+  const props = schema?.properties || {}, required = new Set(schema?.required || []), names = Object.keys(props);
+  if (!names.length) return '<p class="mute">No parameters.</p>';
+  return '<ul class="tool-params">' + names.map(name => {
+    const prop = props[name] || {};
+    return '<li><code>' + esc(name) + '</code> <span class="mute">' + esc([schemaType(prop), required.has(name) ? "required" : ""].filter(Boolean).join(" · ")) + '</span>' +
+      (prop.description ? '<div>' + esc(prop.description) + '</div>' : "") + (prop.properties ? toolParamsHtml(prop) : "") + '</li>';
+  }).join("") + '</ul>';
+}
+function requestPartsHtml(req) {
+  return '<div data-request-part="instructions" hidden><pre class="request-text" tabindex="0" aria-label="Instructions">' + esc(req.system) + '</pre></div>' +
+    '<div data-request-part="tools" hidden><label class="sk trace-switch">JSON <input type="checkbox" role="switch" data-tools-json aria-label="Show each tool' + "'" + 's JSON definition"></label>' +
+    '<div class="ctx-rows tool-defs">' + req.tools.map(tool =>
+      '<details><summary><code>' + esc(tool.name) + '</code><span class="tool-line">' + esc(tool.description.split(String.fromCharCode(10))[0]) + '</span><span class="n">' + esc(kTokens1(tool.tokens)) + '</span></summary>' +
+      '<div data-tool-view="read"><p>' + esc(tool.description) + '</p>' + toolParamsHtml(tool.schema) + '</div>' +
+      '<pre data-tool-view="json" hidden>' + esc(JSON.stringify({ name:tool.name, description:tool.description, input_schema:tool.schema }, null, 2)) + '</pre></details>').join("") +
+      '<p class="tool-total"><span>' + req.tools.length + (req.tools.length === 1 ? " tool" : " tools") + '</span><span class="n">' + esc(kTokens1(req.tokens.tools)) + '</span></p>' +
+    '</div></div>';
+}
+function wireRequestTabs() {
+  const tabs = pbody.querySelectorAll("[data-request-tab]");
+  for (const tab of tabs) tab.onclick = () => {
+    for (const other of tabs) other.setAttribute("aria-selected", String(other === tab));
+    for (const part of pbody.querySelectorAll("[data-request-part]")) part.hidden = part.dataset.requestPart !== tab.dataset.requestTab;
+  };
+  const json = pbody.querySelector("[data-tools-json]");
+  if (json) json.onchange = () => {
+    for (const view of pbody.querySelectorAll("[data-tool-view]")) view.hidden = (view.dataset.toolView === "json") !== json.checked;
+  };
+}
 contextButton.onclick = async () => {
   if (!TASK_BOARD) agentMenu.hidePopover();
   let id;
@@ -604,8 +643,13 @@ contextButton.onclick = async () => {
   openChatInspection("Context", thisChatUrl(id) + "/context", data => {
     const last = data.lastRequest;
     const when = last ? new Date(last.at).toLocaleString([], { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }) : "";
+    const req = data.request, split = req?.tokens;
     pbody.innerHTML = '<div class="pcard trace"><h2>Context</h2><p class="trace-meta">' +
-      esc([data.model, data.turnRecords + (data.turnRecords === 1 ? " turn" : " turns"), Math.round(data.chars / 1000) + "k characters"].join(" · ")) + '</p>' +
+      esc([data.model, ...(split ? ["context " + kTokens1(split.context), "instructions " + kTokens1(split.instructions), "tools " + kTokens1(split.tools),
+        kTokens1(split.total) + " tokens"] : [data.turnRecords + (data.turnRecords === 1 ? " turn" : " turns"), Math.round(data.chars / 1000) + "k characters"])].join(" · ")) + '</p>' +
+      (req ? '<div class="card-tabs" role="tablist" aria-label="Request parts">' + [["context", "Context"], ["instructions", "Instructions"], ["tools", "Tools"]].map(([key, label], i) =>
+        '<button type="button" role="tab" data-request-tab="' + key + '" aria-selected="' + (i === 0) + '">' + label + '</button>').join("") + '</div>' : "") +
+      '<div data-request-part="context">' +
       '<label class="sk trace-switch">Source <input type="checkbox" role="switch" data-context-switch aria-label="Show the context file' + "'" + 's Markdown source"></label>' +
       '<div class="trace-said msg context-rendered" data-context-rendered>' + contextMd(data.context) + '</div>' +
       '<form data-context-form hidden><textarea name="context" aria-label="Context" spellcheck="false" maxlength="400000"' + (P?.editEnabled ? "" : " readonly") +
@@ -613,7 +657,9 @@ contextButton.onclick = async () => {
       esc(data.context) + '</textarea>' +
       (P?.editEnabled ? '<div class="compose-bar"><output class="mute" aria-live="polite"></output><button type="submit" disabled>Save</button></div>' : "") + '</form>' +
       '<details><summary>' + (last ? "Last request as sent · " + esc(when) : "Next request") + '</summary>' +
-      tracePayload("JSON", last ? last.json : JSON.stringify(data.raw, null, 2)) + '</details></div>';
+      tracePayload("JSON", last ? last.json : JSON.stringify(data.raw, null, 2)) + '</details></div>' +
+      (req ? requestPartsHtml(req) : "") + '</div>';
+    wireRequestTabs();
     const form = pbody.querySelector("[data-context-form]");
     const area = form.elements.context, save = form.querySelector("button"), out = form.querySelector("output");
     const rendered = pbody.querySelector("[data-context-rendered]"), toggle = pbody.querySelector("[data-context-switch]");
