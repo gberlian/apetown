@@ -118,6 +118,7 @@ export const DELIVERY_BOARD_CSS = `
 .task-heading { display:flex; justify-content:space-between; gap:8px; align-items:center; margin:0 0 8px; }
 .task-heading h3 { margin:0; font-size:15px; font-weight:600; }
 .task-count { font-variant-numeric:tabular-nums; font-size:12px; color:var(--mute); }
+.task-heading [data-write-missing] { margin-left:auto; }
 .task-lane.failing h3 { color:var(--fail); }
 .task-lane.passing h3 { color:var(--pass); }
 .task-lane.turn-failures { grid-column:1 / -1; }
@@ -495,9 +496,9 @@ function taskHtml(task) {
   const output = task.verdict?.output?.trim().split(String.fromCharCode(10)).find(line => line.trim());
   const writing = task.checking || writingChecks.has(task.id);
   const info = writing ? (task.verdict ? "Running validation…" : "Writing check…") :
-    task.question ? "Needs detail" : task.error ? "Check failed to write" : (output ? output.replace(/^(PASS|FAIL):\\s*/i, "") : task.queue?.note || "Waiting for a check");
-  // Unchecked: one quiet button writes the check now, out of order (Retry after a failed draft).
-  const action = P?.editEnabled && !task.archived && !task.verdict && !writing && !task.question ? '<button type="button" class="quiet" data-write-check="' + esc(task.id) +
+    task.question || task.error || !task.script || !output ? taskWord(task) : output.replace(/^(PASS|FAIL):\\s*/i, "");
+  // No check yet: one quiet button has the board write it now (Retry after a failed draft).
+  const action = P?.editEnabled && !task.archived && !task.verdict && !task.script && !writing && !task.question ? '<button type="button" class="quiet" data-write-check="' + esc(task.id) +
     '" data-task-project="' + esc(task.project) + '">' + (task.error ? "Retry" : "Write check") + '</button>' : "";
   return '<div role="button" tabindex="0" class="board-task-card" data-task-id="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '">' +
     cardMenu(' data-task-ref="' + esc(task.id) + '" data-task-project="' + esc(task.project) + '"', task.text, !!task.archived) +
@@ -514,7 +515,7 @@ function cardMenu(attrs, title, archived) {
 // Projects whose archived cards are shown (the Archived filter under the lanes).
 const showArchived = new Set();
 async function cardAction(button) {
-  const { cardAction: action, taskRef, cardRef, taskProject } = button.dataset;
+  const { cardAction: action, taskRef, taskProject } = button.dataset;
   const card = button.closest(".board-task-card"), output = button.parentElement.querySelector("output");
   const title = card?.querySelector(".task-card-title")?.textContent || "this card";
   // Delete asks once, in the menu.
@@ -525,20 +526,12 @@ async function cardAction(button) {
   }
   button.disabled = true;
   try {
-    if (taskRef) {
-      await projectAction(deliveryUrl + "/" + taskProject + "/tasks/" + taskRef, action === "delete" ? { delete:true } : { archive:action === "archive" });
-      const project = deliveryData?.projects.find(item => item.id === taskProject);
-      if (project) project.tasks = action === "delete" ? project.tasks.filter(item => item.id !== taskRef)
-        : project.tasks.map(item => item.id === taskRef ? { ...item, archived:action === "archive" ? new Date().toISOString() : undefined } : item);
-    } else {
-      const item = P?.results?.find(result => result.id === taskProject)?.cards?.find(entry => String(entry.index) === cardRef);
-      await post(API + "/edit", { op:action === "delete" ? "card-delete" : "card-archive", id:taskProject, index:Number(cardRef), text:item?.text, archive:action === "archive" });
-      if (item && action !== "delete") item.mark = action === "archive" ? "-" : " ";
-      if (item && action === "delete") item.mark = "-deleted";
-    }
+    await projectAction(deliveryUrl + "/" + taskProject + "/tasks/" + taskRef, action === "delete" ? { delete:true } : { archive:action === "archive" });
+    const project = deliveryData?.projects.find(item => item.id === taskProject);
+    if (project) project.tasks = action === "delete" ? project.tasks.filter(item => item.id !== taskRef)
+      : project.tasks.map(item => item.id === taskRef ? { ...item, archived:action === "archive" ? new Date().toISOString() : undefined } : item);
     card?.remove();
     renderDeliveryBoard();
-    if (!taskRef) void load(true);
     void loadDeliveryBoard();
   } catch (error) {
     button.disabled = false;
@@ -546,14 +539,12 @@ async function cardAction(button) {
   }
 }
 async function writeCheck(button) {
-  const { writeCheck: taskId, writeCard, taskProject } = button.dataset;
+  const { writeCheck: taskId, taskProject } = button.dataset;
   const project = deliveryData?.projects.find(item => item.id === taskProject);
-  const card = writeCard !== undefined && P?.results?.find(result => result.id === taskProject)?.cards?.find(item => String(item.index) === writeCard);
   button.disabled = true;
   button.textContent = "Writing check…";
   try {
-    const task = taskId ? await projectAction(deliveryUrl + "/" + taskProject + "/tasks/" + taskId, { prepare:true })
-      : await projectAction(deliveryUrl + "/" + taskProject + "/tasks", { id:crypto.randomUUID(), text:card.text, prepare:true });
+    const task = await projectAction(deliveryUrl + "/" + taskProject + "/tasks/" + taskId, { prepare:true });
     writingChecks.add(task.id);
     setTimeout(() => writingChecks.delete(task.id), 6000);
     if (project) project.tasks = [...(project.tasks || []).filter(item => item.id !== task.id), { ...task, checking:true }];
@@ -593,29 +584,21 @@ function openBoardServices() {
 }
 function projectTasksHtml(project) {
   const tasks = project.tasks || [];
-  const old = project.legacy ? P?.results?.find(result => result.id === project.id)?.cards || [] : [];
-  // A plan card whose check was written is shown as its task, not twice.
-  const written = new Set(tasks.map(task => task.text));
-  const historical = (card, inbox) => '<div role="button" tabindex="0" class="board-task-card" data-legacy-task="' + esc(card.index) + '" data-task-project="' + esc(project.id) + '">' +
-    cardMenu(' data-card-ref="' + esc(card.index) + '" data-task-project="' + esc(project.id) + '"', card.text, card.mark === "-") +
-    '<span class="task-card-title">' + esc(card.text) + '</span>' + (inbox && cardLaneWord(card) ? '<small>' + esc(cardLaneWord(card)) + '</small>' : "") +
-    (inbox && P?.editEnabled ? '<button type="button" class="quiet" data-write-card="' +
-    esc(card.index) + '" data-task-project="' + esc(project.id) + '">Write check</button>' : "") + '</div>';
-  // Archived cards (task archived, or a plan line marked [-]) leave the lanes; the Archived filter shows them with Restore.
-  const archivedCards = tasks.filter(task => task.archived).map(taskHtml)
-    .concat(old.filter(card => card.mark === "-" && !written.has(card.text)).map(card => historical(card, false)));
-  // Lanes come from taskLane and cardLane (card-lane.ts), the server's own rule: Passing only when the card's check ran
-  // and passed; a tick without a check stays in the Inbox as "Done · no check" (owner 7 Dec).
-  const live = tasks.filter(task => !task.archived), plan = old.filter(card => card.mark !== "-" && card.mark !== "-deleted" && !written.has(card.text));
-  const laneOf = lane => live.filter(task => taskLane(task) === lane).map(taskHtml)
-    .concat(plan.filter(card => cardLane(card) === lane).map(card => historical(card, lane === "inbox")));
+  // Archived cards leave the lanes; the Archived filter shows them with Restore.
+  const archivedCards = tasks.filter(task => task.archived).map(taskHtml);
+  // Lanes come from taskLane (card-lane.ts), the server's own rule: Passing only when the card's check ran and passed.
+  const live = tasks.filter(task => !task.archived);
+  const laneOf = lane => live.filter(task => taskLane(task) === lane).map(taskHtml);
   const inbox = laneOf("inbox"), failing = laneOf("failing"), passing = laneOf("passing");
-  const heading = (title, count) => '<div class="task-heading"><h3>' + title + '</h3><span class="task-count">' + (count || "") + '</span></div>';
+  const heading = (title, count, extra = "") => '<div class="task-heading"><h3>' + title + '</h3>' + extra + '<span class="task-count">' + (count || "") + '</span></div>';
+  // One project-level action for every card without a check (owner 7 Dec): a single message to the project's agent.
+  const missing = live.filter(task => !task.script).length;
+  const writeAll = P?.editEnabled && missing ? '<button type="button" class="quiet" data-write-missing="' + esc(project.id) + '">Write missing checks</button>' : "";
   // An empty lane is left out (no "None" sections).
   const lane = (title, list) => list.length ? '<section class="task-lane ' + title.toLowerCase() + '">' + heading(title, list.length) +
     '<div class="task-items">' + list.join("") + '</div></section>' : "";
   const error = taskErrors.get(project.id);
-  return '<section class="task-inbox" aria-label="Requirements">' + heading("Inbox", inbox.length) +
+  return '<section class="task-inbox" aria-label="Requirements">' + heading("Inbox", inbox.length, writeAll) +
     (P?.editEnabled ? '<form class="task-add" data-add-task="' + esc(project.id) +
       '"><textarea rows="1" name="text" maxlength="4000" required aria-label="New requirement" placeholder="Describe a requirement…">' +
       esc(taskDrafts.get(project.id)?.text || "") + '</textarea><button type="submit">Add</button></form>' : "") +
@@ -624,6 +607,31 @@ function projectTasksHtml(project) {
     lane("Failing", failing) + lane("Passing", passing) + (archivedCards.length ? '<div class="task-archived"><button type="button" class="quiet" data-show-archived="' +
       esc(project.id) + '" aria-pressed="' + showArchived.has(project.id) + '">Archived · ' + archivedCards.length + '</button>' +
       (showArchived.has(project.id) ? '<div class="task-items">' + archivedCards.join("") + '</div>' : "") + '</div>' : "") + '</div>';
+}
+/** The text "Write missing checks" sends to the project's agent: every card without a check, by ID, and what to do. */
+function missingChecksMessage(project) {
+  const missing = (project.tasks || []).filter(task => !task.archived && !task.script);
+  return "Write a check for each requirement below; none of them has one yet. For each, look at the code first, then call check_save " +
+    "with the card ID and a script that tests real behaviour: run the code or its tests, or request the URL, and judge the output " +
+    "(never grep the source for keywords). When all are saved, reply with one line per requirement: what its check runs and whether it passed or failed." +
+    String.fromCharCode(10, 10) + missing.map(task => "- " + task.id + ": " + task.text.replace(/\\s+/g, " ").slice(0, 300)).join(String.fromCharCode(10));
+}
+async function writeMissingChecks(button) {
+  const project = deliveryData?.projects.find(item => item.id === button.dataset.writeMissing);
+  if (!project) return;
+  button.disabled = true;
+  button.textContent = "Sending…";
+  try {
+    await projectAction(deliveryUrl + "/" + project.id + "/chat", { id:crypto.randomUUID(), text:missingChecksMessage(project) });
+    button.textContent = "Sent to the agent";
+    await loadParallelChats();
+    void loadDeliveryBoard();
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = "Write missing checks";
+    const note = rpm.querySelector(".task-add-error");
+    if (note) note.textContent = error.message;
+  }
 }
 function renderProjectNav(projects, project) {
   const info = P ? briefField("Vision", "vision", P.vision) + briefField("Purpose", "purpose", P.purpose) : "";
@@ -958,12 +966,12 @@ function inspectBoardTask(task, reopen = false) {
   const runs = taskRuns(task);
   if (!Number.isInteger(session.run) || session.run >= runs.length || session.runCount !== runs.length) session.run = runs.length - 1;
   session.runCount = runs.length;
-  const status = verdict ? (verdict.exit === 0 ? "Passing" : "Failing") : task.checking ? "Writing check" : task.question ? "Needs detail to write a check" : task.error ? "Check could not be written" : "Inbox";
+  const status = verdict ? (verdict.exit === 0 ? "Passing" : "Failing") : task.checking ? "Writing check" : task.question ? "Needs detail to write a check" : task.error ? (task.script ? "Check could not run" : "Check could not be written") : taskWord(task) || "Inbox";
   const result = '<div class="task-result"><strong class="' + (verdict ? status.toLowerCase() : task.error && !task.question ? "failing" : "") + '">' + status + '</strong>' +
     (verdict ? '<span>' + esc(agent?.title ? agent.title + "’s checkout" : verdict.agent ? "Agent checkout" : "Workspace checkout") +
       '</span><time datetime="' + esc(verdict.at) + '">' + esc(plainTime(verdict.at)) + '</time>' : "") + '</div>';
-  const rerun = P?.editEnabled && (verdict || task.error && !task.question) ? '<button type="button" data-rerun-board-task' +
-    (task.checking ? " disabled" : "") + '>' + (task.checking ? "Checking…" : verdict ? "Run check" : "Retry") + '</button>' : "";
+  const rerun = P?.editEnabled && (task.script || task.error && !task.question) ? '<button type="button" data-rerun-board-task' +
+    (task.checking ? " disabled" : "") + '>' + (task.checking ? "Checking…" : task.script ? "Run check" : "Retry") + '</button>' : "";
   const commit = verdict?.agent && verdict.commit ? '<a data-verification-commit href="/board/diff?' +
     esc(new URLSearchParams({ ray: RAY, hash: verdict.commit, ...(project?.repository ? { project: task.project } : {}) }).toString()) + '" title="' + esc(verdict.commit) + '">Review commit <code>' +
     esc(verdict.commit.slice(0, 8)) + '</code></a>' : "";
@@ -985,7 +993,6 @@ function inspectBoardTask(task, reopen = false) {
     (task.details ? '<p class="task-details">' + esc(task.details) + '</p>' : "") +
     result + (rerun || commit ? '<div class="task-detail-actions">' + rerun + commit + '</div>' : "") +
     '<output class="delivery-error" role="status">' + esc(task.question ? "" : task.error || "") + '</output>' + needsDetail +
-    (!verdict && !task.error && !task.checking ? '<p class="mute">' + esc(task.queue?.note || "Waiting for a check") + '</p>' : "") +
     (scriptColumn || outputColumn ? '<div class="check-grid">' + scriptColumn + outputColumn + '</div>' : "") +
     (runs.length > 1 ? '<h3>Runs</h3><div class="check-runs">' + runRowsHtml(runs, session.run) + '</div>' : "") + '</div>');
   for (const row of pbody.querySelectorAll("[data-run-index]")) row.addEventListener("click", () => {
@@ -1071,12 +1078,12 @@ function inspectBoardTask(task, reopen = false) {
     button.disabled = true;
     button.textContent = "Checking…";
     try {
-      const next = await projectAction(deliveryUrl + "/" + task.project + "/tasks/" + task.id, task.verdict ? {} : { prepare:true });
+      const next = await projectAction(deliveryUrl + "/" + task.project + "/tasks/" + task.id, task.script ? {} : { prepare:true });
       if (panelCard === session) inspectBoardTask(next, true);
       void loadDeliveryBoard();
     } catch (error) {
       button.disabled = false;
-      button.textContent = task.verdict ? "Run check" : "Retry";
+      button.textContent = task.script ? "Run check" : "Retry";
       if (panelCard === session) pbody.querySelector("output").textContent = error.message;
     } finally { session.checking = false; }
   };
@@ -1096,8 +1103,9 @@ rpm.addEventListener("click", e => {
     renderDeliveryBoard();
     return;
   }
-  if (control.dataset.writeCheck || control.dataset.writeCard !== undefined) { void writeCheck(control); return; }
-  const { taskId, taskProject, legacyTask } = control.dataset;
+  if (control.dataset.writeCheck) { void writeCheck(control); return; }
+  if (control.dataset.writeMissing) { void writeMissingChecks(control); return; }
+  const { taskId, taskProject } = control.dataset;
   if (control.dataset.editSummary) { void openSummaryEditor(control.dataset.editSummary); return; }
   if (control.dataset.previewTab) {
     const files = control.dataset.previewTab === "files";
@@ -1110,8 +1118,7 @@ rpm.addEventListener("click", e => {
     const project = deliveryData?.projects.find(item => item.id === selectedProject);
     const preview = project && projectPreview(project);
     if (preview) void openSidebarDocument(preview);
-  } else if (legacyTask !== undefined) openCard(taskProject, Number(legacyTask));
-  else if (taskId) {
+  } else if (taskId) {
     const task = deliveryData?.projects.find(project => project.id === taskProject)?.tasks.find(item => item.id === taskId);
     if (task) inspectBoardTask(task);
   }

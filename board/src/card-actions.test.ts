@@ -11,6 +11,7 @@ import { createNewProject } from "./new-project.ts";
 import { applyEdit } from "./projects-api.ts";
 import { parseRpm } from "./rpm.ts";
 import { boardStatus } from "./harness/board-status.ts";
+import { migratePlanCards } from "./migrate-plan-cards.ts";
 
 async function workspace(root: string, ray: string) {
   await createNewProject(root, { name: ray, mission: "Build a verified file", provider: "codex" }, {
@@ -66,17 +67,21 @@ test("a GOALS.md card is archived as [-], restored, and deleted with its own lin
   expect(() => applyEdit(GOALS, { op: "card-delete", id: "1", index: 0, text: "Second card" })).toThrow("changed");
 });
 
-test("the agent's board_card tool edits a numbered project's GOALS.md card", async () => {
+test("the agent's board_card tool edits a numbered project's cards (its plan lines, moved to cards)", async () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "apetown-card-")));
   try {
     const ray = "goals-card";
     await workspace(root, ray);
     const file = path.join(root, ray, "GOALS.md");
     writeFileSync(file, GOALS);
+    expect(migratePlanCards(root, ray)).toBe(4);
     expect(await boardCardAction(root, ray, "1", "Third", "archive")).toContain("Archived");
-    expect(readFileSync(file, "utf8")).toContain("  - [-] Third card (owner, 20m)");
+    expect(boardTasks(root, ray, "1").map(task => task.text)).not.toContain("Third card");
+    expect(await boardCardAction(root, ray, "1", "Third", "restore")).toContain("Restored");
     expect(await boardCardAction(root, ray, "1", "Third", "delete")).toContain("Deleted");
-    expect(readFileSync(file, "utf8")).not.toContain("Third card");
+    expect(boardTasks(root, ray, "1", true).map(task => task.text)).toEqual(["First card", "Second card", "Second look"]);
+    // GOALS.md itself is left as it was.
+    expect(readFileSync(file, "utf8")).toBe(GOALS);
     await expect(boardCardAction(root, ray, "1", "S", "delete")).rejects.toThrow("Several");
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

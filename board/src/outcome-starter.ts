@@ -8,6 +8,7 @@
  * only allows the board as its parent (frame-ancestors), such as apetown.space, then loads inside them. */
 import { createHash } from "node:crypto";
 import { boardTasks, taskColumn, type BoardTask } from "./board-tasks.ts";
+import { taskWord } from "./card-lane.ts";
 import { OUTCOME_PAGE, OUTCOME_POLICY, getBoardProject, projectCodeRepository, projectPreviewSettings, projectPreviewUrl, repositoryPreviews } from "./delivery-projects.ts";
 
 
@@ -16,9 +17,7 @@ const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ 
 function state(task: BoardTask & { checking?: boolean }) {
   const lane = taskColumn(task);
   if (lane !== "Inbox") return lane;
-  if (task.question) return "Needs detail";
-  if (task.error) return "Check failed to write";
-  return "Waiting for a check";
+  return taskWord(task) || "Inbox";
 }
 function when(iso: string | undefined) {
   if (!iso) return "";

@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { CARD_LANE_JS, cardLane, cardLaneWord, taskLane } from "./card-lane.ts";
+import { CARD_LANE_JS, cardLane, cardLaneWord, taskLane, taskWord } from "./card-lane.ts";
+import { migratePlanCards } from "./migrate-plan-cards.ts";
 import { taskColumn, type BoardTask } from "./board-tasks.ts";
 import { cardCheckId } from "./checks.ts";
 import { boardStatus } from "./harness/board-status.ts";
@@ -46,7 +47,7 @@ test("the page scripts embed the same functions and they agree", () => {
   for (const c of cards) { assert.equal(page.cardLane(c), cardLane(c)); assert.equal(page.cardLaneWord(c), cardLaneWord(c)); }
 });
 
-test("board_status and the projects list sort GOALS.md cards by their check, not their tick", () => {
+test("plan lines become cards once; board_status and the projects list never count a tick as a pass", () => {
   const root = mkdtempSync(path.join(tmpdir(), "card-lane-"));
   const home = process.env.APETOWN_HOME;
   try {
@@ -70,13 +71,16 @@ test("board_status and the projects list sort GOALS.md cards by their check, not
       [ray + "/" + cardCheckId("1", "Presentation starts with one command")]: [record("fail")],
     } }));
     process.env.APETOWN_HOME = dataDir;
+    // The plan lines are moved to cards once; board_status then lists them as cards, by their check, never their tick.
+    assert.equal(migratePlanCards(root, ray), 4);
+    assert.equal(migratePlanCards(root, ray), 0, "once");
     const status = boardStatus(root, ray, "1");
     const section = (name: string) => status.split("## ").find(part => part.startsWith(name)) ?? "";
-    assert.match(section("Inbox"), /Formulas render in the book \(Done · no check\)/);
-    assert.match(section("Inbox"), /Send the series/);
-    assert.match(section("Passing"), /Parts checked against the model/);
+    assert.match(section("Inbox"), /Formulas render in the book \(No check yet\)/);
+    assert.match(section("Inbox"), /Send the series \(No check yet\)/);
+    assert.match(section("Inbox"), /Parts checked against the model \(Check not run yet\)/);
     assert.doesNotMatch(section("Passing"), /Formulas/);
-    assert.match(section("Failing"), /Presentation starts with one command/);
+    assert.doesNotMatch(status, /plan card/);
 
     const rows = listProjects(root, [], {}, Date.now(), true, (_ray, result, step) => step.text.startsWith("Parts") ? "pass" : step.text.startsWith("Presentation") ? "fail" : null);
     const result = rows.find(row => row.ray === ray)?.results[0];
@@ -86,4 +90,15 @@ test("board_status and the projects list sort GOALS.md cards by their check, not
     if (home === undefined) delete process.env.APETOWN_HOME; else process.env.APETOWN_HOME = home;
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("an Inbox card says where its check stands in plain words, never Queued", () => {
+  assert.equal(taskWord(task({})), "No check yet");
+  assert.equal(taskWord(task({ script: "x" })), "Check not run yet");
+  assert.equal(taskWord(task({ script: "x", verdict: verdict(0) })), "");
+  assert.equal(taskWord(task({ error: "model down" })), "Check failed to write");
+  assert.equal(taskWord(task({ script: "x", error: "no verdict" })), "Check could not run");
+  assert.equal(taskWord(task({ question: "Which page?", error: "Which page?" })), "Needs detail");
+  const page = new Function(CARD_LANE_JS + "\nreturn { taskWord };")();
+  assert.equal(page.taskWord(task({})), "No check yet");
 });

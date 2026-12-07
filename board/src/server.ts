@@ -24,7 +24,7 @@ import { renderDoc, serveDocAsset, safeUnder } from './docs-page.ts';
 import { handleHarnessRoutes, isHarnessProject } from './harness-routes.ts';
 import { handleProjectChats, PROJECT_CHAT_ROUTE } from './project-chat-routes.ts';
 import { handleDeliveryProjects, DELIVERY_ROUTE } from './delivery-project-routes.ts';
-import { startBoardValidator } from './board-validator.ts';
+import { migrateAllPlanCards } from './migrate-plan-cards.ts';
 import { resumeInterruptedTurns, runningTurns } from './harness/project-chats.ts';
 import { startTurnChecks } from './turn-checks.ts';
 import { handleTasksApi, handleTaskRecheck } from './harness/tasks-api.ts';
@@ -44,6 +44,8 @@ import { startJobScanStore } from './jobs-cache-store.ts';
 const markdownModule = readFileSync(new URL(import.meta.resolve("markdown-it/browser")));
 const s=settings();
 process.env.APETOWN_WORKSPACE_ROOT = s.root;
+// Owner 7 Dec: GOALS.md plan lines become requirement cards, once per workspace (a backup is kept in .board/projects/backup).
+{const moved=migrateAllPlanCards(s.root,projectNames(s.root));if(moved)console.log('Plan lines moved to requirement cards: '+moved);}
 const config=loadConfig();
 const decisions=new DecisionService(s.root);
 const checks=new CheckService(s.root,installDir(),Date.now,false,config.features?.priorityChecks);
@@ -55,7 +57,6 @@ if((s as {scheduledChecks?:boolean}).scheduledChecks!==false){const scan=setInte
 if(process.env.APETOWN_AGENTS!=='off'){
 // Project services (.board/services.json) run as the board's children on the project's port and are kept alive.
 startServiceManager(s.root,config.features);
-startBoardValidator(s.root);
 // Owner 7 Dec: turns a restart cut off continue by themselves once the board is back.
 setTimeout(() => { for (const ray of projectNames(s.root)) { try { const resumed = resumeInterruptedTurns(s.root, ray); if (resumed.length) console.log('Resumed after a board restart: ' + ray + ' ' + resumed.join(', ')); } catch (error) { console.error('Resuming turns in ' + ray + ':', error); } } }, 4000).unref?.();
 // Owner 6 Dec: every project's checks run after each agent turn; a failure starts the next turn.

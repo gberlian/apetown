@@ -10,7 +10,8 @@ import { gitQueued } from "./git-queue.ts";
 import { readConfig } from "./harness/provider.ts";
 import { addBoardTask, addTaskDetail, applyBoardVerdict, archiveBoardTask, boardTask, boardTasks, deleteBoardTask, isBoardTaskChecking, reviseInboxTask, runBoardValidation, saveBoardTask, withTaskCheck, type BoardTask } from "./board-tasks.ts";
 import { regenerateTaskCheck, saveTaskCheck } from "./card-actions.ts";
-import { boardQueue, checksBeingWritten, writeBoardCheck } from "./board-validator.ts";
+import { checksBeingWritten, writeBoardCheck } from "./board-validator.ts";
+import { migratePlanCards } from "./migrate-plan-cards.ts";
 import { answerBySignature } from "./conditional.ts";
 import { children, fingerprint } from "./change-gate.ts";
 import { lastTurnChecks } from "./turn-checks.ts";
@@ -81,11 +82,12 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
         if (file === OUTCOME_PAGE && !projectRepositoryHas(root, ray!, id, OUTCOME_PAGE)) return starterOutcomePage(root, ray!, id, new URL(req.url).hostname);
         return openRepositoryPreview(root, ray!, id, file);
       }
+      // A workspace that appeared after the board started moves its plan lines to cards here, once.
+      if (!id) try { migratePlanCards(root, ray!); } catch (error) { console.error("Moving plan lines to cards:", error); }
       if (!id) return await answerBySignature(req, "projects:" + ray + ":" + new URL(req.url).hostname, projectListSignature(root, ray!), LIST_MAX_AGE_MS, () => {
         const chats = listProjectChats(root, ray!), projects = boardProjects(root, ray!);
         const tasks = new Map(projects.map(project => [project.id, boardTasks(root, ray!, project.id, true).map(task =>
           ({ ...task, checking: isBoardTaskChecking(root, ray!, project.id, task.id) }))]));
-        const queue = boardQueue(root, ray!, [...tasks.values()].flat().filter(task => !task.archived));
         return { connected: !!readConfig(root, ray!), projects: projects.map(project => {
           const repository = projectCodeRepository(root, ray!, project.id);
           const artifacts = listArtifacts(root, ray!, project.id);
@@ -101,7 +103,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
             previewPort:settings.port, previewMicrophone:settings.microphone, previewUrl,
             previewKey:selectProjectPreview(project, artifacts, previews, settings.port, previewUrl)?.key,
             lastChecks: lastTurnChecks(root, ray!, project.id),
-            tasks: tasks.get(project.id)!.map(task => ({ ...task, queue: queue.get(task.id) })),
+            tasks: tasks.get(project.id)!,
             artifacts,
           };
         }) };
@@ -154,14 +156,7 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
       if (!artifact) {
         const body = await req.json().catch(() => null);
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new DeliveryError("Invalid request.");
-        // Write check on a plan card: the card becomes a task (the same one on a second press) and its check starts now.
-        const existing = body.prepare === true && typeof body.text === "string"
-          ? boardTasks(root, ray!, id).find(task => task.text === body.text.trim()) : undefined;
-        const task = existing ?? addBoardTask(root, ray!, id, body);
-        if (body.prepare === true) {
-          if (!task.verdict) writeBoardCheck(root, ray!, id, task.id);
-          return Response.json({ ...boardTask(root, ray!, id, task.id), checking: !task.verdict }, { status: 202 });
-        }
+        const task = addBoardTask(root, ray!, id, body);
         if (readConfig(root, ray!)) {
           void enableDeliveryAgent(root, ray!, getBoardProject(root, ray!, id)).catch(error => console.error("Project agent:", error));
         }
@@ -193,8 +188,8 @@ export async function handleDeliveryProjects(req: Request, root: string, names: 
           return revised;
         }
         let next: BoardTask = { ...task, error: undefined };
-        if (task.verdict && task.script) {
-          const agent = task.verdict.agent;
+        if (task.script) {
+          const agent = task.verdict?.agent;
           const cwd = agent ? checkoutPath(root, ray!, getProjectChat(root, ray!, agent).id)
             : projectCodeRepository(root, ray!, id) || path.join(root, ray!);
           next = applyBoardVerdict(task, await runBoardValidation(task.script, cwd, agent));

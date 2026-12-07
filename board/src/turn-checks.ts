@@ -1,7 +1,7 @@
 /**
  * Checks after every turn (owner 6 Dec, revised the same night: "rerunning the same turn rarely helps"). When a project
  * agent's turn ends with a reply, the board runs every requirement of that project (the result's own check line, each
- * card's check line, each card in the task inbox that has a saved validator) and records the results where the board
+ * card that has a saved check) and records the results where the board
  * shows them: each card's lane, and the project's "after the last turn" line (lastTurnChecks). It never starts a turn
  * by itself: a failure is information for the owner, not a reason to spend another turn.
  *
@@ -10,13 +10,12 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { applyBoardVerdict, boardTasks, runBoardValidation, saveBoardTask, withTaskCheck } from "./board-tasks.ts";
-import { cardCheckId, parseCheckDeclaration, type CheckService, type CheckSpec } from "./checks.ts";
+import { parseCheckDeclaration, type CheckService, type CheckSpec } from "./checks.ts";
 import { projectCodeRepository } from "./delivery-projects.ts";
 import { readRayGoals } from "./goals.ts";
 import { atomicWrite } from "./harness/tasks.ts";
 import { CHAT_ID, checkoutPath, getProjectChat, listProjectChats, prepareProjectCheckout } from "./harness/project-chats.ts";
 import { projectNames } from "./projects.ts";
-import { parseRpm } from "./rpm.ts";
 
 
 export type Requirement = { name: string; declaration: string; run: () => Promise<{ pass: boolean; output: string }> };
@@ -63,7 +62,7 @@ export function newestTurn(root: string, ray: string, id: string): Turn | undefi
   try { return JSON.parse(readFileSync(path.join(dir, best.file), "utf8")); } catch { return undefined; }
 }
 
-/** Every requirement of one project: its result check, each card's own check line, each inbox card with a validator. */
+/** Every requirement of one project: its result check and each card with a saved check. */
 export function projectRequirements(root: string, ray: string, project: string, checks: CheckService, agent?: { id: string; checkout: string }): Requirement[] {
   const out: Requirement[] = [];
   const workspace = path.join(root, ray);
@@ -77,12 +76,7 @@ export function projectRequirements(root: string, ray: string, project: string, 
     const declaration = (goal?.checkDeclarations ?? []).join("\n");
     const spec = parseCheckDeclaration(declaration);
     if (goal && spec && spec.kind !== "manual") out.push({ name: "Result: " + goal.title, declaration, run: record(goal.id, spec) });
-    const result = parseRpm(readFileSync(path.join(workspace, "GOALS.md"), "utf8"), ray).results.find(r => r.id === project);
-    for (const step of result?.steps ?? []) {
-      const cardSpec = parseCheckDeclaration(step.check ?? "");
-      if (!cardSpec || cardSpec.kind === "manual") continue;
-      out.push({ name: "Card: " + step.text.replace(/^\*\s*/, "").slice(0, 120), declaration: step.check!, run: record(cardCheckId(project, step.text), cardSpec) });
-    }
+    // A plan line's own check line moved into its card's script (migrate-plan-cards.ts); the cards run below.
   }
   for (const task of boardTasks(root, ray, project)) {
     if (!task.script) continue;

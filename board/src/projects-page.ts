@@ -899,7 +899,7 @@ function render() {
     const lanes = { failing: [], running: [], done: [], waiting: [], planned: [] };
     // An archived card ([-], owner 7 Dec) stays out of the lanes.
     for (const card of r.cards) if (card.mark !== "-") lanes[colOf(r.id, card)].push(card);
-    const backlog = [["waiting", "Needs you"], ["planned", "Queued"]].map(([state, label]) => lanes[state].length
+    const backlog = [["waiting", "Needs you"], ["planned", "Not checked yet"]].map(([state, label]) => lanes[state].length
       ? '<section class="card-backlog ' + state + '" aria-label="' + label + '"><h3>' + label + ' · ' + lanes[state].length + '</h3>' +
         '<div class="backlog-list">' + lanes[state].map(c => cardHtml(r, c, state)).join("") + '</div></section>' : '').join("");
     return '<details class="result" data-id="' + esc(r.id) + '"' + (closedResults.has(r.id) ? "" : " open") + '><summary class="rhead"><span class="num">Result #' + esc(r.id) + '</span>' +
@@ -1343,7 +1343,7 @@ function cardProofHtml(c) {
     (links ? '<div class="card-files">' + links + '</div>' : "") +
     pictures.map(t => '<a class="pview" href="' + esc(scopedProofHref(t.href)) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + esc(scopedProofHref(t.href)) + '" alt="' + esc(t.label) + '"></a>').join("");
 }
-const cardStateLabel = state => ({planned:"Queued", running:"Running", done:"Passing", failing:"Failing", waiting:"Waiting on you"})[state] || state;
+const cardStateLabel = state => ({planned:"Not checked yet", running:"Running", done:"Passing", failing:"Failing", waiting:"Waiting on you"})[state] || state;
 function openCard(id, i) {
   const r = P?.results.find(x => x.id === id), c = r && r.cards.find(x => x.index === i);
   if (!c) return;

@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CheckService, cardCheckId } from "./checks.ts";
+import { CheckService } from "./checks.ts";
+import { boardTasks } from "./board-tasks.ts";
+import { migratePlanCards } from "./migrate-plan-cards.ts";
 import { projectRequirements, recordOutcomes, runRequirements, type CheckOutcome } from "./turn-checks.ts";
 
 const fail = (name: string, output = "exit 1\nboom"): CheckOutcome => ({ name, declaration: "check: run x", pass: false, output });
@@ -35,11 +37,13 @@ test("a project's requirements are its result check and each card's check, recor
     "- **Check:** it ships", "  check: file docs/fresh.md younger 1h", "- **Now:** started.", "",
   ].join("\n"));
   const checks = new CheckService(root, path.join(root, ".data"));
+  // A plan line's check line moved into its card's script (once); the cards run as cards.
+  assert.equal(migratePlanCards(root, ray), 3);
   const reqs = projectRequirements(root, ray, "1", checks);
   assert.deepEqual(reqs.map(r => r.name), ["Result: Ship it", "Card: Write the page", "Card: Draw the logo"]);
   const out = await runRequirements(reqs);
   assert.deepEqual(out.map(o => o.pass), [true, true, false]);
   assert.equal(checks.history(ray, "1").at(-1)?.status, "pass");
-  assert.equal(checks.lightOf(ray, cardCheckId("1", "Draw the logo"), "check: file docs/logo.png younger 1h").state, "fail");
+  assert.equal(boardTasks(root, ray, "1").find(task => task.text === "Draw the logo")?.verdict?.exit, 1);
   assert.deepEqual(projectRequirements(root, ray, "2", checks), []);
 });

@@ -51,7 +51,7 @@ test("a project without its own summary page gets the board's starter: title, re
     assert.equal(page.status, 200);
     assert.match(page.headers.get("content-security-policy")!, /script-src 'none'/);
     const html = await page.text();
-    for (const text of ["<h1>Clock page</h1>", "Shows the time", "Digits are large", "Waiting for a check"]) assert.ok(html.includes(text), text);
+    for (const text of ["<h1>Clock page</h1>", "Shows the time", "Digits are large", "No check yet"]) assert.ok(html.includes(text), text);
     assert.ok(!/<script/i.test(html));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
