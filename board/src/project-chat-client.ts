@@ -431,7 +431,7 @@ function drawParallelChat(data) {
       facts.map(esc).join(" · ") + (facts.length ? " · " : "") + '<time datetime="' + esc(at) + '">' + esc(stamp) + '</time></button></div>';
     const incoming = turn.source ? agentEventHtml(turn) : chatMd(turn.text);
     const start = data.projectId && turn.id === data.projectId;
-    return '<div class="ex" id="turn-' + esc(turn.id) + '" data-agent-turn="' + esc(turn.id) + '">' + (start ? "" :
+    return '<div class="ex" id="turn-' + esc(turn.id) + '" data-agent-turn="' + esc(turn.id) + '">' + commitsLine(turn) + (start ? "" :
       '<div class="turn ' + (turn.source ? "board-event" : "owner") + '"><div class="msg" data-scroll-key="message:owner:' + esc(turn.id) + '">' + incoming + '</div></div>') +
       '<div class="turn session">' + meta + tools +
       foldLines(turn) +
@@ -460,6 +460,18 @@ function linkAskedDecisions(html, turn) {
     if (at >= 0 && html.lastIndexOf("<", at) <= html.lastIndexOf(">", at)) html = html.slice(0, at) + link + html.slice(at + esc(title).length);
   }
   return html;
+}
+// Owner 7 Dec: commits that reached the project outside the board, which this turn opened with: one quiet line before
+// the turn; a click lists them (subject, then author, time and short hash).
+function commitsLine(turn) {
+  const found = turn.commits, list = found?.commits || [];
+  if (!list.length) return "";
+  const n = list.length + (found.more || 0);
+  const label = found.first ? "Latest " + list.length + " commits in the project" : n + (n === 1 ? " new commit" : " new commits") + " by others";
+  const when = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString([], { day:"numeric", month:"short" }) + " " + d.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }); };
+  return '<details class="turn-commits"><summary>' + esc(label) + '</summary><ul>' +
+    list.map(c => '<li><span>' + esc(c.subject) + '</span><small>' + esc([c.author, when(c.date), c.short].filter(Boolean).join(" · ")) + '</small></li>').join("") +
+    (found.more ? '<li><small>and ' + esc(String(found.more)) + ' more</small></li>' : "") + '</ul></details>';
 }
 // Owner 7 Dec: a fold in the middle of a turn shows as a line in that turn, in plain words.
 function foldLines(turn) {

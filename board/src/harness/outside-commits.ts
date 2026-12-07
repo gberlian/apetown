@@ -1,0 +1,86 @@
+// Owner 7 Dec: people and other sessions commit to a project's repository outside the board, and the project's agent
+// never heard of it. Each turn now opens with the commits that reached the repository's main branch since the agent's
+// last turn, leaving out the agent's own (recorded when its branch is merged). Git runs through gitQueued, on a worker
+// thread, so it never blocks the board (1 Dec: a synchronous git log froze it for minutes; see commit-match.ts).
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { gitQueued, type GitResult } from "../git-queue.ts";
+
+export type OutsideCommit = { hash: string; short: string; author: string; date: string; subject: string; files: string[] };
+export type OutsideCommits = { head: string; first: boolean; commits: OutsideCommit[]; more: number; capped?: boolean };
+type Git = (dir: string, args: string[]) => Promise<GitResult>;
+
+export const SHOWN = 30, FIRST = 10, SCAN = 500, OWN_KEPT = 2000;
+
+const seenFile = (chatDir: string) => path.join(chatDir, "commits-seen.json");
+const ownFile = (chatDir: string) => path.join(chatDir, "own-commits.json");
+export const turnCommitsFile = (chatDir: string, turnId: string) => path.join(chatDir, "turns", turnId + ".commits.json");
+
+function readJson<T>(file: string): T | undefined {
+  try { return JSON.parse(readFileSync(file, "utf8")) as T; } catch { return undefined; }
+}
+function writeJson(file: string, value: unknown) {
+  const temp = file + "." + randomUUID() + ".tmp";
+  try { writeFileSync(temp, JSON.stringify(value)); renameSync(temp, file); } finally { rmSync(temp, { force: true }); }
+}
+
+/** The commits a merge of the agent's branch brought into main (from..to): they are the agent's own, never "by others". */
+export async function recordOwnCommits(chatDir: string, repo: string, from: string, to: string, run: Git = gitQueued) {
+  const r = await run(repo, ["rev-list", from + ".." + to]);
+  if (r.status) return;
+  const own = [...(readJson<string[]>(ownFile(chatDir)) ?? []), ...r.stdout.split("\n").map(s => s.trim()).filter(Boolean)];
+  writeJson(ownFile(chatDir), [...new Set(own)].slice(-OWN_KEPT));
+}
+
+const FORMAT = "%x1e%H%x1f%h%x1f%an%x1f%aI%x1f%s";
+
+/** Commits on the repository's checked-out branch since the hash the agent last saw (the last 10 the first time),
+ * without the agent's own and without merge commits. Nothing is written; markOutsideSeen moves the pointer. */
+export async function outsideCommits(chatDir: string, repo: string, run: Git = gitQueued): Promise<OutsideCommits | null> {
+  if (!existsSync(repo)) return null;
+  const headRun = await run(repo, ["rev-parse", "--verify", "HEAD"]);
+  const head = headRun.status ? "" : headRun.stdout.trim();
+  if (!head) return null;
+  const seen = readJson<{ head?: string }>(seenFile(chatDir))?.head;
+  const own = new Set(readJson<string[]>(ownFile(chatDir)) ?? []);
+  const log = (range: string[]) => run(repo, ["log", "--no-merges", "--no-color", "--format=" + FORMAT, "--name-only", "-n", String(SCAN), ...range]);
+  let first = !seen, r = seen ? await log([seen + ".." + head]) : undefined;
+  if (!r || r.status) { first = true; r = await log([head]); } // never seen, or the old hash is gone (history rewritten)
+  if (r.status) return null;
+  const blocks = r.stdout.split("\x1e").filter(s => s.trim());
+  const all = blocks.map(block => {
+    const [line = "", ...rest] = block.split("\n");
+    const [hash = "", short = "", author = "", date = "", subject = ""] = line.split("\x1f");
+    return { hash, short, author, date, subject, files: rest.map(s => s.trim()).filter(Boolean) };
+  }).filter(c => c.hash && !own.has(c.hash));
+  const cap = first ? FIRST : SHOWN;
+  return { head, first, commits: all.slice(0, cap), more: Math.max(0, all.length - cap), capped: blocks.length >= SCAN || undefined };
+}
+
+/** After a turn has been shown the commits: the next turn starts from this head. */
+export function markOutsideSeen(chatDir: string, head: string) {
+  writeJson(seenFile(chatDir), { head, at: new Date().toISOString() });
+}
+
+const day = (iso: string) => iso.slice(0, 16).replace("T", " ");
+function filesBrief(files: string[]) {
+  if (!files.length) return "";
+  const shown = files.slice(0, 4).join(", ");
+  return " — " + shown + (files.length > 4 ? " and " + (files.length - 4) + " more file" + (files.length - 4 === 1 ? "" : "s") : "");
+}
+
+/** The section a turn's message opens with; empty when nothing new arrived. */
+export function outsideCommitsSection(found: OutsideCommits | null) {
+  if (!found || !found.commits.length) return "";
+  const title = found.first
+    ? "## Commits by others since your last turn (first look: the latest " + found.commits.length + " on main)"
+    : "## Commits by others since your last turn";
+  return [title,
+    ...found.commits.map(c => "- " + c.short + " " + c.author + " " + day(c.date) + " " + c.subject.slice(0, 200) + filesBrief(c.files)),
+    ...(found.more ? ["- and " + found.more + (found.capped ? " or more" : "") + " more"] : []),
+  ].join("\n") + "\n\n";
+}
+
+/** Owner 7 Dec: what the agent does with them. */
+export const OUTSIDE_COMMITS_LINE = "When your message opens with commits by others, look at what they change (git show <hash> --stat, or the diff when it matters). If they change what the project does, add or update requirements with board_requirement_add or check_save so the board describes what the repository now does, and update the summary page .apetown/index.html if what it reports changed. Do it briefly and only for meaningful changes: no cards for typo fixes, formatting or version bumps. Then go on with the owner's message.";

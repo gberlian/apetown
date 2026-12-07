@@ -15,6 +15,7 @@ import { readWorkspaceSettings } from "../workspace-settings.ts";
 import { conflictNote, mergeAgentBranch, readMerges, saveMerge, type MergeResult } from "./agent-merge.ts";
 import { configuredCodeRoot } from "../doc-build.ts";
 import { HISTORY_NOTE, updateHistoryIndex } from "./history-search.ts";
+import { markOutsideSeen, outsideCommits, outsideCommitsSection, recordOwnCommits, turnCommitsFile, type OutsideCommits } from "./outside-commits.ts";
 import { CONTEXT_MAX_CHARS, autoCompact, buildChatContext, chatBrief, contextPath, ensureChatContext, messageHeading, oldConversation, seedFromChat, storedTurnRecord, writeContext, type StoredTurn } from "./chat-context.ts";
 
 export const CHAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -197,6 +198,8 @@ export async function mergeChatProjects(root: string, ray: string, id: string, s
     const result = await mergeAgentBranch({ repo, checkout, summary, project,
       docs: { workspace: path.join(root, ray), repoName: path.basename(repo), opts: { codeRoot: configuredCodeRoot() } } });
     if (result.status !== "nothing" || readMerges(dir)[project]?.status !== "nothing") saveMerge(dir, project, result);
+    // The agent's own commits never show as "commits by others" at the start of its next turn.
+    if (result.status === "merged" && result.from && result.to) await recordOwnCommits(dir, repo, result.from, result.to).catch(() => {});
     results.push(result);
   }
   return results;
@@ -478,6 +481,7 @@ export async function projectChatView(root: string, ray: string, id: string) {
       const usd = trace?.usage ? modelUsage({ provider: trace.provider, model: trace.model, usage: trace.usage }).estimate : null;
       return { id, at, endedAt, text, answer, error, source, stopped, stopping: busy(turns.at(-1)) && id === turns.at(-1)!.id && existsSync(stopFile(dir, id)) || undefined,
         events: readEvents(dir, id),
+        commits: read<OutsideCommits>(turnCommitsFile(dir, id)) ?? undefined,
         live: busy(turns.at(-1)) && id === turns.at(-1)!.id ? read<Record<string, { tail: string; at: string }>>(liveFile(dir, id)) ?? undefined : undefined,
         ms: trace?.ms ?? (endedAt ? Date.parse(endedAt) - Date.parse(at) : undefined), usd: usd ?? undefined };
     }),
@@ -527,11 +531,12 @@ export async function projectChatContext(root: string, ray: string, id: string) 
     const json = steps.map(step => step.capture.request).filter(Boolean).at(-1);
     if (json) { lastRequest = { at: turn.at, json }; break; }
   }
-  const next = { model:cfg.model, ...extract(projectChatRequest(system, tools, context, "(your next message)")) };
+  const outside = chat.projectId ? await previewOutsideCommits(root, ray, id).catch(() => "") : "";
+  const next = { model:cfg.model, ...extract(projectChatRequest(system, tools, context, outside + "(your next message)")) };
   // Owner 7 Dec: Instructions and Tools tabs show the system text and tool definitions exactly as the request sends them.
   const { nextRequest } = await import("./request-preview.ts");
   const request = nextRequest(system, tools, context, cfg, checkout);
-  return { model:cfg.model, system, toolList, context, request, chars:context.length, turnRecords:parseContextFile(context).turns.length,
+  return { model:cfg.model, system, toolList, context, request, outsideCommits:outside || undefined, chars:context.length, turnRecords:parseContextFile(context).turns.length,
     raw:next, lastRequest, busy:busy(turns.at(-1)) };
 }
 
@@ -619,7 +624,6 @@ export async function runProjectChatTurn(
   if (turn?.pid !== process.pid || !busy(turn)) return;
   const context = readChatContext(root, ray, id), heading = messageHeading(turn.source);
   // A merge that conflicted at the end of the last turn: this turn starts by resolving it (owner 7 Dec).
-  const message = conflictNote(readMerges(dir)) + turn.text;
   let traced: ChatTrace | undefined;
   // Owner 7 Dec: Stop on the board (or the stop command) writes a stop request; the turn acknowledges it and aborts.
   const stop = new AbortController();
@@ -635,6 +639,11 @@ export async function runProjectChatTurn(
   const stopTimer = setInterval(watchStop, 300);
   watchStop();
   try {
+    // Owner 7 Dec: commits that reached the project's main branch outside the board since the agent's last turn.
+    // Read after the stop watcher starts, so a Stop during these git calls is still acknowledged at once.
+    const outside = await turnOutsideCommits(root, ray, id, dir, turnId);
+    if (stop.signal.aborted) throw stop.signal.reason;
+    const message = conflictNote(readMerges(dir)) + outsideCommitsSection(outside) + turn.text;
     let answer = await reply({ context, message, heading, history: contextHistory(context, message, heading), model: turn.model, stop: stop.signal,
       record: event => appendFileSync(eventFile(dir, turnId), JSON.stringify(event) + "\n"),
       recordTrace: trace => { traced = trace; save(traceFile(dir, turnId), trace); },
@@ -652,6 +661,27 @@ export async function runProjectChatTurn(
   try { foldChatTurn(dir, turn, readEvents(dir, turnId), traced ?? read<ChatTrace>(traceFile(dir, turnId))); }
   catch (error) { console.error("Could not fold the turn into the context file:", error); }
   save(file, turn);
+}
+
+/** The outside commits a turn opens with: saved beside the turn for the chat's marker, and the pointer moved on. */
+async function turnOutsideCommits(root: string, ray: string, id: string, dir: string, turnId: string): Promise<OutsideCommits | null> {
+  try {
+    const chat = getProjectChat(root, ray, id);
+    const repo = chat.projectId && projectAgentRepository(root, ray, chat.projectId);
+    if (!repo) return null;
+    const found = await outsideCommits(dir, repo);
+    if (!found) return null;
+    if (found.commits.length) save(turnCommitsFile(dir, turnId), found);
+    markOutsideSeen(dir, found.head);
+    return found;
+  } catch (error) { console.error("Could not read the commits by others:", error); return null; }
+}
+
+/** The section the chat's next turn would open with, without moving the pointer (Context view, previews). */
+export async function previewOutsideCommits(root: string, ray: string, id: string) {
+  const chat = getProjectChat(root, ray, id);
+  const repo = chat.projectId && projectAgentRepository(root, ray, chat.projectId);
+  return outsideCommitsSection(repo ? await outsideCommits(directory(root, ray, id), repo) : null);
 }
 
 /** The steps a turn ran, in plain words (a tool's description, else its name), for a stopped turn's record. */

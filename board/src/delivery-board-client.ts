@@ -54,6 +54,13 @@ export const DELIVERY_BOARD_CSS = `
 :is(a[data-project-commit],a[data-verification-commit],a[data-commit]) { text-decoration:none !important; color:inherit; }
 :is(a[data-project-commit],a[data-verification-commit],a[data-commit]):hover { color:var(--text); background:var(--row); }
 .turn-fold { margin:4px 0 6px; color:var(--mute); font-size:13px; }
+.turn-commits { margin:4px 0 8px; color:var(--mute); font-size:13px; }
+.turn-commits summary { cursor:pointer; list-style:none; }
+.turn-commits summary::-webkit-details-marker { display:none; }
+.turn-commits ul { margin:6px 0 0; padding:0; list-style:none; }
+.turn-commits li { padding:4px 0; border-top:1px solid var(--rule); }
+.turn-commits li span { display:block; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.turn-commits li small { display:block; }
 #sidebar-agent-state .working { color:var(--busy); } #sidebar-agent-state .stopped { color:var(--hot); }
 .project-sidebar-heading strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--board-control-size); }
 .delivery-layout .chat > header:not(.project-sidebar-heading) { display:none; }

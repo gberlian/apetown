@@ -7,6 +7,7 @@ import { DeliveryTools, HarnessTools } from "./tools.tsx";
 import { deliveryContext, getBoardProject } from "../delivery-projects.ts";
 import { projectAgentContext } from "../project-agent-context.ts";
 import { HISTORY_SEARCH_DESCRIPTION } from "./history-search.ts";
+import { OUTSIDE_COMMITS_LINE } from "./outside-commits.ts";
 
 export const CHAT_BOARD_TOOLS = new Set(["card_list", "result_add", "card_add", "card_acceptance"]);
 // Owner 6 Dec: the lean tool set is the only one. bash (run) covers reading, listing, writing and fetching files.
@@ -114,6 +115,7 @@ export function projectChatPrompt(ray: string, chat: ProjectChat, checkout: stri
       "At the end of every turn the board commits what is uncommitted in your checkout (your reply's first line is the message), rebases your branch onto the project's main branch and fast-forwards main, so your work lands in the project folder. Call merge to do that sooner. If a merge conflicts, the next turn starts by asking you to resolve it in your checkout. A public document whose source is in the workspace (docs/projects/<repository>/<path>) is rebuilt into your checkout before each merge, so changes made to that built file in the repository are overwritten. Use serve_preview for an app that needs a server. Open project skills with skill_read using their listed names.",
       "Keep the project's outcome page, .apetown/index.html in its repository, up to date and commit it: one self-contained HTML page the owner sees on the board as the project's outcome, summarising what the project makes and where it stands. Until you write it, the board shows a starter summary in its place (the project's title, its result line, the requirements with their last check state, the live site in a frame, and the repository's files); write your own from that, keep those parts and a Files list, and maintain it after each change. It may embed the live site in an iframe and screenshots; its own inline scripts run, and it may connect only to the board.",
       "The summary page shows live status from the board's endpoint GET /api/rays/" + ray + "/projects/" + projectId + "/status (from the page itself: fetch(\"../../status\")): head commit, package version and the version on npm, number of Markdown documents and their words, each project address with its HTTP status, and the last check results (docs/guide/summary-page.md in the Apetown repository). Read it on load in the page. A requirement's check can often be a one-line bash curl -s <endpoint>?wait=1 | jq -e '<condition>' against what it reports.",
+      OUTSIDE_COMMITS_LINE,
       "If you need the owner's choice, use ask_decision and refer to the decision's title in chat. Publish project notes with publish_artifact using kind note. Read the workspace's Markdown documents (README.md, docs/...) with document_read.",
       CONTEXT_LINE,
       HISTORY_LINE,
